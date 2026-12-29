@@ -382,6 +382,10 @@ export class Sound {
     this.tone(f * 1.5, 0.27, 0.059, 0.068);
     if (big) this.tone(f * 2, 0.42, 0.063, 0.134);
   }
+  /** Upvotes coming in, faster and higher. */
+  votes() {
+    for (let i = 0; i < 14; i++) this.tone(620 * 2 ** (i / 9), 0.07, 0.035, 0.09 * i ** 0.86 + 0.1, 'triangle');
+  }
   box() {
     this.hit(360, 0.4, 1);
     for (const t of [0.05, 0.13, 0.2, 0.31]) this.hit(2400, 0.12, 0.3, 'bandpass', t);

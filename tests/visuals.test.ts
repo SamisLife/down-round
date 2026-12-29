@@ -4,6 +4,8 @@ import { PerspectiveCamera, Vector3 } from 'three';
 import { Chase } from '../src/camera.ts';
 import { bear, bull } from '../src/world/animals.ts';
 import { helmet } from '../src/helmet.ts';
+import { Reddit } from '../src/world/reddit.ts';
+import type { Startup } from '../src/world/startups.ts';
 import { track } from './helpers.ts';
 
 test('the chase shot keeps the rider and the road ahead visible on wide and tall screens', () => {
@@ -71,4 +73,18 @@ test('IPO animals have valid meshes and limbs long enough to reach the road', ()
       g.dispose();
     }
   }
+});
+
+test('a Reddit post gets one vote, from the lane you took, and starts again next run', () => {
+  const road = track(),
+    up = road.ramps.find((r) => r.look === 'up')!,
+    post = new Reddit({ course: road.course, t: road } as unknown as Startup);
+  assert.ok(!post.past(up.s + 1) && post.past(up.s + up.len + 0.1));
+  assert.ok(post.under(up.d) && !post.under(road.course.startups!.down!.d));
+  post.cast(-1, 3);
+  post.cast(1, 4);
+  assert.equal(post.way, -1, 'the first vote stands');
+  assert.ok(!post.past(up.s + 20), 'nothing left to settle');
+  post.reset('Sami');
+  assert.equal(post.way, 0);
 });

@@ -683,7 +683,7 @@ export class Game {
     this.lost = null;
     this.mail = null;
     ui.crew([]);
-    this.world.yc?.reset();
+    this.world.yc?.reset(me.name);
     this.demo = 0;
     if (ride) this.enlist();
     else {
@@ -1267,6 +1267,7 @@ export class Game {
         this.tick(d);
       }
       if (s.events.length) this.events();
+      this.reddit();
       if (this.room && s.tick % 4 === 0 && this.state !== 'replay') {
         const f = snapshot(s);
         this.room.send({
@@ -1477,7 +1478,7 @@ export class Game {
     if (S && s.t < 60) {
       const soon = (z: { s: number }) => l > z.s - 34 && l < z.s;
       if (!know.trick && S.down && soon(S.down)) {
-        ui.hint('Ride up the orange arrow. The purple one slows you down');
+        ui.hint('Your startup is on Reddit. Orange arrow for upvotes, purple slows you down');
         return;
       }
     }
@@ -1513,6 +1514,17 @@ export class Game {
     } catch {
       /* private mode */
     }
+  }
+  /** Level 1: clear the screen for your post, then count the vote. The downvote casts itself, as the 'down' event. */
+  private reddit() {
+    const s = this.sim,
+      l = s.loc.s,
+      post = this.world.yc?.reddit;
+    if (!post) return;
+    if (l >= post.from && l - s.v * TICK < post.from) ui.crew([]);
+    if (!post.past(l)) return;
+    post.cast(post.under(s.loc.d) ? 1 : 0, s.t);
+    if (post.way > 0) this.sound.votes();
   }
   private events() {
     const s = this.sim,
@@ -1629,7 +1641,7 @@ export class Game {
       } else if (e === 'fund') this.sound.cash();
       else if (e === 'down') {
         this.sound.sad();
-        ui.pop('Downvoted');
+        this.world.yc?.reddit?.cast(-1, s.t);
       } else if (e === 'right' || e === 'wrong') {
         const a = s.answers.at(-1)!;
         this.graded = s.t + 1.1;
@@ -1866,6 +1878,7 @@ export class Game {
         email(this.level, me.name, this.tally, {
           judged: s.judged,
           boxed: s.boxed,
+          vote: this.world.yc?.reddit?.way,
           knocks: this.mates.reduce((a, m) => a + m.knocks, 0),
           right: s.answers.filter((a) => a.ok).length,
           asked: s.answers.length,

@@ -84,6 +84,8 @@ export interface Letter {
 export interface Ride {
   judged: number;
   boxed: boolean;
+  /** Level 1: how the Reddit post did. 1 up, -1 down, 0 ignored. */
+  vote?: 1 | 0 | -1;
   knocks: number;
   right: number;
   asked: number;
@@ -169,7 +171,13 @@ export function email(level: Level, name: string, t: Tally, r: Ride): Letter {
         body: [
           hi,
           `We watched you come down 20th Street, and we would like to meet you. You raised at ${money(v)}. That makes you ${rank}.${next(v) ? ` ${next(v)}` : ''}`,
-          pop || bump || 'Thank you for riding around us, and not through us.',
+          pop ||
+            bump ||
+            (r.vote
+              ? r.vote > 0
+                ? 'We saw your post on Reddit. Half of the upvotes were us.'
+                : 'We read the comments under your Reddit post. We are so sorry.'
+              : 'Thank you for riding around us, and not through us.'),
           'The interview is ten minutes, on bikes. We ask, you steer.',
         ],
       };

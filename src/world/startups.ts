@@ -7,6 +7,7 @@ import { L, Mesher, TILE, full, plain, rng, scaleC } from './geo.ts';
 import { flatMat, mat, shared } from './material.ts';
 import { ORANGE, art, coinMark, mark, say, type G } from './signs.ts';
 import { Ipo } from './ipo.ts';
+import { Reddit } from './reddit.ts';
 import { setNight } from './night.ts';
 import { Batch, Interview, SeriesA } from './levels.ts';
 import { cast } from './light.ts';
@@ -70,7 +71,7 @@ export class Stage {
   build: Generator | null = null;
   scoot?: THREE.InstancedMesh;
   bags?: THREE.InstancedMesh;
-  extra?: Interview | Batch | SeriesA | Ipo;
+  extra?: Reddit | Interview | Batch | SeriesA | Ipo;
   readonly level: Level;
   constructor(level: Level, c: Course) {
     this.level = level;
@@ -223,6 +224,10 @@ export class Startup {
   }
   /** Seen from high up, on the title, the fog has to let some of the street through. */
   thin = 1;
+  get reddit() {
+    const q = this.on.extra;
+    return q instanceof Reddit ? q : null;
+  }
   get ipo() {
     const q = this.on.extra;
     return q instanceof Ipo ? q : null;
@@ -629,6 +634,7 @@ export class Startup {
       'vinyl',
     );
     yield;
+    yield* (this.into.extra = new Reddit(this)).build();
     // Dropbox: an open cardboard box as big as a van, with a cardboard flap to launch from.
     const card = '#b58a5a',
       B = S.box!,
@@ -1599,8 +1605,9 @@ export class Startup {
       p.t.needsUpdate = true;
     });
   }
-  reset() {
-    this.on.extra?.reset();
+  /** `name`: whoever is riding, as their post on level 1 is signed. */
+  reset(name = '') {
+    this.on.extra?.reset(name);
     this.down = null;
     this.over = null;
     this.bounced = -9;

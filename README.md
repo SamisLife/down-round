@@ -17,7 +17,7 @@ Then open http://localhost:5173/20th. For the production version: `npm run build
 
 ## Levels and headlines
 
-1. **The Application**: jump Reddit, Dropbox, Airbnb, Coinbase and DoorDash, then ride through the YC office on Demo Day.
+1. **The Application**: your startup is a Reddit post. Take the orange arrow and it reaches the front page, the purple one and the comments turn on you. Posts and comments are in `src/world/reddit.ts`. Then jump Dropbox, Airbnb, Coinbase and DoorDash, then ride through the YC office on Demo Day.
 2. **The Interview**: seven questions, each with two or three doors across the road. Ride through the right answer. Three wrong ones end the run. The questions are in `shared/questions.ts` (the first answer is the right one; the doors are shuffled each run).
 3. **The Batch**: runaway Instacart carts, Docker whales loaded with containers, and a Twitch chat that covers the screen until you ride over MUTE CHAT.
 4. **Series A**: thick fog, and two investors who come after you with term sheets. Green ones are good: the investor rides past and holds a line, and you go and get it. Red ones are bad: the investor comes to you, and you steer away, jump, or brake hard so that they overshoot. More sheets hang over the road. Each red signature costs 30% of the company; the third one ends the run, because the board replaces you. The terms are in `shared/terms.ts`, how investors behave (and how pushy they are, `PUSH`) in `shared/investors.ts`. The investors and their funds are invented. In live rooms there are only the loose sheets, no investors.
