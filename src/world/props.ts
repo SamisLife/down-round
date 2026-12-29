@@ -494,22 +494,22 @@ export function* fixtures(t: Track, root: THREE.Object3D): Generator {
       k = r();
     if (t.ramps.some((q) => s > q.s - 1 && s < q.s + q.len + 1)) continue;
     lids.at(at(s, d, 0.012));
-    lids.use(L.NONE, 0.42, 0.65);
+    lids.use(L.NONE, 0.61, 0.52);
     if (k < 0.62) {
       lids.tube([0, -0.05, 0], [0, 0.004, 0], 0.4, 0.4, '#3f4143', 28);
       lids.tube([0, 0.0, 0], [0, 0.01, 0], 0.335, 0.33, '#55585a', 28);
-      lids.use(L.NONE, 0.5, 0.5);
+      lids.use(L.NONE, 0.68, 0.48);
       for (let i = -4; i <= 4; i++)
         for (let j = -4; j <= 4; j++)
           if (i * i + j * j < 17) lids.box(i * 0.068, 0.012, j * 0.068, 0.036, 0.007, 0.036, '#6a6d6f');
     } else {
       lids.box(0, 0.0, 0, 0.62, 0.02, 0.42, '#35373a');
-      lids.use(L.NONE, 0.5, 0.5);
+      lids.use(L.NONE, 0.68, 0.48);
       for (let i = 0; i < 8; i++) lids.box(-0.26 + i * 0.074, 0.012, 0, 0.03, 0.01, 0.36, '#6a6d6f');
     }
     // The square of newer tar they cut round it.
-    lids.use(L.NONE, 0.8);
-    lids.box(0, -0.028, 0, 1.25, 0.045, 1.25, '#151516');
+    lids.use(L.asphalt, 0.85);
+    lids.box(0, -0.028, 0, 1.13 + 0.23 * k, 0.045, 1.21, '#bbb5af');
   }
   yield;
   for (let s = t.start + 24; s < t.finish + 14; s += 31 + r() * 26) {

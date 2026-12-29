@@ -1,7 +1,7 @@
 // The two riders on the startup hill: cartoon versions of real YC partners, sculpted from a short description of each one. No photos.
 // Names and roles are from ycombinator.com/people. Everything they "say" in the game is a joke of ours.
 import * as THREE from 'three';
-import { L, Mesher, mixC, rgb } from './world/geo.ts';
+import { L, Mesher, mixC, rgb, scaleC } from './world/geo.ts';
 import { canvas, tex } from './world/textures.ts';
 
 type C3 = readonly [number, number, number];
@@ -313,9 +313,9 @@ export function draw(rnd: () => number = Math.random, not: Partner[] = [], from 
 
 // ---------- sculpting ----------
 const RX = 0.134,
-  RY = 0.149,
-  RZ = 0.127,
-  MOUTH = -0.52,
+  RY = 0.163,
+  RZ = 0.111,
+  MOUTH = -0.49,
   clamp = (v: number, a: number, b: number) => Math.max(a, Math.min(b, v)),
   mix = (a: number, b: number, t: number) => a + (b - a) * t,
   ss = (a: number, b: number, x: number) => {
@@ -339,7 +339,14 @@ function skull(az: number, el: number, th: number, jaw: number): P3 {
     z = c * Math.sin(az),
     t = Math.max(0, -y),
     n = 1 - jaw * t ** 1.6;
-  return [x * (RX * (1 - 0.1 * t * (x > 0 ? 1 : 2.2)) + th), y * (RY + th), z * (RZ * n + th)];
+  // Carry the chin forward below the lips and flatten the temples.
+  const cheek = Math.exp(-((Math.abs(az) - 0.6) ** 2 * 14 + (el + 0.19) ** 2 * 33));
+  const socket = Math.exp(-((Math.abs(az) - 0.408) ** 2 * 23 + (el - 0.035) ** 2 * 88));
+  return [
+    x * (RX + th) + 0.059 * t * t + 0.007 * cheek - 0.007 * socket,
+    y * (RY + th),
+    z * (RZ * n + th) * (1 + 0.22 * t),
+  ];
 }
 
 /** A smooth sheet through P(u, v), normals taken from the surface itself so there are no seams. */
@@ -422,93 +429,100 @@ export function sculpt(w: Partner, mood: Mood): THREE.BufferGeometry {
   m.tintNow = 1;
   const angry = mood === 'angry',
     meh = mood === 'meh',
-    jaw = w.jaw ?? 0.17,
+    jaw = w.jaw ?? (w.beard ? 0.09 : 0.19),
     flush = angry ? 0.13 : 0,
     skin = mixC(w.skin, '#d2452c', flush),
     S = (az: number, el: number, th = 0) => skull(az, el, th, jaw),
     full: [number, number, number] = [-Math.PI, Math.PI, 44];
-  // Skin: warmer on the cheeks and nose, as in any good cartoon.
+  // Copper reflections on the cheeks, occlusion under the brows and lower lip.
   m.use(L.NONE, 0.52);
   sheet(
     m,
     (a, e) => S(a, e),
     full,
-    [-1.57, 1.57, 28],
-    (a, e) => mixC(skin, '#cf5a43', 0.24 * Math.exp(-(((Math.abs(a) - 0.62) / 0.26) ** 2) - ((e + 0.24) / 0.2) ** 2)),
+    [-1.57, 1.57, 44],
+    (a, e) => {
+      const cheek = Math.exp(-(((Math.abs(a) - 0.62) / 0.26) ** 2) - ((e + 0.24) / 0.2) ** 2);
+      const lid = Math.exp(-((Math.abs(a) - 0.41) ** 2 * 16 + (e - 0.065) ** 2 * 41));
+      const lip = Math.exp(-(a * a * 18 + (e + 0.64) ** 2 * 140));
+      return scaleC(mixC(skin, '#b83a35', 0.19 * cheek), 1 - 0.32 * lid - 0.22 * lip);
+    },
   );
-  m.tube([-0.014, -0.1, 0], [-0.03, -0.27, 0], 0.05, 0.058, skin, 16, false);
+  m.tube([-0.014, -0.1, 0], [-0.03, -0.27, 0], 0.06, 0.072, scaleC(skin, 0.66), 16, false);
   for (const s of [-1, 1]) {
     ball(m, [-0.004, -0.006, s * (RZ + 0.004)], [0.026, 0.036, 0.015], skin);
     ball(m, [0.002, -0.004, s * (RZ + 0.013)], [0.014, 0.022, 0.008], mixC(skin, '#8a3a28', 0.35), 10);
   }
   {
-    const n = w.nose ?? 1,
-      c = mixC(skin, '#cf5a43', 0.2);
-    ball(m, [RX + 0.007, -0.026, 0], [0.021 * n, 0.018 * n, 0.02 * n], c);
-    ball(m, [RX - 0.004, -0.004, 0], [0.012 * n, 0.03, 0.011 * n], mixC(skin, c, 0.4), 12);
-  }
-
-  // Eyes, with lids that do most of the acting.
-  const iris = rgb(w.eyes ?? '#3d2616');
-  for (const s of [-1, 1]) {
-    const p = S(s * 0.37, 0.05, -0.01),
-      R = 0.0285;
-    m.use(L.NONE, 0.12);
-    sheet(
-      m,
-      (a, b) => [
-        p[0] + Math.cos(b) * R * 0.92,
-        p[1] + Math.sin(b) * Math.sin(a) * R,
-        p[2] + Math.sin(b) * Math.cos(a) * R,
-      ],
-      [0, Math.PI * 2, 22],
-      [0, 1.6, 20],
-      (_, b) =>
-        b < 0.27 ? [0.004, 0.004, 0.005] : b < 0.55 ? mixC(iris, '#000000', b > 0.47 ? 0.45 : 0) : [0.86, 0.85, 0.82],
-      { flip: true },
-    );
-    ball(m, [p[0] + R * 0.9, p[1] + R * 0.24, p[2] + R * 0.16], [0.0024, 0.0042, 0.0042], [1, 1, 1], 8);
-    m.use(L.NONE, 0.5);
-    const lid = (from: number, to: (u: number) => number, k: number, c: C3) =>
-      sheet(
-        m,
-        (u, v) => {
-          const f = mix(from, to(u), v),
-            q = R * k;
-          return [
-            p[0] + Math.cos(u) * Math.cos(f) * q * 0.94,
-            p[1] + Math.cos(u) * Math.sin(f) * q,
-            p[2] + Math.sin(u) * q,
-          ];
-        },
-        [-1.35, 1.35, 14],
-        [0, 1, 6],
-        () => c,
-        { flip: from > 0 },
-      );
-    const lidC = mixC(skin, '#7a3524', 0.16),
-      top = (u: number) => (angry ? 0.4 + 0.34 * s * u : meh ? 0.3 : 0.72 - 0.05 * u * u),
-      low = (u: number) => (angry ? -0.62 : -0.62) - 0.08 * u * u;
-    lid(1.8, top, 1.08, lidC);
-    lid(-1.8, low, 1.06, lidC);
+    // A continuous bridge with a round tip and two shallow nostrils.
+    const n = w.nose ?? 1;
     sheet(
       m,
       (u, v) => {
-        const f = top(u) + 0.015 - v * (w.lash ? 0.17 : 0.09),
-          q = R * (1.1 + (w.lash ? 0.05 * v * Math.max(0, s * u) : 0));
-        return [
-          p[0] + Math.cos(u) * Math.cos(f) * q * 0.94,
-          p[1] + Math.cos(u) * Math.sin(f) * q,
-          p[2] + Math.sin(u) * q,
-        ];
+        const e = mix(-0.305, 0.22, v);
+        const k = Math.exp(-((e + 0.19) ** 2 * 120));
+        const width = (0.19 + k * 0.068) * n;
+        const rise = (0.022 * k + 0.012 * (1 - v)) * ss(-0.305, -0.216, e);
+        return S(u * width, e, n * rise * (1 - u * u) ** 2 - 0.001);
       },
-      [-1.2, 1.2, 14],
+      [-1, 1, 16],
+      [0, 1, 20],
+      (u, v) => mixC(skin, '#ae4636', 0.22 * (1 - v)),
+    );
+    for (const s of [-1, 1]) {
+      ball(m, [0.138, -0.035, s * 0.014 * n], [0.009, 0.008, 0.009], mixC(skin, '#aa4034', 0.19), 10);
+      ball(m, [0.143, -0.04, s * 0.012 * n], [0.0045, 0.002, 0.005], scaleC(skin, 0.2), 8);
+    }
+  }
+
+  // The lids bound the visible eye. Both meet the cheek at the corners.
+  const iris = rgb(w.eyes ?? '#483226');
+  for (const s of [-1, 1]) {
+    const shape = (u: number) => Math.max(0, 1 - u * u);
+    const high = (u: number) => 0.04 + 0.014 * u + (angry ? 0.038 * u : 0) + shape(u) * (meh ? 0.036 : 0.059);
+    const low = (u: number) => 0.04 + 0.014 * u - shape(u) * (angry ? 0.032 : 0.042);
+    const width = w.lash ? 0.21 : 0.196;
+    const eye = (u: number, v: number, h = 0) =>
+      S(s * (0.415 + width * u), mix(low(u), high(u), v), 0.0018 + 0.004 * shape(u) + h);
+    m.use(L.NONE, 0.22);
+    sheet(
+      m,
+      (u, v) => eye(u, v, 0.0018 * shape(u) * Math.sin(Math.PI * v)),
+      [-1, 1, 32],
+      [0, 1, 12],
+      (u, v) => {
+        const r = Math.hypot((u + 0.07 - 0.09 * s) * 2.35, (mix(low(u), high(u), v) - 0.049) * 17);
+        const cornea = mixC(iris, '#120d0b', Math.max(ss(0.51, 0.39, r), 0.65 * ss(0.72, 0.93, r)));
+        return scaleC(mixC(cornea, '#ede2d6', ss(0.94, 1.08, r)), (1 - 0.47 * v * v) * (0.68 + 0.32 * shape(u)));
+      },
+      { flip: s < 0 },
+    );
+    const glint = eye(-0.07 - 0.14 * s, 0.64, 0.002);
+    ball(m, glint, [0.00145, 0.0018, 0.0018], [1, 1, 1], 6);
+    m.use(L.NONE, 0.65);
+    for (const dir of [-1, 1]) {
+      sheet(
+        m,
+        (u, v) => {
+          const e = (dir === 1 ? high(u) : low(u)) + dir * v * 0.085 * shape(u);
+          return S(s * (0.415 + width * u), e, (0.002 + 0.0045 * shape(u)) * (1 - v * v) - 0.001 * v);
+        },
+        [-1, 1, 18],
+        [0, 1, 6],
+        (u, v) => scaleC(skin, 0.86 + 0.07 * v - 0.08 * u * u),
+        { flip: dir * s < 0 },
+      );
+    }
+    sheet(
+      m,
+      (u, v) => eye(u, 1 - v * (w.lash ? 0.22 : 0.12), 0.0024),
+      [-1, 1, 18],
       [0, 1, 2],
-      () => [0.012, 0.009, 0.009],
-      { flip: true },
+      () => scaleC(w.brow, 0.38),
+      { flip: s > 0 },
     );
     // Brows.
-    const k = (w.browK ?? 1) * 0.052;
+    const k = (w.browK ?? 1) * 0.034;
     m.use(L.NONE, 0.8);
     sheet(
       m,
@@ -516,12 +530,12 @@ export function sculpt(w: Partner, mood: Mood): THREE.BufferGeometry {
         const az = s * mix(0.11, 0.7, u),
           el =
             (angry
-              ? 0.3 + 0.2 * u - 0.1 * u * u
+              ? 0.128 + 0.15 * u - 0.072 * u * u
               : meh
-                ? 0.43 - 0.1 * u
-                : 0.42 + 0.11 * Math.sin(0.35 + u * 2.3) - 0.07 * u) +
+                ? 0.25 - 0.1 * u
+                : 0.195 + 0.081 * Math.sin(0.15 + u * 2.6) - 0.059 * u) +
             v * k * (1 - 0.55 * u);
-        return S(az, el, 0.0105 - 0.01 * v * v);
+        return S(az, el, 0.004 - 0.004 * v * v);
       },
       [0, 1, 12],
       [-1, 1, 6],
@@ -533,7 +547,7 @@ export function sculpt(w: Partner, mood: Mood): THREE.BufferGeometry {
     for (const s of [-1, 1])
       sheet(
         m,
-        (u, v) => S(s * (0.045 + 0.012 * v), 0.26 + 0.14 * u, 0.0022 * (1 - v * v)),
+        (u, v) => S(s * (0.045 + 0.012 * v), 0.115 + 0.11 * u, 0.0022 * (1 - v * v)),
         [0, 1, 4],
         [-1, 1, 4],
         () => mixC(skin, '#6e2415', 0.5),
@@ -558,8 +572,8 @@ export function sculpt(w: Partner, mood: Mood): THREE.BufferGeometry {
       const a = Math.abs(az),
         top = along(upper, a);
       let k = ss(top + 0.05, top - 0.07, el) * ss(-1.42, -1.15, el) * ss(1.52, 1.4, a);
-      if (B.kind === 'goatee') k *= ss(0.5, 0.36, a) * ss(-1.25, -1.02, el);
-      const q = Math.hypot(az / 0.335, (el - MOUTH) / 0.125);
+      if (B.kind === 'goatee') k *= ss(0.6, 0.32, a) * ss(-1.25, -1.02, el);
+      const q = Math.hypot(az / 0.36, (el - MOUTH) / 0.082);
       k *= ss(0.75, 1.05, q);
       return mix(
         -0.006,
@@ -579,14 +593,14 @@ export function sculpt(w: Partner, mood: Mood): THREE.BufferGeometry {
   }
   // Mouth: an open grin, or gritted teeth.
   {
-    const W = angry ? 0.38 : meh ? 0.26 : 0.45,
-      k = angry ? -0.12 : meh ? -0.07 : 0.17,
-      open = angry ? 0.09 : meh ? 0.018 : 0.155,
+    const W = angry ? 0.3 : meh ? 0.26 : 0.32,
+      k = angry ? -0.064 : meh ? -0.018 : 0.05,
+      open = angry ? 0.045 : meh ? 0.009 : 0.046,
       c0 = MOUTH - (angry ? 0 : 0.02),
       curve = (u: number) => c0 + k * u * u,
       up = (u: number) => curve(u) + (angry ? open * 0.9 * (1 - u ** 4) : 0.012),
       lo = (u: number) => curve(u) - open * (1 - u * u) ** (angry ? 0.35 : 0.8),
-      lift = 0.0028 + (B?.kind === 'stubble' ? 0.001 : 0),
+      lift = 0.004 + (B?.kind === 'stubble' ? 0.001 : 0),
       at = (u: number, v: number, th: number, grow = 0) => S(u * (W + grow), mix(lo(u) - grow, up(u) + grow, v), th);
     const lip = w.lips ? rgb(w.lips) : mixC(skin, '#a03a34', 0.5);
     m.use(L.NONE, 0.38);
@@ -671,7 +685,14 @@ export function sculpt(w: Partner, mood: Mood): THREE.BufferGeometry {
       (a, e) => S(a, e, th(a, e)),
       [-Math.PI, Math.PI, 96],
       [-1.2, 1.57, 48],
-      (a, e) => mixC(c, hi, 0.5 + 0.5 * Math.sin(a * 17 + e * (sweep * 9 + 3) + Math.sin(e * 6 + a * 2) * 0.9)),
+      (a, e) =>
+        mixC(
+          c,
+          hi,
+          0.31 +
+            0.19 * Math.sin(a * 17 + e * (sweep * 9 + 3) + Math.sin(e * 6 + a * 2) * 0.9) +
+            0.17 * Math.sin(a * 61 + e * 13),
+        ),
       { keep: (a, e) => th(a, e) > -0.008 },
     );
     if (H.long) {
@@ -722,14 +743,14 @@ export function sculpt(w: Partner, mood: Mood): THREE.BufferGeometry {
   if (w.glasses) {
     const g = w.glasses,
       c = rgb(g.color),
-      eye = S(0.37, 0.05, 0),
-      cx = eye[0] + 0.028,
+      eye = S(0.415, 0.05, 0),
+      cx = eye[0] + 0.031,
       cy = eye[1] - 0.001,
-      cz = 0.0465,
-      hw = g.round ? 0.0355 : 0.0385,
-      hh = g.round ? 0.0335 : 0.0275,
+      cz = 0.044,
+      hw = g.round ? 0.0325 : 0.035,
+      hh = g.round ? 0.029 : 0.0235,
       pw = g.round ? 2.3 : 3.4,
-      r = 0.0034;
+      r = 0.0026;
     m.use(L.NONE, 0.18);
     for (const s of [-1, 1]) {
       const q = (i: number): P3 => {
@@ -807,8 +828,21 @@ export function portrait(r: THREE.WebGLRenderer, w: Partner, mood: Mood, face = 
     const mat = new THREE.ShaderMaterial({
       vertexShader:
         'attribute vec3 color; attribute vec4 aM; varying vec3 c, n, w; varying float g; void main() { c = color; g = aM.y; n = mat3(modelMatrix) * normal; vec4 p = modelMatrix * vec4(position, 1.0); w = p.xyz; gl_Position = projectionMatrix * viewMatrix * p; }',
-      fragmentShader: `varying vec3 c, n, w; varying float g; void main() { vec3 N = normalize(n), V = normalize(cameraPosition - w), K = normalize(vec3(0.75, 0.75, -0.62)), H = normalize(K + V); float k = max(0.0, dot(N, K) * 0.82 + 0.18), rim = pow(1.0 - max(0.0, dot(N, V)), 3.0);
-    vec3 q = c * (vec3(1.42, 1.30, 1.15) * k + mix(vec3(0.30, 0.25, 0.24), vec3(0.42, 0.48, 0.58), N.y * 0.5 + 0.5) + vec3(0.20, 0.24, 0.32) * max(0.0, dot(N, normalize(vec3(0.3, 0.1, 1.0))))) + c * rim * 0.5 + vec3(1.0) * (1.0 - g) * 0.30 * pow(max(0.0, dot(N, H)), mix(90.0, 12.0, g)); q = q / (1.0 + max(0.0, max(q.r, max(q.g, q.b)) - 0.7) * 0.6); gl_FragColor = vec4(mix(q * 12.92, 1.055 * pow(max(q, vec3(0.0)), vec3(1.0 / 2.4)) - 0.055, step(0.0031308, q)), 1.0); }`,
+      fragmentShader: `varying vec3 c, n, w; varying float g;
+      void main(){
+        vec3 N = normalize(n), V = normalize(cameraPosition-w);
+        vec3 K=normalize(vec3(0.62,0.82,-0.82)), H=normalize(K+V);
+        float soft=clamp(0.34+dot(K,N)*0.69,0.0,1.0);
+        float rim=pow(max(0.0,dot(N,normalize(vec3(-0.56,0.42,0.79)))),3.0);
+        float neck=1.0-0.4*smoothstep(0.085,0.17,-w.y)*(1.0-smoothstep(0.055,0.15,abs(w.z)));
+        vec3 q=c*(vec3(1.15,1.045,0.96)*soft + vec3(0.18,0.22,0.29)*(1.0+0.52*N.y))*neck;
+        q+=vec3(1.0,0.72,0.43)*rim*(0.30+c*0.8);
+        q+=(1.0-g)*0.21*pow(max(0.0,dot(N,H)),mix(110.0,20.0,g));
+        float grain = fract(52.9829*fract(dot(gl_FragCoord.xy,vec2(0.06711,0.005837))));
+        q*=0.94 + 0.12 * grain;
+        q=q/(1.0+max(0.0,max(q.r,max(q.g,q.b))-0.64)*0.8);
+        gl_FragColor=vec4(mix(q*12.92,1.055*pow(max(q,vec3(0.0)),vec3(1.0/2.4))-0.055,step(0.0031308,q)),1.0);
+      }`,
     });
     stand = {
       scene: new THREE.Scene(),
@@ -834,8 +868,8 @@ export function portrait(r: THREE.WebGLRenderer, w: Partner, mood: Mood, face = 
     };
   b.use(L.NONE, 0.95);
   {
-    const g = new THREE.SphereGeometry(1, 180, 120);
-    g.scale(0.115, 0.165, 0.245);
+    const g = new THREE.SphereGeometry(1, w.check ? 110 : 48, w.check ? 76 : 28);
+    g.scale(0.145, 0.16, 0.28);
     g.translate(-0.035, -0.345, 0);
     b.geometry(g, shirt);
   }
@@ -845,7 +879,7 @@ export function portrait(r: THREE.WebGLRenderer, w: Partner, mood: Mood, face = 
     }
   else
     b.geometry(
-      new THREE.TorusGeometry(0.07, 0.008, 8, 32)
+      new THREE.TorusGeometry(0.079, 0.009, 8, 32)
         .rotateX(Math.PI / 2)
         .rotateZ(-0.3)
         .translate(-0.022, -0.202, 0),
@@ -857,8 +891,8 @@ export function portrait(r: THREE.WebGLRenderer, w: Partner, mood: Mood, face = 
     q.frustumCulled = false;
     scene.add(q);
   }
-  const turn = mood === 'angry' ? 0.1 : -0.3;
-  cam.position.set(Math.cos(turn) * 1.22, 0.0, Math.sin(turn) * 1.22);
+  const turn = mood === 'angry' ? 0.1 : -0.22;
+  cam.position.set(Math.cos(turn) * 1.22, 0.04, Math.sin(turn) * 1.22);
   cam.up.set(0, 1, 0);
   cam.lookAt(0, -0.024, 0);
   cam.updateMatrixWorld();
@@ -867,7 +901,7 @@ export function portrait(r: THREE.WebGLRenderer, w: Partner, mood: Mood, face = 
     alpha = r.getClearAlpha(),
     auto = r.autoClear,
     bg = new THREE.Color().setStyle(
-      mood === 'angry' ? '#e9a08c' : mood === 'meh' ? '#c9c6bd' : '#a9c6d8',
+      mood === 'angry' ? '#a14230' : mood === 'meh' ? '#676b71' : '#415667',
       THREE.LinearSRGBColorSpace,
     );
   r.autoClear = true;

@@ -17,6 +17,7 @@ export class Film {
   res = 0.8;
   /** Everyone on a bike: each moves in their own way, so each is looked up in the last picture where they were. */
   riders = new Set<THREE.Object3D>();
+  private nearest: THREE.Object3D[] = [];
   private past = new WeakMap<THREE.Object3D, THREE.Matrix4>();
   private hist: THREE.WebGLRenderTarget[] = [];
   private blur: THREE.WebGLRenderTarget[] = [];
@@ -108,12 +109,12 @@ export class Film {
         vec4 s = texture2D(h, vec2(b.x, a.y)) * (w12.x * w0.y) + texture2D(h, vec2(a.x, b.y)) * (w0.x * w12.y) + texture2D(h, b) * (w12.x * w12.y) + texture2D(h, vec2(c.x, b.y)) * (w3.x * w12.y) + texture2D(h, vec2(b.x, c.y)) * (w12.x * w3.y); return s / (w12.x * w0.y + w0.x * w12.y + w12.x * w12.y + w3.x * w12.y + w12.x * w3.y); }
       vec3 enc(vec3 c) { return sqrt(c / (1.0 + c)); }
       void main(){ vec2 p = (u + jit) / px - 0.5; ivec2 c = ivec2(floor(p + 0.5)), hi = textureSize(t, 0) - 1; vec4 sum = vec4(0.0); vec3 m1 = vec3(0.0), m2 = vec3(0.0); float ws = 0.0, near = 1.0, best = 0.0, still = 1.0, most = 0.0;
-        for (int y = -1; y <= 1; y++) for (int x = -1; x <= 1; x++) { ivec2 k = clamp(c + ivec2(x, y), ivec2(0), hi); vec4 s = texelFetch(t, k, 0); vec2 o = vec2(k) - p; float w = exp(-2.1 * dot(o, o)); sum += s * w; ws += w; best = max(best, w); m1 += s.rgb; m2 += s.rgb * s.rgb; near = min(near, texelFetch(d, k, 0).r); still = min(still, s.a); most = max(most, s.a); }
+        for (int y = -1; y <= 1; y++) for (int x = -1; x <= 1; x++) { ivec2 k = clamp(c + ivec2(x, y), ivec2(0), hi); vec4 s = texelFetch(t, k, 0); vec2 o = vec2(k) - p; float w = exp(-2.65 * dot(o, o)); sum += s * w; ws += w; best = max(best, w); m1 += s.rgb; m2 += s.rgb * s.rgb; near = min(near, texelFetch(d, k, 0).r); still = min(still, s.a); most = max(most, s.a); }
         sum /= ws; m1 /= 9.0; vec3 sd = sqrt(max(vec3(0.0), m2 / 9.0 - m1 * m1)); vec3 cur = sum.rgb;
         if (rich > 0.5) { float o = 0.25 * (texture2D(ao, u + apx * vec2(0.5, 1.5)).r + texture2D(ao, u + apx * vec2(1.5, -0.5)).r + texture2D(ao, u - apx * vec2(0.5, 1.5)).r + texture2D(ao, u - apx * vec2(1.5, -0.5)).r); vec3 l = lin(cur), g = 0.25 * (texture2D(air, u + bpx).rgb + texture2D(air, u - bpx).rgb + texture2D(air, u + vec2(bpx.x, -bpx.y)).rgb + texture2D(air, u - vec2(bpx.x, -bpx.y)).rgb), was = cur; cur = enc(l * mix(vec3(o), vec3(1.0), clamp(l * 0.16, 0.0, 0.65)) + g); m1 += cur - was; }
         vec4 w0 = vec4(vec3(u, near) * 2.0 - 1.0, 1.0), q = M * w0; bool known = false; if (still < 0.8) { vec4 a = iv * w0; a.xyz /= a.w; float far = 2.4; for (int i = 0; i < 6; i++) { float D = distance(a.xyz, RC[i].xyz); if (RC[i].w > 0.0 && D < far) { far = D; q = RM[i] * w0; known = true; } } } vec2 from = still < 0.8 && !known ? u : q.xy / q.w * 0.5 + 0.5; float move = length((u - from) / hpx), out_ = step(1.0, max(abs(from.x * 2.0 - 1.0), abs(from.y * 2.0 - 1.0)));
         vec4 old = past(from); float quick = clamp(move * 0.08, 0.0, 1.0), slack = mix(1.35, 0.62, quick) + (rich > 0.5 ? 0.12 : 0.0); vec3 e = sd * slack + mix(0.004, 0.001, quick), v = old.rgb - m1, a = abs(v / e); float k = max(a.r, max(a.g, a.b)); if (k > 1.0) old.rgb = m1 + v / k;
-        float w = mix(0.05, 0.14, best) * mix(1.0, 1.6, clamp(move * 0.03, 0.0, 1.0)); if (still < 0.8) w = max(w, known ? 0.12 : 0.45); w = max(w, max(cold, out_)); gl_FragColor = vec4(max(vec3(0.0), mix(old.rgb, cur, w)), mix(clamp(old.a, still, most), sum.a, max(w, 0.22))); }`,
+        float w = mix(0.05, 0.14, best) * mix(1.0, 1.6, clamp(move * 0.03, 0.0, 1.0)); if (still < 0.8) w = max(w, known ? 0.24 : 0.49); w = max(w, max(cold, out_)); gl_FragColor = vec4(max(vec3(0.0), mix(old.rgb, cur, w)), mix(clamp(old.a, still, most), sum.a, max(w, 0.22))); }`,
       {
         t: tex(),
         d: tex(),
@@ -168,10 +169,10 @@ export class Film {
       void main(){ vec4 m = texture2D(t, u); vec3 c = lin(m.rgb); float z = texture2D(d, u).r; float n = ign(gl_FragCoord.xy + fract(time) * 97.0);
         // Where was this point when the shutter opened?
         vec4 q = M * vec4(vec3(u, z) * 2.0 - 1.0, 1.0); vec2 v = (u - (q.xy / q.w * 0.5 + 0.5)) * shut; float L = length(v * vec2(asp, 1.0)), cap = 0.085; if (L > cap) v *= cap / L;
-        float bl = smoothstep(0.72, 0.97, m.a) * smoothstep(0.0016, 0.0055, L), sharp = 1.0 - bl; if (sharp > 0.0) { vec3 a = texture2D(t, u + vec2(px.x, 0.0)).rgb, f = texture2D(t, u - vec2(px.x, 0.0)).rgb, g = texture2D(t, u + vec2(0.0, px.y)).rgb, h = texture2D(t, u - vec2(0.0, px.y)).rgb; vec3 lo = min(m.rgb, min(min(a, f), min(g, h))), hi = max(m.rgb, max(max(a, f), max(g, h))); vec3 k = clamp(m.rgb + (m.rgb - (a + f + g + h) * 0.25) * 0.85, lo, hi); c = lin(k); } if (bl > 0.0) c = mix(c, texture2D(mb, u).rgb, bl);
-        vec2 E = texture2D(e, vec2(0.5)).rg; c = mix(c, texture2D(b, u).rgb * vec3(1.02, 0.99, 0.95), 0.06 + 0.08 * uNight) + texture2D(w, u).rgb * vec3(1.06, 0.95, 0.80) * (0.016 + 0.05 * uNight);
+        float bl = smoothstep(0.72, 0.97, m.a) * smoothstep(0.0025, 0.012, L), sharp = 1.0 - bl; if (sharp > 0.0) { vec3 a = texture2D(t, u + vec2(px.x, 0.0)).rgb, f = texture2D(t, u - vec2(px.x, 0.0)).rgb, g = texture2D(t, u + vec2(0.0, px.y)).rgb, h = texture2D(t, u - vec2(0.0, px.y)).rgb; vec3 lo = min(m.rgb, min(min(a, f), min(g, h))), hi = max(m.rgb, max(max(a, f), max(g, h))); vec3 k = clamp(m.rgb + (m.rgb - (a + f + g + h) * 0.25) * 0.85, lo, hi); c = lin(k); } if (bl > 0.0) c = mix(c, texture2D(mb, u).rgb, bl);
+        vec2 E = texture2D(e, vec2(0.5)).rg; c = mix(c, texture2D(b, u).rgb * vec3(1.02, 0.99, 0.95), 0.036 + 0.10 * uNight) + texture2D(w, u).rgb * vec3(1.06, 0.95, 0.80) * (0.009 + 0.057 * uNight);
         // Glare on the lens: a soft star around the sun, and a faint ghost of it across the frame.
-        if (E.g > 0.01) { vec2 s = (u - sun) * vec2(asp, 1.0); float r = length(s), a = atan(s.y, s.x), ray = pow(abs(cos(a * 3.0 + 0.45)), 90.0) + 0.55 * pow(abs(cos(a * 4.0 + 1.3)), 160.0); c += vec3(1.0, 0.82, 0.55) * E.g * (ray * 0.5 * exp(-r * 6.5) + 0.34 * exp(-r * 6.0) + 0.035 * exp(-r * 1.8)); vec2 g = (u - (vec2(1.0) - sun)) * vec2(asp, 1.0); c += vec3(0.30, 0.55, 0.50) * E.g * 0.012 * smoothstep(0.085, 0.07, length(g)); g = (u - mix(sun, vec2(0.5), 1.45)) * vec2(asp, 1.0); c += vec3(0.8, 0.4, 0.2) * E.g * 0.014 * smoothstep(0.045, 0.035, length(g)); }
+        if (E.g > 0.01) { vec2 s = (u - sun) * vec2(asp, 1.0); float r = length(s), a = atan(s.y, s.x), ray = pow(abs(cos(a * 3.0 + 0.45)), 90.0) + 0.55 * pow(abs(cos(a * 4.0 + 1.3)), 160.0); c += vec3(1.0, 0.82, 0.55) * E.g * (ray * 0.44 * exp(-r * 10.0) + 0.43 * exp(-r * 10.0) + 0.018 * exp(-r * 2.4)); vec2 g = (u - (vec2(1.0) - sun)) * vec2(asp, 1.0); c += vec3(0.30, 0.55, 0.50) * E.g * 0.012 * (1.0 - smoothstep(0.07, 0.085, length(g))); g = (u - mix(sun, vec2(0.5), 1.45)) * vec2(asp, 1.0); c += vec3(0.8, 0.4, 0.2) * E.g * 0.014 * (1.0 - smoothstep(0.035, 0.045, length(g))); }
         c *= clamp(pow(0.36 / max(E.r, 0.01), 0.62), 0.50, 1.75); vec2 f = (u - 0.5) * vec2(1.0, 0.92); c *= 1.0 - 0.62 * pow(dot(f, f), 1.15);
         c = film(c); float l = dot(c, vec3(0.3, 0.59, 0.11)); c += (n - 0.5) * (0.020 - 0.012 * l); gl_FragColor = vec4(c, 1.0); }`,
       {
@@ -230,7 +231,8 @@ export class Film {
     const { x: w, y: h } = this.r.getDrawingBufferSize(this.s);
     const mw = Math.max(4, Math.round(w * this.res)),
       mh = Math.max(4, Math.round(h * this.res));
-    if (this.main.width === mw && this.main.height === mh && this.hist[0].width === w) return;
+    if (this.main.width === mw && this.main.height === mh && this.hist[0].width === w && this.hist[0].height === h)
+      return;
     this.cold = true;
     this.main.setSize(mw, mh);
     for (const q of this.hist) q.setSize(w, h);
@@ -340,9 +342,11 @@ export class Film {
     T.bpx.value.set(1 / this.air.width, 1 / this.air.height);
     T.cold.value = cut ? 1 : 0;
     {
-      const near = [...this.riders]
-        .filter((o) => o.visible && o.parent && o.position.distanceToSquared(cam.position) < 3600)
-        .sort((a, b) => a.position.distanceToSquared(cam.position) - b.position.distanceToSquared(cam.position));
+      const near = this.nearest;
+      near.length = 0;
+      for (const o of this.riders)
+        if (o.visible && o.parent && o.position.distanceToSquared(cam.position) < 3600) near.push(o);
+      near.sort((a, b) => a.position.distanceToSquared(cam.position) - b.position.distanceToSquared(cam.position));
       for (let i = 0; i < 6; i++) {
         const o = near[i],
           c = T.RC.value[i] as THREE.Vector4;
@@ -421,7 +425,7 @@ export class Film {
     E.k.value = cut ? 1 : 1 - Math.exp(-dt * 1.8);
     this.pass(this.mEye, b);
     const O = this.mOut.uniforms;
-    O.M.value.multiplyMatrices(this.was, this.inv);
+    O.M.value.copy(T.M.value);
     O.shut.value = shut;
     O.t.value = t;
     O.d.value = d;

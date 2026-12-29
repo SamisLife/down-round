@@ -144,59 +144,21 @@ export function label(
 
 /** What is printed on the back of the shirt: the bridge, a sinking sun, and where you are. */
 export function shirtPrint(place = '20TH ST') {
-  const [c, g] = canvas(512, 512),
-    ink = '#efe3c8',
-    sun = '#f0b04a';
-  g.lineCap = 'round';
+  const [c, g] = canvas(512, 512);
+  // A screen-printed race number. Leave enough clear space for the shoulder seams.
   g.textAlign = 'center';
-  g.fillStyle = ink;
-  g.font = '900 104px "Overpass", system-ui, sans-serif';
-  g.fillText('DOWN ROUND', 256, 112, 488);
-  g.font = '800 40px "Overpass", system-ui, sans-serif';
-  g.fillText(`${place} · SAN FRANCISCO`, 256, 492, 470);
+  g.fillStyle = '#162334';
+  g.font = '900 74px Overpass, system-ui, sans-serif';
+  g.fillText('DOWN ROUND', 256, 87, 460);
   g.save();
-  g.beginPath();
-  g.arc(256, 300, 142, 0, 7);
-  g.clip();
-  g.fillStyle = sun;
-  g.fillRect(100, 140, 320, 330);
-  g.globalCompositeOperation = 'destination-out';
-  for (let i = 0; i < 6; i++) g.fillRect(100, 300 + i * 22, 320, 3 + i * 2.4);
-  g.globalCompositeOperation = 'source-over';
-  g.fillStyle = '#1c2430';
-  g.beginPath();
-  g.moveTo(90, 450);
-  g.lineTo(90, 398);
-  g.quadraticCurveTo(170, 352, 240, 392);
-  g.quadraticCurveTo(330, 330, 430, 384);
-  g.lineTo(430, 450);
-  g.fill();
-  g.fillStyle = g.strokeStyle = '#8f2f1e';
-  for (const x of [186, 318]) {
-    g.fillRect(x - 9, 206, 6, 190);
-    g.fillRect(x + 3, 206, 6, 190);
-    for (const y of [214, 246, 282, 320]) g.fillRect(x - 9, y, 18, 6);
-  }
-  g.fillRect(96, 356, 330, 7);
-  g.lineWidth = 4;
-  g.beginPath();
-  g.moveTo(186, 208);
-  g.quadraticCurveTo(252, 480, 318, 208);
-  g.moveTo(186, 208);
-  g.quadraticCurveTo(150, 330, 96, 352);
-  g.moveTo(318, 208);
-  g.quadraticCurveTo(354, 330, 420, 352);
-  g.stroke();
-  g.lineWidth = 1.4;
-  for (let x = 200; x < 310; x += 11) {
-    const t = (x - 186) / 132,
-      y = 208 * (1 - t) * (1 - t) + 960 * t * (1 - t) + 208 * t * t;
-    g.beginPath();
-    g.moveTo(x, y);
-    g.lineTo(x, 356);
-    g.stroke();
-  }
+  g.transform(1, 0, -0.11, 1, 27, 0);
+  g.font = 'italic 900 416px Overpass, system-ui, sans-serif';
+  g.fillText('20', 256, 399, 435);
   g.restore();
+  g.fillStyle = '#bc371f';
+  g.fillRect(48, 425, 416, 9);
+  g.font = '900 34px Overpass, system-ui, sans-serif';
+  g.fillText(`${place}  /  SAN FRANCISCO`, 256, 481, 420);
   // Worn from many washes.
   g.globalCompositeOperation = 'destination-out';
   const r = rng(12);

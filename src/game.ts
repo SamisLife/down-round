@@ -947,7 +947,7 @@ export class Game {
       this.scene,
       this.cam,
       dt,
-      this.chase.calm || this.state === 'ready' || this.state === 'lobby' ? 0 : slow / 55,
+      this.chase.calm || this.state === 'ready' || this.state === 'lobby' ? 0 : slow / 100,
     );
     if (this.state === 'replay' && this.clip.active && this.run)
       this.clip.frame(this.renderer.domElement, {

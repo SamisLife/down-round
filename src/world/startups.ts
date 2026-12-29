@@ -246,9 +246,9 @@ export class Startup {
       });
   }
   /** A material with writing on it that knows its AI version. */
-  words(w: number, h: number, draw: Plate['draw'], brand = true) {
+  words(w: number, h: number, draw: Plate['draw'], brand: boolean | 'vinyl' = true) {
     const plain = art(w, h, (g, a, b) => draw(g, a, b, false)),
-      m = flatMat({ map: plain, brand });
+      m = brand === 'vinyl' ? mat({ map: plain, vinyl: true }) : flatMat({ map: plain, brand });
     this.into.plates.push({ m, w, h, draw, plain });
     return m;
   }
@@ -292,7 +292,7 @@ export class Startup {
     map: THREE.Texture | THREE.ShaderMaterial,
     name: string,
     top: (s: number) => number = () => 0.045,
-    lit = true,
+    lit: boolean | 'vinyl' = true,
   ) {
     const m = new Mesher().use(L.NONE, 0.6),
       N = 8;
@@ -325,9 +325,11 @@ export class Startup {
         m.build(),
         map instanceof THREE.ShaderMaterial
           ? map
-          : lit
-            ? flatMat({ map, brand: true, offset: -4 })
-            : mat({ map, offset: -4 }),
+          : lit === 'vinyl'
+            ? mat({ map, vinyl: true, offset: -4 })
+            : lit
+              ? flatMat({ map, brand: true, offset: -4 })
+              : mat({ map, offset: -4 }),
       ),
       name,
       s,
@@ -460,51 +462,61 @@ export class Startup {
         m.tube([-6.35, h, 0], [6.35, h, 0], 0.07, 0.07, '#3c4245', 6, false);
       m.box(0, y, 0.06, W + 0.16, H + 0.16, 0.2, '#20242a');
       m.at(null);
-      const map = this.words(1024, 244, (g, w, h, ai) => {
-        g.fillStyle = col;
-        g.fillRect(0, 0, w, h);
-        if (q.logo === 'coinbase') coinMark(g, 130, h / 2, 78, '#fff');
-        else this.logo(g, q.logo as Mark, 130, h / 2, q.logo === 'doordash' ? 170 : 164);
-        g.textAlign = 'left';
-        say(g, ai ? `${q.name} AI` : q.name, 250, h * 0.42, 130, '#fff', 740);
-        say(
-          g,
-          ai ? 'Same as before, now with AI' : /\d/.test(q.batch) ? `Y Combinator, ${q.batch}` : q.batch,
-          254,
-          h * 0.83,
-          44,
-          'rgba(255,255,255,.88)',
-          720,
-          700,
-        );
-      });
+      const map = this.words(
+        1024,
+        244,
+        (g, w, h, ai) => {
+          g.fillStyle = col;
+          g.fillRect(0, 0, w, h);
+          if (q.logo === 'coinbase') coinMark(g, 130, h / 2, 78, '#fff');
+          else this.logo(g, q.logo as Mark, 130, h / 2, q.logo === 'doordash' ? 170 : 164);
+          g.textAlign = 'left';
+          say(g, ai ? `${q.name} AI` : q.name, 250, h * 0.42, 130, '#fff', 740);
+          say(
+            g,
+            ai ? 'Same as before, now with AI' : /\d/.test(q.batch) ? `Y Combinator, ${q.batch}` : q.batch,
+            254,
+            h * 0.83,
+            44,
+            'rgba(255,255,255,.88)',
+            720,
+            700,
+          );
+        },
+        'vinyl',
+      );
       const o = this.plate(W, H, map);
       o.applyMatrix4(f.clone().multiply(new M4().makeTranslation(0, y, 0.18)));
       this.add(cast(new THREE.Mesh(m.build(), mat())), `sign-${q.logo}`, q.s, q.s);
       this.add(o, `mark-${q.logo}`, q.s, q.s);
       // A pair of boards right beside the thing you are about to jump.
       const b = new Mesher().use(L.NONE, 0.45, 0.4),
-        tile = this.words(512, 512, (g, w, _h, ai) => {
-          g.fillStyle = col;
-          g.fillRect(0, 0, w, w);
-          if (q.logo === 'coinbase') coinMark(g, w / 2, w * 0.4, 138, '#fff');
-          else this.logo(g, q.logo as Mark, w / 2, w * 0.41, 300);
-          say(
-            g,
-            q.logo === 'ycombinator'
-              ? '10 minutes'
-              : q.logo === 'doordash'
-                ? ai
-                  ? 'DOORDASH.AI'
-                  : 'DOORDASH'
-                : q.name.toLowerCase() + (ai ? '.ai' : ''),
-            w / 2,
-            w * 0.83,
-            92,
-            '#fff',
-            w * 0.86,
-          );
-        });
+        tile = this.words(
+          512,
+          512,
+          (g, w, _h, ai) => {
+            g.fillStyle = col;
+            g.fillRect(0, 0, w, w);
+            if (q.logo === 'coinbase') coinMark(g, w / 2, w * 0.4, 138, '#fff');
+            else this.logo(g, q.logo as Mark, w / 2, w * 0.41, 300);
+            say(
+              g,
+              q.logo === 'ycombinator'
+                ? '10 minutes'
+                : q.logo === 'doordash'
+                  ? ai
+                    ? 'DOORDASH.AI'
+                    : 'DOORDASH'
+                  : q.name.toLowerCase() + (ai ? '.ai' : ''),
+              w / 2,
+              w * 0.83,
+              92,
+              '#fff',
+              w * 0.86,
+            );
+          },
+          'vinyl',
+        );
       for (const sd of [-1, 1]) {
         const k = this.at(q.at, sd * 6.9).multiply(new M4().makeRotationY(sd * -0.22));
         b.at(k);
@@ -585,6 +597,7 @@ export class Startup {
       }),
       'upvote',
       (s) => this.ramp(Math.max(up.s, s), up.d) + 0.03,
+      'vinyl',
     );
     const down = S.down!;
     this.decal(
@@ -604,6 +617,8 @@ export class Startup {
         say(g, 'downvote', w / 2, h * 0.93, 78, '#6a5cff');
       }),
       'downvote',
+      undefined,
+      'vinyl',
     );
     yield;
     // Dropbox: an open cardboard box as big as a van, with a cardboard flap to launch from.
@@ -648,9 +663,10 @@ export class Startup {
       face({ flap: true, w: 640, h: 560 }),
       'flap',
       (s) => this.ramp(Math.max(flap.s, s), 0) + 0.03,
+      'vinyl',
     );
     const H2 = 1.9,
-      side = flatMat({ map: face({ w: 1024, h: 304 }), double: true, brand: true, color: '#d2d2d2' }),
+      side = mat({ map: face({ w: 1024, h: 304 }), double: true, vinyl: true }),
       wall = (a: V3, b: V3, h: number, name: string) => {
         const q = new Mesher().use(L.NONE, 0.92),
           A: V3 = [a[0], a[1] + h, a[2]],
@@ -869,22 +885,27 @@ export class Startup {
 
   /** The standard deal, painted on the road. Ride over it for a push. */
   pads() {
-    const map = this.words(256, 460, (g, w, h, ai) => {
-      g.fillStyle = ORANGE;
-      g.fillRect(0, 0, w, h);
-      g.strokeStyle = 'rgba(255,255,255,.95)';
-      g.lineWidth = 26;
-      g.lineJoin = 'miter';
-      for (const y of [0.13, 0.3]) {
-        g.beginPath();
-        g.moveTo(w * 0.14, h * (y + 0.12));
-        g.lineTo(w / 2, h * y);
-        g.lineTo(w * 0.86, h * (y + 0.12));
-        g.stroke();
-      }
-      say(g, ai ? '$5M' : '$500K', w / 2, h * 0.64, ai ? 124 : 98, '#fff', w * 0.92);
-      mark(g, 'ycombinator', w / 2, h * 0.86, 74, '#fff');
-    });
+    const map = this.words(
+      256,
+      460,
+      (g, w, h, ai) => {
+        g.fillStyle = ORANGE;
+        g.fillRect(0, 0, w, h);
+        g.strokeStyle = 'rgba(255,255,255,.95)';
+        g.lineWidth = 26;
+        g.lineJoin = 'miter';
+        for (const y of [0.13, 0.3]) {
+          g.beginPath();
+          g.moveTo(w * 0.14, h * (y + 0.12));
+          g.lineTo(w / 2, h * y);
+          g.lineTo(w * 0.86, h * (y + 0.12));
+          g.stroke();
+        }
+        say(g, ai ? '$5M' : '$500K', w / 2, h * 0.64, ai ? 124 : 98, '#fff', w * 0.92);
+        mark(g, 'ycombinator', w / 2, h * 0.86, 74, '#fff');
+      },
+      'vinyl',
+    );
     for (const p of this.S.pads) this.decal(p.s, p.len, p.d, p.w, map, 'pad');
   }
 

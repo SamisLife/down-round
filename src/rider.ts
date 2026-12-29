@@ -23,7 +23,8 @@ import {
   type Hit,
   type Xf,
 } from '../shared/wreck.ts';
-import { head, shirtOf, type Mood, type Partner } from './partners.ts';
+import { helmet } from './helmet.ts';
+import { shirtOf, type Mood, type Partner } from './partners.ts';
 
 export interface Pose {
   x: number;
@@ -66,10 +67,10 @@ interface People {
 }
 let people: People | null = null;
 const LOOK: Record<number, [layer: number, rough: number, color: string, tint: number]> = {
-  0: [L.NONE, 0.48, '#a5745a', 0],
+  0: [L.NONE, 0.54, '#bc8264', 0],
   1: [L.jersey, 0, '#ffffff', 1],
   2: [L.denim, 0, '#c8d0dc', 0],
-  3: [L.smooth, 0.6, '#2a2c30', 0],
+  3: [L.smooth, 0.55, '#30373e', 0],
   4: [L.NONE, 0.7, '#c9c3b4', 0],
   5: [L.NONE, 0.6, '#1a110c', 0],
 };
@@ -85,7 +86,7 @@ export async function loadPeople() {
     base = 4 + len;
   const at = <T>(C: new (b: ArrayBuffer, o: number, n: number) => T, n: string) =>
     new C(buf, base + meta.secs[n][1], meta.secs[n][2]);
-  const geo = (n: string, skin: boolean, jeans = '#c8d0dc') => {
+  const geo = (n: string, skin: boolean, jeans = '#ecf0fa') => {
     const g = new THREE.BufferGeometry(),
       p = at(Int16Array, n + '_p'),
       u = at(Int16Array, n + '_u'),
@@ -141,40 +142,31 @@ export async function loadPeople() {
 }
 export const crowd = () => people!.crowd;
 const suits = new Map<string, THREE.BufferGeometry>();
-/** The same body in someone's own skin colour, with its head shrunk away inside the cartoon one. */
+/** Share geometry and weights. Only skin and hair colours differ between riders. */
 function suit(w: Partner) {
   let g = suits.get(w.id);
   if (g) return g;
   const o = people!.lite,
     r = o.userData.r as Uint8Array,
-    p = o.getAttribute('position').array.slice() as Float32Array,
     c = o.getAttribute('color').array.slice() as Uint8Array,
     m = o.getAttribute('aM').array,
-    k = new THREE.Color(w.skin);
+    skin = new THREE.Color(w.skin),
+    hair = w.hair ? new THREE.Color(w.hair.color) : skin;
   for (let i = 0; i < r.length; i++) {
-    if (r[i] === 0 && m[i * 4] === L.NONE) c.set([k.r * 255, k.g * 255, k.b * 255], i * 3);
-    if ((r[i] === 0 || r[i] === 5) && p[i * 3 + 1] > 1.6) {
-      p[i * 3] = 0.045 + (p[i * 3] - 0.045) * 0.3;
-      p[i * 3 + 1] = 1.6 + (p[i * 3 + 1] - 1.6) * 0.3;
-      p[i * 3 + 2] *= 0.3;
+    if ((r[i] === 0 && m[i * 4] === L.NONE) || r[i] === 5) {
+      const k = r[i] === 5 ? hair : skin;
+      c.set([k.r * 255, k.g * 255, k.b * 255], i * 3);
     }
   }
-  g = o.clone();
-  g.setAttribute('position', new THREE.BufferAttribute(p, 3));
+  g = new THREE.BufferGeometry();
+  for (const [name, attribute] of Object.entries(o.attributes)) g.setAttribute(name, attribute);
+  g.setIndex(o.index);
   g.setAttribute('color', new THREE.BufferAttribute(c, 3, true));
   suits.set(w.id, g);
   return g;
 }
 /** Get someone ready ahead of time, a piece per call, so that dropping in never waits for them. */
-export const prepare = (w: Partner) => [
-  () => {
-    head(w, 'happy');
-  },
-  () => {
-    suit(w);
-    shirtOf(w);
-  },
-];
+export const prepare = (w: Partner) => [() => suit(w), () => shirtOf(w)];
 
 // ---------- the bike ----------
 let geos: {
@@ -239,6 +231,12 @@ function build() {
     g.computeVertexNormals();
     f.geometry(g, () => [0.012, 0.012, 0.013]);
   }
+  // Seat clamp, rubber lamp housing, inset lens and reflector strip.
+  part(f, 0.51);
+  f.box(-0.219, 0.817, 0, 0.056, 0.048, 0.068, black);
+  part(f, 0.2);
+  f.box(-0.25, 0.817, 0, 0.014, 0.03, 0.062, '#d21b0d');
+  f.box(-0.258, 0.818, 0, 0.003, 0.009, 0.052, '#ff8770');
   // Drivetrain: chain, cassette, derailleur; bottle cage left off for speed.
   part(f, 0.35, 0.8);
   for (const [y0, y1] of [
@@ -372,66 +370,6 @@ function build() {
   part(pd, 0.45, 0.4);
   pd.box(0, 0, 0, 0.098, 0.016, 0.098, '#1a1b1d');
   pd.box(0, 0.011, 0, 0.09, 0.006, 0.02, '#3a3c3f');
-  // Skate-style helmet with a stripe, strap and dark glasses, placed on the reference head.
-  const h = P(),
-    J = people!.joints.head,
-    cx = J.x + 0.018,
-    cy = J.y + 0.098;
-  h.use(L.NONE, 0.22);
-  h.tintNow = 1;
-  {
-    const g = new THREE.SphereGeometry(1, 40, 20, 0, 6.2832, 0, 1.72),
-      p = g.getAttribute('position');
-    for (let i = 0; i < p.count; i++) {
-      const x = p.getX(i),
-        y = p.getY(i),
-        z = p.getZ(i),
-        back = x < 0 ? 1 : 0;
-      p.setXYZ(
-        i,
-        cx + x * (0.126 + 0.004 * back),
-        cy + y * 0.106 - (y < 0 ? 0.028 * back * -y * 3 : 0),
-        z * (0.099 - 0.004 * Math.max(0, -x)),
-      );
-    }
-    g.computeVertexNormals();
-    h.geometry(g, (x, y, z) => {
-      void x;
-      void y;
-      return Math.abs(z) < 0.021 ? [0.035, 0.04, 0.045] : [1, 1, 1];
-    });
-  }
-  part(h, 0.7);
-  h.tube([cx, cy - 0.012, -0.0985], [cx + 0.0, cy - 0.012, -0.0985], 0.001, 0.001, black, 3);
-  for (const s of [-1, 1]) {
-    h.tube([cx - 0.01, cy - 0.01, s * 0.088], [cx + 0.035, cy - 0.155, s * 0.045], 0.0055, 0.0055, black, 5);
-    h.tube([cx + 0.035, cy - 0.155, s * 0.045], [cx + 0.045, cy - 0.17, 0], 0.0055, 0.0055, black, 5);
-  }
-  for (const e of [0.95, 1.35, 1.75, 2.15])
-    for (const s of [-1, 1]) {
-      const t = 0.62,
-        n = V(Math.cos(e) * Math.cos(t), Math.sin(e) * Math.cos(t), Math.sin(t) * s),
-        c = V(cx + n.x * 0.1265, cy + n.y * 0.1065, n.z * 0.0995);
-      h.tube(
-        [c.x - Math.sin(e) * 0.014, c.y + Math.cos(e) * 0.012, c.z],
-        [c.x + Math.sin(e) * 0.014, c.y - Math.cos(e) * 0.012, c.z],
-        0.0045,
-        0.0045,
-        '#08090a',
-        6,
-      );
-    }
-  part(h, 0.06);
-  {
-    const n = 12;
-    for (let i = 0; i < n; i++) {
-      const q = (k: number, y: number): [number, number, number] => {
-        const a = (k / n - 0.5) * 2.5;
-        return [cx - 0.004 + Math.cos(a) * 0.112, cy - 0.05 + y - 0.006 * Math.abs(a), Math.sin(a) * 0.09];
-      };
-      h.quad(q(i + 1, -0.017), q(i, -0.017), q(i, 0.021), q(i + 1, 0.021), '#0a0c10');
-    }
-  }
   return {
     frame: f.build(),
     upper: u.build(),
@@ -439,7 +377,7 @@ function build() {
     wheel: wh.build(),
     crank: c.build(),
     pedal: pd.build(),
-    helmet: h.build(),
+    helmet: helmet(people!.joints.head),
   };
 }
 
@@ -454,7 +392,6 @@ export function dressRiders() {
   for (const r of plain.splice(0)) r.dress(print);
 }
 const tagGeo = new THREE.PlaneGeometry(1.3, 0.245);
-const ON_NECK = new THREE.Matrix4().makeTranslation(0.056, 1.72, 0).scale(new THREE.Vector3(1.1, 1.1, 1.1));
 const M = () => new THREE.Matrix4();
 const up = V(0, 1, 0);
 export class Rider {
@@ -492,6 +429,7 @@ export class Rider {
   private nose = 0;
   private t = Math.random() * 9;
   private F1 = M();
+  private bendEuler = new THREE.Euler();
   private x = V();
   private y = V();
   private z = V();
@@ -512,6 +450,7 @@ export class Rider {
           still: o.hero,
           travels: !o.hero,
           skin: c === 'kit' && (this.ghost || !!print || !!w),
+          raceKit: !w,
           print: c === 'kit' ? (w ? shirtOf(w) : (print ?? bare)) : undefined,
         });
         if (this.ghost) m.depthWrite = true;
@@ -520,7 +459,7 @@ export class Rider {
       },
       paint = mk(deep),
       kit = mk('kit'),
-      lid = mk(this.ghost ? color : w ? '#d3cbc6' : '#e6e1d6'),
+      lid = mk(color),
       g = geos,
       add = (p: THREE.Object3D, q: THREE.BufferGeometry, m = paint) => {
         const n = new THREE.Mesh(q, m);
@@ -563,7 +502,7 @@ export class Rider {
     );
     this.skin.frustumCulled = false;
     this.body.add(this.skin);
-    this.lid = add(this.body, w ? head(w, 'happy') : g.helmet, lid);
+    this.lid = add(this.body, g.helmet, lid);
     this.lid.matrixAutoUpdate = false;
     this.group.add(this.bike, this.body);
     if (!this.ghost) {
@@ -605,11 +544,9 @@ export class Rider {
   private face: Mood = 'happy';
   private gaze = 0;
   set mood(m: Mood) {
-    if (this.who && m !== this.face) {
-      this.face = m;
-      this.lid.geometry = head(this.who, m);
-    }
+    this.face = m;
   }
+  private brow = 0;
   private sheet: THREE.Mesh | null = null;
   private held = 0;
   private hand = 1;
@@ -636,7 +573,14 @@ export class Rider {
   dress(p: THREE.Texture) {
     const old = this.skin.material as THREE.ShaderMaterial;
     if (!this.ghost) {
-      const m = mat({ color: old.uniforms.uColor.value, still: this.hero, travels: !this.hero, skin: true, print: p });
+      const m = mat({
+        color: old.uniforms.uColor.value,
+        still: this.hero,
+        travels: !this.hero,
+        skin: true,
+        print: p,
+        raceKit: true,
+      });
       m.uniforms.uOpacity.value = old.uniforms.uOpacity.value;
       this.mats[this.mats.indexOf(old)] = m;
       this.skin.material = m;
@@ -709,7 +653,7 @@ export class Rider {
   /** Turn a spine bone about its own joint, carried by its parent. */
   private turn(n: string, at: V, fwd: number, twist: number, side: number) {
     const j = people!.joints[n],
-      m = this.bone[n].makeRotationFromEuler(new THREE.Euler(side, twist, -fwd, 'YZX')),
+      m = this.bone[n].makeRotationFromEuler(this.bendEuler.set(side, twist, -fwd, 'YZX')),
       q = this.q.copy(j).applyMatrix4(m);
     m.setPosition(at.x - q.x, at.y - q.y, at.z - q.z);
     return m;
@@ -901,23 +845,23 @@ export class Rider {
       soak = this.hop * 0.02 - C.up * (1 - 0.75 * st);
     // Hips: on the saddle when pedalling, hovering behind it on the way down, low and far back in a tuck.
     S.H.set(
-      -0.235 * st + (1 - st) * (-0.245 - 0.1 * T - 0.05 * A),
-      1.0 * st + (1 - st) * (1.075 - 0.095 * T + 0.03 * A) + bob - soak,
-      -this.lean * 0.13 + side * W * 0.07 + C.across,
+      -0.235 * st + (1 - st) * (-0.195 - 0.075 * T - 0.05 * A),
+      1.0 * st + (1 - st) * (1.045 - 0.065 * T + 0.03 * A) + bob - soak,
+      -this.lean * 0.13 + (pedalling ? 0.015 * Math.cos(this.pedal) : 0) + side * W * 0.07 + C.across,
     );
     S.H.x += C.on * (1 - 0.6 * st);
-    const fwd = 0.8 * st + (1 - st) * (0.9 + 0.42 * T - 0.05 * A) + soak * 1.5 + C.on * 1.6;
+    const fwd = 0.6 * st + (1 - st) * (0.65 + 0.26 * T - 0.05 * A) + soak * 0.85 + C.on * 0.8;
     const Q = this.reach * (crash ? 0 : 1);
     S.H.x -= 0.34 * Q;
     S.H.y += 0.3 * Q;
     const mid = this.q.copy(J.thighL).add(J.thighR).multiplyScalar(0.5),
       f = fwd + 0.42 * Q,
-      tw = -this.steer * 0.1 - this.lean * 0.12,
+      tw = -this.steer * 0.14 - this.lean * 0.14 + (pedalling ? 0.045 * Math.cos(this.pedal) : 0),
       sd = -this.lean * 0.28 + side * W * -0.12,
       mx = mid.x,
       my = mid.y;
     {
-      const b = this.bone.hips.makeRotationFromEuler(new THREE.Euler(sd * 0.3, tw * 0.3, -f * 0.72, 'YZX')),
+      const b = this.bone.hips.makeRotationFromEuler(this.bendEuler.set(sd * 0.3, tw * 0.3, -f * 0.72, 'YZX')),
         q = this.q.set(mx, my, 0).applyMatrix4(b);
       b.setPosition(S.H.x - q.x, S.H.y - q.y, S.H.z - q.z);
     }
@@ -928,17 +872,18 @@ export class Rider {
     S.neck.copy(J.neck).applyMatrix4(this.bone.chest);
     this.turn('neck', S.neck, f * 0.62, tw - this.steer * 0.12 - this.gaze * 0.4, sd * 0.2);
     S.head.copy(J.head).applyMatrix4(this.bone.neck);
-    const look = -p.pitch * 0.25 - C.up * 0.9;
+    // A partner who has just been bumped dips their chin and looks back over the shoulder.
+    this.brow = ease(this.brow, this.face === 'angry' ? 0.16 : this.face === 'meh' ? 0.06 : 0, 7);
+    const look = -p.pitch * 0.25 - C.up * 0.9 + this.brow;
     /* the head stays level while the body works */ this.gaze = ease(this.gaze, crash ? 0 : (p.look ?? 0), 6);
     this.turn(
       'head',
       S.head,
-      (0.1 + 0.16 * T + look) * (1 - Math.min(1, Math.abs(this.gaze) / 2)),
+      (0.07 + 0.085 * T + look) * (1 - Math.min(1, Math.abs(this.gaze) / 2)),
       -this.steer * 0.32 - bar * 0.1 - this.gaze,
       -this.lean * 0.7,
     );
     this.lid.matrix.copy(this.bone.head);
-    if (this.who) this.lid.matrix.multiply(ON_NECK);
 
     const cb = Math.cos(bar),
       sb = Math.sin(bar);
@@ -972,7 +917,7 @@ export class Rider {
           this.sheet.scale.setScalar(0.35 + 0.65 * H);
         }
       }
-      this.joint(sh, S.h, lu, lf, S.p.set(-0.5, -0.8 + 0.4 * (1 - T), z * (0.86 - 0.4 * T)), S.e, S.b);
+      this.joint(sh, S.h, lu, lf, S.p.set(-0.86, -0.35, z * (0.52 - 0.24 * T)), S.e, S.b);
       this.aim('arm' + n, sh, S.p.subVectors(S.e, sh), S.b);
       this.aim('fore' + n, S.e, S.p.subVectors(S.h, S.e), S.b);
       this.aim('hand' + n, S.h, crash ? S.p : S.d, H > 0.5 ? S.b.set(1, 0.1, 0) : S.b.set(0.35, 1, 0));
@@ -980,7 +925,7 @@ export class Rider {
         lt = J['thigh' + n].distanceTo(J['shin' + n]),
         ls = J['shin' + n].distanceTo(J['foot' + n]),
         an = this.pedal + (z > 0 ? 0 : Math.PI);
-      S.k.set(BB[0] + Math.cos(an) * CRANK - 0.105, BB[1] + Math.sin(an) * CRANK + 0.098 + dive, z * 0.15);
+      S.k.set(BB[0] + Math.cos(an) * CRANK - 0.105, BB[1] + Math.sin(an) * CRANK + 0.087 + dive, z * 0.13);
       S.d.set(1, -0.1 - 0.14 * Math.sin(an) * st, z * 0.1).normalize();
       if (W > 0.02 && z === side) {
         S.k.lerp(this.q.set(0.36, 0.13, z * 0.5), W);
@@ -998,7 +943,7 @@ export class Rider {
         S.k,
         lt,
         ls,
-        S.p.set(1 - 0.7 * Q, 0.25 - 1.25 * Q, z * (0.2 + 0.1 * (1 - st)) * (1 - 0.8 * Q)),
+        S.p.set(1 - 0.7 * Q, 0.25 - 1.25 * Q, z * (0.105 + 0.045 * (1 - st)) * (1 - 0.8 * Q)),
         S.e,
         S.b,
       );
@@ -1405,7 +1350,7 @@ export class Rider {
     );
     set('head', hn, zs, rn, J.head, J.head.clone().applyMatrix4(B.neck));
     this.lid.matrix.copy(B.head);
-    if (this.who) this.lid.matrix.multiply(ON_NECK);
+
     for (const [n, s] of [
       ['L', 0],
       ['R', 1],

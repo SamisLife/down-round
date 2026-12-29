@@ -57,7 +57,7 @@ export const shared = {
   uSnow: { value: 0 },
   uHi: { value: 1 },
   uTime: { value: 0 },
-  uHaze: { value: 0.0008 },
+  uHaze: { value: 0.00112 },
   uExposure: { value: 1 },
   uFilm: { value: 0 },
   uWB: { value: new THREE.Vector3(0.875, 0.985, 1.28) },
@@ -73,7 +73,7 @@ export const DECODE = 'vec3 lin(vec3 e) { e *= e; return e / max(vec3(0.004), 1.
 export const GRADE = /* glsl */ `
 vec3 aces(vec3 c) { c = mat3(0.59719, 0.076, 0.0284, 0.35458, 0.90834, 0.13383, 0.04823, 0.01566, 0.83777) * c; c = (c * (c + 0.0245786) - 0.000090537) / (c * (0.983729 * c + 0.4329510) + 0.238081); return clamp(mat3(1.60475, -0.10208, -0.00327, -0.53108, 1.10813, -0.07276, -0.07367, -0.00605, 1.07602) * c, 0.0, 1.0); }
 uniform vec3 uWB;
-vec3 film(vec3 c) { c *= uWB; c = aces(c * 1.05); c = mix(c, c * c * (3.0 - 2.0 * c), 0.24); float l = dot(c, vec3(0.3, 0.59, 0.11)); c = max(vec3(0.0), mix(vec3(l), c, 1.12)); c = mix(c * vec3(0.955, 1.0, 1.06), c * vec3(1.012, 1.0, 0.985), smoothstep(0.0, 0.55, l)); return mix(c * 12.92, 1.055 * pow(max(c, vec3(0.0031308)), vec3(1.0 / 2.4)) - 0.055, step(0.0031308, c)); }`;
+vec3 film(vec3 c) { c *= uWB; c = aces(c * 1.10); c = mix(c, c * c * (3.0 - 2.0 * c), 0.24); float l = dot(c, vec3(0.3, 0.59, 0.11)); c = max(vec3(0.0), mix(vec3(l), c, 1.085)); c = mix(c * vec3(0.91, 1.0, 1.14), c * vec3(1.035, 1.0, 0.955), smoothstep(0.0, 0.55, l)); return mix(c * 12.92, 1.055 * pow(max(c, vec3(0.0031308)), vec3(1.0 / 2.4)) - 0.055, step(0.0031308, c)); }`;
 /** Clear for the first few metres, then it closes in fast. The low sun lights it up from behind. */
 export const FOG = /* glsl */ `
 uniform float uFog; uniform vec3 uFogA, uFogB;
@@ -120,7 +120,7 @@ ${GRADE}
 /** Haze thickens low over the city and glows toward the sun, then the film curve. */
 vec4 finish(vec3 c, vec3 w, float alpha, float cap) {
   vec3 v = w - cameraPosition; float d = length(v); v /= d; float h = exp(-max(0.0, 0.5 * (w.y + cameraPosition.y) - 20.0) * 0.006), toSun = max(0.0, dot(v, uSun));
-  float f = min(cap, 1.0 - exp(-d * uHaze * h * (0.50 + 0.55 * pow(toSun, 6.0)))); if (f > 0.002) c = mix(c, skyAt(vec3(v.x, max(0.06, v.y * 0.6), v.z), 4.5) * (uNight > 0.5 ? vec3(0.95) : mix(vec3(0.60, 0.74, 0.96), vec3(1.0, 0.92, 0.80), smoothstep(0.45, 1.0, toSun))), f);
+  float f = min(cap, 1.0 - exp(-d * uHaze * h * (0.47 + 0.38 * pow(toSun, 6.0)))); if (f > 0.002) c = mix(c, skyAt(vec3(v.x, max(0.06, v.y * 0.6), v.z), 4.5) * (uNight > 0.5 ? vec3(0.95) : mix(vec3(0.60, 0.74, 0.96), vec3(1.0, 0.92, 0.80), smoothstep(0.45, 1.0, toSun))), f);
   if (uFog > 0.0 && uOut < 0.5) { float bank = uHi > 0.5 ? 0.80 + 0.42 * noise(w.xz * 0.055 + vec2(uTime * 0.10, uTime * 0.045)) : 1.0; c = mix(c, fogCol(v, uSun), d < 0.1 ? 1.0 - exp(-uFog * 26.0 / max(0.03, v.y)) : fogAt(d * bank)); }
   if (uOut > 0.5) return vec4(min(c, vec3(24.0)), alpha);
   c *= uExposure; if (uFilm > 0.5) { c = min(c, vec3(180.0)); return vec4(sqrt(c / (1.0 + c)), alpha); }
@@ -139,7 +139,9 @@ export interface MatOpts {
   splat?: THREE.Texture; // the ground: a map picture picks between grass, paving and asphalt
   skin?: boolean; // a dressed body: folds in the cloth, a print on the shirt
   print?: THREE.Texture;
+  raceKit?: boolean;
   worn?: boolean;
+  vinyl?: boolean; // printed signs and ramps, with a minimum brightness for legibility
   ghost?: boolean;
   travels?: boolean; // rides along with you: neither smeared nor laid over its own past
   still?: boolean; // moves with the camera, so the shutter does not smear it
@@ -155,7 +157,7 @@ varying vec4 vRef; uniform float uWind, uTime;
 void main() {
   vec4 p = vec4(position, 1.0); vec3 n = normal, ic = uColor; vUv = uv; vM = aM.xyz * vec3(255.0, 1.0, 1.0); vL = aL;
 #ifdef SKIN
-  vRef = vec4(position, aM.w); float loose = (1.0 - smoothstep(1.0, 1.42, position.y)) * aM.w; p.xyz += normal * loose * uWind * (0.007 * sin(position.y * 46.0 + position.z * 19.0 - uTime * 41.0) + 0.005 * sin(position.y * 23.0 - position.z * 37.0 - uTime * 29.0) + 0.006);
+  vRef = vec4(position, aM.w); float loose = (1.0 - smoothstep(1.0, 1.42, position.y)) * aM.w; p.xyz += normal * loose * uWind * (0.0035 * sin(position.y * 46.0 + position.z * 19.0 - uTime * 41.0) + 0.003 * sin(position.y * 23.0 - position.z * 37.0 - uTime * 29.0) + 0.006);
 #endif
 #ifdef USE_SKINNING
   mat4 bx = getBoneMatrix(skinIndex.x), by = getBoneMatrix(skinIndex.y), bz = getBoneMatrix(skinIndex.z), bw = getBoneMatrix(skinIndex.w);
@@ -175,23 +177,32 @@ void main() {
 }`;
 const FRAG = /* glsl */ `
 ${COMMON}
-uniform sampler2DArray uAlb, uNrm; uniform mat4 uRoom; uniform float uRoomK; uniform vec2 uKind; uniform float uStill; uniform float uOpacity, uCap; uniform sampler2D uMap, uLightMap, uSplat; uniform vec4 uRegion;
+uniform sampler2DArray uAlb, uNrm; uniform mat4 uRoom; uniform float uRoomK; uniform vec3 uKind; uniform float uStill; uniform float uOpacity, uCap; uniform sampler2D uMap, uLightMap, uSplat; uniform vec4 uRegion;
 varying vec3 vCol, vW, vN; varying vec2 vUv, vL; varying vec3 vM;
 #ifdef SKIN
-varying vec4 vRef; uniform float uWind;
+varying vec4 vRef; uniform float uWind, uRaceKit; uniform vec3 uColor;
 float crease(vec2 p) { float n = 1.0 - abs(noise(p) * 2.0 - 1.0); return n * n; }
 /** Height of the folds, in centimetres. Shirts drag diagonally from the armpits to the waist; jeans crumple across hips and knees. */
 float folds(vec3 p, float shirt) {
   float side = p.x * 11.0, w = noise(p.zy * vec2(7.0, 5.0) + side);
   float a = crease(vec2(p.z * 7.0 + side, (p.y - abs(p.z) * 0.75) * 15.0) + w * 1.6) * 0.75 + crease(vec2(p.z * 17.0 + w * 2.0 + side, (p.y + abs(p.z) * 0.5) * 21.0 + 5.0)) * 0.34 + uWind * 0.30 * (1.0 - smoothstep(1.05, 1.35, p.y)) * crease(vec2(p.z * 9.0 + w * 3.0, p.y * 24.0 + uTime * 9.0));
-  float b = crease(vec2((p.z + p.x) * 9.0, p.y * 27.0 + w * 3.5)) * (0.22 + 0.55 * exp(-pow((p.y - 0.50) * 7.0, 2.0)) + 0.45 * smoothstep(0.76, 0.92, p.y) + 0.55 * (1.0 - smoothstep(0.10, 0.24, p.y))) + 0.14 * crease(p.zy * vec2(26.0, 48.0) + w * 2.0);
+  float b = crease(vec2((p.z + p.x) * 9.0, p.y * 27.0 + w * 3.5)) * (0.22 + 0.55 * exp(-49.0 * (p.y - 0.50) * (p.y - 0.50)) + 0.45 * smoothstep(0.76, 0.92, p.y) + 0.55 * (1.0 - smoothstep(0.10, 0.24, p.y))) + 0.14 * crease(p.zy * vec2(26.0, 48.0) + w * 2.0);
   return mix(b, a, shirt);
 }
 #endif
 void main() {
-  vec3 N = normalize(vN), V = normalize(cameraPosition - vW), base = vCol; if (!gl_FrontFacing) N = -N; float rough = vM.y, metal = vM.z, ao = vL.y, lit = vL.x; vec3 G = N, glow = vec3(0.0);
+  vec3 N = normalize(vN), V = normalize(cameraPosition - vW), base = vCol, weave = vec3(1.0); if (!gl_FrontFacing) N = -N; float rough = vM.y, metal = vM.z, ao = vL.y, lit = vL.x; vec3 G = N, glow = vec3(0.0);
 #ifdef USE_TEX
   vec4 t = texture2D(uMap, vUv); base *= t.rgb;
+  if (uKind.z > 0.5) {
+    // The sign canvases contain display colours. Darken the rolled edge and scuff the laminate.
+    vec2 edge = min(vUv,1.0-vUv);
+    float seam = smoothstep(0.0,0.015,min(edge.x,edge.y));
+    vec2 at = vUv * vec2(4.0,3.25);
+    float wear = noise(at * 2.0) * 0.4 + noise(at * 27.0) * 0.6;
+    base = base * base * (0.7 + 0.36 * wear) * (0.57 + 0.43 * seam);
+    rough = 0.74 + 0.17 * wear;
+  }
   #ifdef BOX_UV
   rough = t.a < 0.5 ? 0.12 : 0.85;
   { vec2 id = floor(vUv), f = fract(vUv); float h = hash(id + floor(vW.xz * 0.02)); if (uNight > 0.5 && t.a < 0.5 && h > 0.52) glow = mix(vec3(1.0, 0.62, 0.30), vec3(0.75, 0.88, 1.0), step(0.90, h)) * (0.12 + 0.75 * fract(h * 37.0)); float al = dot(vW.xz, vec2(-G.z, G.x)); // no two windows or walls alike
@@ -202,22 +213,70 @@ void main() {
   vec3 gr = texture(uAlb, vec3(g * 0.31, 6.0)).rgb * mix(vec3(0.37, 0.36, 0.26), vec3(0.56, 0.49, 0.36), m), pv = texture(uAlb, vec3(g * 0.28, 5.0)).rgb * 0.92, rd = texture(uAlb, vec3(g * 0.2, 4.0)).rgb;
   base = gr * k.g + pv * k.r + rd * k.b; rough = 0.9; if (uHi > 0.5) { vec3 q = texture(uNrm, vec3(g * 0.31, 6.0)).rgb; N = normalize(N + vec3(q.x - 0.5, 0.0, 0.5 - q.y) * 1.6 * k.g); }
 #else
-  if (vM.x < 200.0) { vec3 uv = vec3(vUv, vM.x), a = texture(uAlb, uv).rgb, q = texture(uNrm, uv).rgb; if (vM.x > 2.5 && vM.x < 5.5) a = mix(a, vec3(dot(a, vec3(0.3, 0.59, 0.11))) * vec3(1.02, 1.0, 0.97), 0.62); /* the scans of paving are redder than city concrete */ if (vM.x == 2.0) a = mix(a, vec3(dot(a, vec3(0.3, 0.59, 0.11))) * vec3(1.12, 1.0, 0.93), 0.34) * 1.12; base *= a; rough = rough > 0.0 ? rough * (0.6 + 0.5 * q.z) : q.z;
+  if (vM.x < 200.0) { vec3 uv = vec3(vUv, vM.x), a = texture(uAlb, uv).rgb, q = texture(uNrm, uv).rgb; if (vM.x > 2.5 && vM.x < 5.5) a = mix(a, vec3(dot(a, vec3(0.3, 0.59, 0.11))) * vec3(1.02, 1.0, 0.97), 0.62); /* the scans of paving are redder than city concrete */ if (vM.x == 2.0) a = mix(a, vec3(dot(a, vec3(0.3, 0.59, 0.11))) * vec3(1.12, 1.0, 0.93), 0.34) * 1.12; weave = a; base *= a; rough = rough > 0.0 ? rough * (0.6 + 0.5 * q.z) : q.z;
     if (uHi > 0.5) { vec3 dx = dFdx(vW), dy = dFdy(vW); vec2 ux = dFdx(vUv), uy = dFdy(vUv); vec3 T = cross(dy, N) * ux.x + cross(N, dx) * uy.x, B = cross(dy, N) * ux.y + cross(N, dx) * uy.y; float s = inversesqrt(max(max(dot(T, T), dot(B, B)), 1e-20)); q = q * 2.0 - 1.0; N = normalize(N * sqrt(max(0.04, 1.0 - dot(q.xy, q.xy))) + (T * q.x + B * q.y) * s); }
   }
 #endif
 #ifdef SKIN
-  if (vM.x < 200.0 && vM.x != 8.0) { float shirt = step(0.5, vRef.w), h = folds(vRef.xyz, shirt); vec3 dx = dFdx(vW), dy = dFdy(vW), r1 = cross(dy, N), r2 = cross(N, dx); float det = dot(dx, r1); vec3 gr = sign(det) * (dFdx(h) * r1 + dFdy(h) * r2); N = normalize(abs(det) * N - 0.0105 * gr); ao *= 0.62 + 0.42 * clamp(h, 0.0, 1.0);
-    if (shirt > 0.5 && vRef.x < 0.03) { vec2 q = vec2(vRef.z / 0.31 + 0.5, (vRef.y - 1.045) / 0.31); if (q.x > 0.0 && q.x < 1.0 && q.y > 0.0 && q.y < 1.0) { vec4 pr = texture2D(uMap, q); base = mix(base, pr.rgb, pr.a * 0.92); } } }
+  // Seam locations live in bind space, so the ink, piping and cloth all bend together.
+  if (vM.x > 8.5 && vM.x < 10.5) {
+    vec3 p = vRef.xyz;
+    float shirt = step(0.5, vRef.w), h = folds(p, shirt);
+    vec3 dx = dFdx(vW), dy = dFdy(vW), r1 = cross(dy, N), r2 = cross(N, dx);
+    float det = dot(dx, r1);
+    vec3 gr = sign(det) * (dFdx(h) * r1 + dFdy(h) * r2);
+    N = normalize(N - 0.006 * gr / max(1e-10, abs(det)));
+    ao *= 0.72 + 0.32 * clamp(h, 0.0, 1.0);
+    rough = max(rough, 0.66);
+    if (shirt > 0.5) {
+      float panel = abs(p.z) + 0.31 * (p.y - 1.32);
+      float edge = max(fwidth(panel), 0.001);
+      if (uRaceKit > 0.5) {
+        vec3 navy = vec3(0.018,0.032,0.056);
+        vec3 dye = mix(vec3(0.99,0.928,0.79), uColor, smoothstep(0.19-edge,0.19+edge,panel));
+        float stripe = abs(panel - 0.266);
+        dye = mix(dye, navy, 1.0-smoothstep(0.013-edge,0.013+edge,stripe));
+        dye = mix(dye, vec3(0.97,0.87,0.68), 1.0-smoothstep(0.004-edge,0.004+edge,abs(stripe-0.023)));
+        float waist = p.y - 0.99 + abs(p.z) * 0.15;
+        dye = mix(dye, uColor, 1.0-smoothstep(-0.004,0.004,waist));
+        dye = mix(dye, navy, 1.0-smoothstep(0.008,0.014,abs(waist-0.021)));
+        base = dye * weave;
+      }
+      vec2 q = vec2(p.z / 0.33 + 0.5, (p.y - 1.057) / 0.395);
+      vec4 pr = texture2D(uMap, clamp(q,0.0,1.0));
+      if (p.x < 0.015) base = mix(base, pr.rgb, pr.a * 0.97);
+    } else {
+      // Faded denim at the knees, shadow under the jersey and around each cuff.
+      base *= 1.02 + 0.36 * exp(-65.0 * (p.y-0.53)*(p.y-0.53));
+      ao *= (1.0 - 0.4 * smoothstep(0.82,0.94,p.y)) * (0.68 + 0.32*smoothstep(0.08,0.16,p.y));
+    }
+  } else if (vM.x > 7.5 && vM.x < 8.5 && vRef.y < 0.13) {
+    // Contrasting heel tabs and a suede panel behind the laces.
+    vec3 p = vRef.xyz;
+    float heel = 1.0-smoothstep(-0.03,0.002,p.x);
+    base = mix(base,vec3(0.40,0.12,0.045),heel*smoothstep(0.045,0.054,p.y));
+    base += vec3(0.14,0.125,0.10)*(1.0-smoothstep(0.005,0.009,abs(p.x+0.75*p.y-0.136)));
+  } else if (vM.x > 200.0 && vRef.y > 0.9) {
+    // Skin picks up warm bounced light along the inside of the arms.
+    base *= vec3(1.03,0.97,0.91);
+    ao *= 1.0 - 0.36 * smoothstep(1.50,1.65,vRef.y);
+  }
 #endif
   if (uKind.x > 0.5) { vec4 l = texture2D(uLightMap, (vW.xz - uRegion.xy) * uRegion.zw); lit = l.r; ao *= l.g; float m = noise(vW.xz * 0.45) * 0.6 + noise(vW.xz * 2.3) * 0.4, big = noise(vW.xz * 0.11 + 3.0), grit = noise(vW.xz * 21.0);
 #ifndef SPLAT
     // Four lanes of tyre polish, a dark drip line between them, grime against the kerb, and cracks that wander.
-    if (vM.x > 2.5 && vM.x < 4.5) { float d = abs(vUv.x * (vM.x < 3.5 ? 3.4 : 4.5)), s = vUv.y * 3.4, wob = noise(vec2(s * 0.13, d)) * 0.35, l = abs(d - 1.9 + wob * 0.4), tr = exp(-pow((l - 0.78) * 3.4, 2.0)), oil = exp(-pow(l * 3.6, 2.0)) * smoothstep(0.25, 0.75, noise(vec2(s * 0.5, 3.0)));
-      vec2 q = vW.xz * vec2(0.16, 0.42) + vec2(noise(vW.xz * 1.9), noise(vW.xz * 1.9 + 17.0)) * 0.34 + vec2(noise(vW.xz * 7.7), noise(vW.xz * 7.7 + 9.0)) * 0.13 + vec2(grit, noise(vW.zx * 23.0)) * 0.035; float cr = smoothstep(0.0075, 0.0015, abs(noise(q) - 0.5)) * smoothstep(0.50, 0.72, noise(vW.xz * 0.31 + 60.0)) * (0.35 + 0.65 * grit), patch_ = step(0.80, hash(floor(vec2(s * 0.12, vUv.x * 1.1) + 0.5)));
-      base *= (1.0 - 0.20 * tr) * (1.0 - 0.38 * oil) * (1.0 - 0.62 * cr) * (1.0 - 0.42 * smoothstep(4.1, 5.2, d) * (0.4 + noise(vW.xz * 1.3))) * (1.0 - 0.16 * patch_); rough = clamp(rough * 0.86 - 0.10 * tr - 0.12 * oil, 0.05, 1.0); }
+    if (vM.x > 2.5 && vM.x < 4.5) { float d = abs(vUv.x * (vM.x < 3.5 ? 3.4 : 4.5)), s = vUv.y * (vM.x < 3.5 ? 3.4 : 4.5), wob = noise(vec2(s * 0.13, d)) * 0.35, l = abs(d - 1.9 + wob * 0.4), tr = exp(-11.56 * (l - 0.78) * (l - 0.78)), oil = exp(-pow(l * 3.6, 2.0)) * smoothstep(0.25, 0.75, noise(vec2(s * 0.5, 3.0)));
+      vec2 q = vW.xz * vec2(0.16, 0.42) + vec2(noise(vW.xz * 1.9), noise(vW.xz * 1.9 + 17.0)) * 0.34 + vec2(noise(vW.xz * 7.7), noise(vW.xz * 7.7 + 9.0)) * 0.13 + vec2(grit, noise(vW.zx * 23.0)) * 0.035; float cr = (1.0 - smoothstep(0.0015, 0.0075, abs(noise(q) - 0.5))) * smoothstep(0.50, 0.72, noise(vW.xz * 0.31 + 60.0)) * (0.35 + 0.65 * grit), patch_ = step(0.80, hash(floor(vec2(s * 0.12, vUv.x * 1.1) + 0.5)));
+      base *= (1.0 - 0.20 * tr) * (1.0 - 0.38 * oil) * (1.0 - 0.62 * cr) * (1.0 - 0.42 * smoothstep(4.1, 5.2, d) * (0.4 + noise(vW.xz * 1.3))) * (1.0 - 0.16 * patch_); // Coarse aggregate stays visible under grazing sunlight. Fine grit fades before it aliases.
+      float close = 1.0 - smoothstep(5.0, 24.0, distance(vW,cameraPosition));
+      if (close > 0.0 && uHi > 0.5) {
+        vec3 grain = texture(uNrm,vec3(vUv * 3.87, 4.0)).rgb;
+        N = normalize(mix(G,N,0.72) + vec3(grain.x - 0.5,0.0,grain.y - 0.5) * close * 0.46);
+        base *= 1.0 + close * ((grit-0.5)*0.38 + (grain.z-0.68)*0.38);
+      }
+      rough = clamp(rough * 1.09 - 0.08 * tr - 0.12 * oil, 0.05, 1.0); }
 #endif
-    base *= (0.62 + 0.50 * m) * (0.80 + 0.34 * big) * (0.88 + 0.24 * grit); float damp = smoothstep(0.50, 0.80, noise(vW.xz * vec2(0.19, 0.83) + 40.0) * 0.65 + m * 0.35); base *= 1.0 - 0.34 * damp; rough = clamp(rough * (1.05 - 0.22 * m) - 0.14 * damp + 0.16 * (grit - 0.5), 0.40, 1.0); }
+    base *= (0.62 + 0.50 * m) * (0.80 + 0.34 * big) * (0.88 + 0.24 * grit); float damp = smoothstep(0.50, 0.80, noise(vW.xz * vec2(0.19, 0.83) + 40.0) * 0.65 + m * 0.35); base *= 1.0 - 0.25 * damp; rough = clamp(rough * (1.05 - 0.22 * m) - 0.085 * damp + 0.16 * (grit - 0.5), 0.51, 1.0); }
 #ifndef SPLAT
   // Years of weather on the walls: rain streaks, sun-bleached and repainted areas, splash dirt along the foot.
   if (vM.x < 2.5 && abs(G.y) < 0.3) { float al = dot(vW.xz, vec2(-G.z, G.x)), st = noise(vec2(al * 2.3 + noise(vec2(al, vW.y) * 0.9), vW.y * 0.42)) * 0.6 + noise(vec2(al * 11.0, vW.y * 0.6 + 7.0)) * 0.4, big = noise(vec2(al * 0.31, vW.y * 0.24) + 11.0), fine_ = noise(vec2(al, vW.y) * 6.3);
@@ -229,10 +288,13 @@ void main() {
     if (vM.x > 2.5 && vM.x < 4.5) k *= smoothstep(0.30, 0.62, a) * 0.62; else k *= smoothstep(0.10, 0.34, a); if (uRoomK > 0.0) { vec3 h = abs((uRoom * vec4(vW, 1.0)).xyz); if (max(h.x, max(h.y, h.z)) < 1.0) k = 0.0; }
     k *= uSnow; base = mix(base, vec3(0.80, 0.84, 0.90), k); rough = mix(rough, 0.75, k); metal *= 1.0 - k; }
 #endif
-  if (uKind.y > 0.5) { float m = noise(vW.xz * 9.0) * 0.55 + noise(vW.xz * 31.0) * 0.45; if (m < 0.33) discard; base *= 0.7 + 0.4 * m; }
+  if (uKind.y > 0.5) { float m = noise(vW.xz * 9.0) * 0.55 + noise(vW.xz * 31.0) * 0.45; if (m < 0.31) discard; base *= 0.54 + 0.56 * m; rough = 0.68 + 0.25 * m; }
   rough = clamp(rough, 0.05, 1.0); float nl = max(dot(N, uSun), 0.0) * smoothstep(-0.02, 0.12, dot(G, uSun)), nv = max(dot(N, V), 0.02), sh = nl > 0.0 ? sunlight(vW, G, lit) : 0.0;
   vec3 H = normalize(V + uSun), f0 = mix(vec3(0.04), base, metal), F = f0 + (1.0 - f0) * pow(1.0 - max(dot(V, H), 0.0), 5.0), amb = fill(N), R = reflect(-V, N); if (uRoomK > 0.0) { vec3 h = abs((uRoom * vec4(vW, 1.0)).xyz); if (max(h.x, max(h.y, h.z)) < 1.0) amb = amb * 0.5 + vec3(1.0, 0.93, 0.82) * uRoomK * (0.62 + 0.38 * N.y); } vec2 eb = envBrdf(nv, rough); R.y = abs(R.y) * 0.7 + R.y * 0.3;
   vec3 c = base * (1.0 - metal) * (amb * ao + uSunCol * nl * sh * 0.95) + F * min(ggx(max(dot(N, H), 0.0), nv, nl, rough * rough), 60.0) * uSunCol * nl * sh * 2.2 + mirror(R, rough, amb) * (f0 * eb.x + eb.y) * mix(1.0, ao, 0.85);
+#ifdef USE_TEX
+  if (uKind.z > 0.5) c = c * 0.74 + base * 0.46;
+#endif
   if (uNight > 0.5) c += glow + lamps(vW, N, V, base * (1.0 - 0.6 * metal), f0, rough, 0.0) * mix(1.0, ao, 0.6);
 #ifdef SKIN
   c += base * (1.0 - metal) * pow(1.0 - nv, 3.0) * (amb * 0.9 + uSunCol * 0.22 * max(0.0, dot(-V, uSun)) * (nl > 0.0 ? sh : 0.35)); // fuzz on cloth and skin catches light from behind
@@ -265,7 +327,8 @@ export function mat(o: MatOpts = {}): THREE.ShaderMaterial {
       uOpacity: { value: o.opacity ?? 1 },
       uCap: { value: o.haze ?? 0.86 },
       uStill: { value: o.still ? 1 : o.travels ? 0.34 : 0 },
-      uKind: { value: new THREE.Vector2(o.lightmap ? 1 : 0, o.worn ? 1 : 0) },
+      uRaceKit: { value: o.raceKit ? 1 : 0 },
+      uKind: { value: new THREE.Vector3(o.lightmap ? 1 : 0, o.worn ? 1 : 0, o.vinyl ? 1 : 0) },
     },
     transparent: !!o.ghost || (o.opacity ?? 1) < 1,
     side: o.double ? THREE.DoubleSide : THREE.FrontSide,
@@ -306,7 +369,7 @@ void main() {
 #endif
   float a = t.a; a = clamp((a - 0.42) / max(fwidth(a), 0.08) + 0.5, 0.0, 1.0); if (a < 0.35) discard;
   vec3 base = t.rgb * vCol, N = normalize(vN), V = normalize(cameraPosition - vW); base = mix(base, vec3(0.62, 0.66, 0.72), uSnow * 0.62 * smoothstep(0.35, 0.65, noise(vW.xz * 1.3 + vW.y * 1.7))); float nl = dot(N, uSun), sh = sunlight(vW, vec3(0.0), vL.x), thru = pow(max(0.0, dot(-V, uSun)), 3.0);
-  vec3 c = base * fill(N) * vL.y * 1.55 + base * uSunCol * sh * (max(nl, 0.0) * 0.8 + 0.12) + base * LIT * uSunCol * sh * (0.14 + 1.5 * thru) * vL.y;
+  vec3 c = base * fill(N) * vL.y * 1.26 + base * uSunCol * sh * (max(nl, 0.0) * 0.8 + 0.12) + base * LIT * uSunCol * sh * (0.12 + 1.68 * thru) * vL.y;
   vec3 H = normalize(V + uSun); c += uSunCol * sh * 0.010 * pow(max(dot(N, H), 0.0), 14.0) * vL.y; if (uNight > 0.5) c += lamps(vW, N, V, base * vL.y, vec3(0.0), 1.0, 0.6); gl_FragColor = finish(c, vW, a, 0.86); }`;
 export function leafMat(sway = 0.006, blade = false) {
   const m = new THREE.ShaderMaterial({
@@ -418,10 +481,10 @@ export const UNFILM = (() => {
       .elements.map((v) => v.toFixed(6))
       .join(',')})`;
   return `#ifdef BRAND
-uniform vec3 uWB; uniform sampler2D uEye; vec3 unfilm(vec3 e) { vec3 c = pow((e + 0.055) / 1.055, vec3(2.4)), W = vec3(0.3, 0.59, 0.11); float l = dot(c, W); c /= mix(vec3(0.955, 1.0, 1.06), vec3(1.012, 1.0, 0.985), smoothstep(0.0, 0.55, l)); l = dot(c, W); c = clamp(l + (c - l) / 1.12, 0.0, 1.0);
+uniform vec3 uWB; uniform sampler2D uEye; vec3 unfilm(vec3 e) { vec3 c = pow((e + 0.055) / 1.055, vec3(2.4)), W = vec3(0.3, 0.59, 0.11); float l = dot(c, W); c /= mix(vec3(0.91, 1.0, 1.14), vec3(1.035, 1.0, 0.955), smoothstep(0.0, 0.55, l)); l = dot(c, W); c = clamp(l + (c - l) / 1.085, 0.0, 1.0);
   vec3 y = c; for (int i = 0; i < 4; i++) c = clamp(c - (0.76 * c + 0.24 * c * c * (3.0 - 2.0 * c) - y) / (0.76 + 1.44 * c * (1.0 - c)), 0.0, 1.0);
   c = clamp(${inv(1.60475, -0.10208, -0.00327, -0.53108, 1.10813, -0.07276, -0.07367, -0.00605, 1.07602)} * c, 0.0, 0.93); vec3 a = 1.0 - 0.983729 * c, b = 0.0245786 - 0.432951 * c, d = -(0.000090537 + 0.238081 * c); c = (-b + sqrt(b * b - 4.0 * a * d)) / (2.0 * a);
-  return max(vec3(0.0), ${inv(0.59719, 0.076, 0.0284, 0.35458, 0.90834, 0.13383, 0.04823, 0.01566, 0.83777)} * c) / (1.05 * uWB * clamp(pow(0.36 / max(texture2D(uEye, vec2(0.5)).r, 0.01), 0.62), 0.50, 1.75)); }
+  return max(vec3(0.0), ${inv(0.59719, 0.076, 0.0284, 0.35458, 0.90834, 0.13383, 0.04823, 0.01566, 0.83777)} * c) / (1.10 * uWB * clamp(pow(0.36 / max(texture2D(uEye, vec2(0.5)).r, 0.01), 0.62), 0.50, 1.75)); }
 #endif
 `;
 })();

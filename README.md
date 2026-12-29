@@ -29,7 +29,7 @@ Each run draws a headline: nothing, Crypto winter (snow, less grip, coins stay d
 
 Score is a valuation: it starts at $500K and doubles every 600 points (`src/place.ts`). Ramen Profitable is $10M, Unicorn $1B, Decacorn $10B. The leaderboard still goes by time. Everything on the road is listed in `shared/course.ts`; how it looks is in `src/world/startups.ts`.
 
-Two YC partners ride with you, drawn at random each run from the list in `src/partners.ts`: cartoons sculpted in code from a short description (hair, glasses, beard, shirt), no photos. They are full riders with the same physics (`shared/pack.ts`), they keep near you and never aim for you. Bump one and you both wobble. If they ride into you, you keep your run. To add or remove someone, edit the list; nothing else refers to them. In live rooms there are no partners.
+Two YC partners ride with you, drawn at random each run from the list in `src/partners.ts`. On the road they use the same animated body and vented helmet as the player, with their own colours and names on the jerseys. The portraits are sculpted in code from descriptions of hair, glasses, facial hair and clothing. They are full riders with the same physics (`shared/pack.ts`), they keep near you and never aim for you. Bump one and you both wobble. If they ride into you, you keep your run. To add or remove someone, edit the list; nothing else refers to them. In live rooms there are no partners.
 
 One fall ends the run: nothing is saved, you start again from the top, and a partner emails you about it. There is a set of letters for each thing you can hit (partner, Dasher, parked car, wall, bridge railing, office wall, pole, desk, coin, investors, cart, whale, bear, bull, red candle), for three wrong answers, for three bad term sheets, and for a bad landing or a slide. They are in `FALLS` in `src/place.ts` and always say they are a parody. `Sim.why` says what it was. In a live room a fall puts you out of that race.
 
@@ -108,6 +108,8 @@ Browser storage keys start with `hb-` and the leaderboard file is `data/hillbomb
 - `src/`: the game. `world/` builds the street: `material.ts` is the one physically based surface shader, `film.ts` the camera (exposure, motion blur, glow, sunbeams, contact shadows, grain), `light.ts` the sun shadows and reflections, `houses.ts`, `plants.ts` and `cars.ts` the geometry, `props.ts` the things that can be knocked over. `rider.ts` poses the body, with the fork and the rider's weight moving on springs.
 - `server/`: files, API, rooms. The only dependency is `ws`.
 - `tools/`: `fetch-hill` and `bake-hill` turn OpenStreetMap and USGS data into `public/data/<hill>.bin` (settings in `hills.mjs`). `fetch-art` downloads the CC0 scans (61 MB, into `data/art`, not shipped); `bake-sky` simulates the sunrise sky and its clouds; `bake-art` and `bake-rider` turn them into `public/art`.
+
+To regenerate just the sky and sunlight without downloading the surface scans, run `node tools/bake-sky.mjs && node tools/bake-art.mjs sky`. The sun direction lives in `tools/sun.mjs`.
 
 ## Physics
 

@@ -506,7 +506,18 @@ export class World {
           -4.8 + i * 0.8,
           (i + j) % 2 ? '#dedacf' : '#1c1d1f',
         );
-    for (const [a, b] of runs.slice(1)) for (let q = a + 6; q < b - 6; q += 7) sq(q, q + 2.6, -0.07, 0.07, '#c89a32');
+    // The double yellow breaks at intersections. Keep the paint in the existing road batch.
+    for (const [a, b] of runs) {
+      if (yc) {
+        if (b <= t.start + 2 || a >= hall![0]) continue;
+        for (const side of [-1, 1]) {
+          const d = side * 0.115;
+          sq(Math.max(a, t.start + 2), b, d - 0.055, d + 0.055, '#dea537');
+        }
+      } else if (a !== runs[0][0]) {
+        for (let q = a + 6; q < b - 6; q += 7) sq(q, q + 2.6, -0.07, 0.07, '#c89a32');
+      }
+    }
     for (const x of yc ? X : X.slice(1, 5))
       for (const e of [-7.6, 5.2])
         if (Math.abs(x + e - t.finish) > 4)

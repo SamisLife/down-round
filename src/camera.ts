@@ -25,6 +25,7 @@ export class Chase {
   private yaw = 0;
   private fov = 52;
   private dist = 4;
+  private shoulder = 0;
   private y = 0;
   private roll = 0;
   private kick = 0;
@@ -59,7 +60,8 @@ export class Chase {
     this.yaw = p.travel;
     this.y = p.y;
     this.fov = 52;
-    this.dist = 2.75;
+    this.dist = 3.15;
+    this.shoulder = 0;
     this.wide = this.lip = 0;
     this.roll = 0;
     this.kick = 0;
@@ -83,21 +85,25 @@ export class Chase {
     const want = p.travel + wrap(to - p.travel) * 0.38;
     this.yaw += Math.max(-dt * 4, Math.min(dt * 4, wrap(want - this.yaw) * ease(dt, p.crash ? 2 : 6.5))); // never whips round, even if you are knocked sideways
     this.wide += ((p.crash ? 1 : 0) - this.wide) * ease(dt, p.crash ? 5 : 2.2);
-    this.dist += ((p.crash ? 5.4 : p.air ? 3.15 : 2.72 - 0.2 * k) - this.dist) * ease(dt, 4);
+    this.dist += ((p.crash ? 5.4 : p.air ? 3.35 : 3.12 - 0.57 * k) - this.dist) * ease(dt, 4);
     this.fov +=
       (53 +
-        (this.calm ? 8 : 27) * (0.4 * k + 0.6 * k2) +
-        (p.boost > 0 ? (this.calm ? 1 : 6) : 0) +
+        (this.calm ? 8 : 17) * (0.4 * k + 0.6 * k2) +
+        (p.boost > 0 ? (this.calm ? 1 : 4) : 0) +
         (p.air && !this.calm ? 3 : 0) -
         this.fov) *
       ease(dt, 4.5);
     this.y += (p.y - this.y) * ease(dt, p.air ? 9 : 14); // in the air the camera lags a little, so you see the bike rise
-    this.roll += (p.lean * 0.24 - this.roll) * ease(dt, 7);
+    // Lead with a little of the open lane. Ease back to centre in portrait and during tricks.
+    const room = THREE.MathUtils.smoothstep(this.cam.aspect, 0.65, 1.5);
+    const side = (this.calm ? 0.32 : 0.64 - p.lean * 0.65) * room * (p.air ? 0.4 : 1);
+    this.shoulder += (side - this.shoulder) * ease(dt, 3.8);
+    this.roll += (p.lean * (this.calm ? 0.1 : 0.2) - this.roll) * ease(dt, 7);
     this.kick *= Math.exp(-dt * 6);
     const cx = Math.cos(this.yaw),
       cz = Math.sin(this.yaw),
-      h = 1.62 - 0.16 * k + this.wide * 0.95,
-      off = this.wide * 1.9,
+      h = 1.82 - 0.1 * k + this.wide * 0.95,
+      off = this.wide * 1.9 + this.shoulder * (1 - this.wide),
       c = this.cam;
     let x = p.x - cx * this.dist - cz * off,
       z = p.z - cz * this.dist + cx * off; // a step to the side in a fall, so the bike does not land in front of the lens
@@ -111,11 +117,11 @@ export class Chase {
     this.lip += (ramp - this.lip) * ease(dt, ramp > this.lip ? 14 : 2.5); // look over the end of a ramp, not through it
     c.position.set(x, Math.max(this.y + h, this.track.at(l.s).y + 1.15 + this.lip), z);
     const f5 = 5 - 3.6 * this.wide;
-    this.look.set(p.x + cx * f5, this.y + 0.72 - 0.42 * k + (this.track.grade(p.s) * 2.2 * f5) / 5, p.z + cz * f5);
+    this.look.set(p.x + cx * f5, this.y + 0.53 - 0.3 * k + (this.track.grade(p.s) * 2.2 * f5) / 5, p.z + cz * f5);
     c.up.set(0, 1, 0);
     c.lookAt(this.look);
     if (!this.calm) {
-      const a = (0.0012 + 0.014 * k2) * (p.air ? 0.35 : 1 + p.rough) + this.kick * 0.045,
+      const a = (0.0007 + 0.0045 * k2) * (p.air ? 0.35 : 1 + p.rough) + this.kick * 0.045,
         t = this.t;
       c.rotateX((Math.sin(t * 47) + Math.sin(t * 31.7 + 1)) * a * 0.5);
       c.rotateY((Math.sin(t * 41 + 2) + Math.sin(t * 27.3)) * a * 0.4);

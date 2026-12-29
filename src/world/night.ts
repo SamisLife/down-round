@@ -98,18 +98,35 @@ export function lampGlow(hill: Hill, track: Track): THREE.Object3D[] {
     lens = flatMat({ color: '#ffffff' });
   lens.uniforms.uC.value.setRGB(3.4, 2.5, 1.55);
   m.box(0, 5.63, 1.5, 0.24, 0.05, 0.56, '#ffffff');
-  const beam = new THREE.CylinderGeometry(0.16, 2.9, 5.5, 18, 1, true).translate(0, 2.86, 1.5),
-    fade = art(8, 128, (g, w, h) => {
-      const k = g.createLinearGradient(0, 0, 0, h);
-      k.addColorStop(0, 'rgba(255,255,255,.85)');
-      k.addColorStop(0.25, 'rgba(255,255,255,.28)');
-      k.addColorStop(1, 'rgba(255,255,255,0)');
-      g.clearRect(0, 0, w, h);
-      g.fillStyle = k;
-      g.fillRect(0, 0, w, h);
+  // Project a soft cross section through the light column. A single camera-facing
+  // plane avoids drawing the front and back walls of a translucent cone.
+  const beam = new THREE.PlaneGeometry(7.6, 5.65).translate(0, 2.82, 1.5),
+    fade = art(128, 192, (g, w, h) => {
+      for (let i = 0; i < h; i++) {
+        const t = i / h,
+          radius = w * (0.065 + 0.43 * t);
+        const k = g.createLinearGradient(w / 2 - radius, 0, w / 2 + radius, 0);
+        const falloff = (1 - t) ** 1.5 / (1 + 5 * t);
+        for (const u of [0, 0.08, 0.24, 0.5, 0.76, 0.92, 1]) {
+          k.addColorStop(u, `rgba(255,255,255,${falloff * (4 * u * (1 - u)) ** 2})`);
+        }
+        g.fillStyle = k;
+        g.fillRect(0, i, w, 1);
+      }
     });
+  const shaft = glowMat(fade, 1.0, 0.77, 0.53, 0.38);
+  shaft.vertexShader = `
+    varying vec2 vUv;
+    varying vec3 vP;
+    void main(){
+      vUv=uv;
+      vec4 centre=modelMatrix*instanceMatrix*vec4(0.0,position.yz,1.0);
+      vec3 right=vec3(viewMatrix[0].x,0.0,viewMatrix[2].x);
+      vP=centre.xyz+right*position.x;
+      gl_Position=projectionMatrix*viewMatrix*vec4(vP,1.0);
+    }`;
   const a = new THREE.InstancedMesh(m.build(), lens, P.length),
-    b = new THREE.InstancedMesh(beam, glowMat(fade, 1.0, 0.72, 0.42, 0.16, true), P.length);
+    b = new THREE.InstancedMesh(beam, shaft, P.length);
   P.forEach((p, i) => {
     M.compose(new THREE.Vector3(p.x, p.y, p.z), q.setFromAxisAngle(Y, p.ry), one);
     a.setMatrixAt(i, M);

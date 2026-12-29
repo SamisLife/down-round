@@ -163,7 +163,16 @@ export class Light {
     });
     r.setRenderTarget(null);
   }
-  private dynList: [THREE.Mesh, THREE.Material | THREE.Material[]][] = [];
+  private dynList: THREE.Mesh[] = [];
+  private dynMaterials: (THREE.Material | THREE.Material[])[] = [];
+  private swapMoving = (o: THREE.Object3D) => {
+    const m = o as THREE.Mesh;
+    if (m.isMesh && m.userData.depth && m.layers.isEnabled(2)) {
+      this.dynList.push(m);
+      this.dynMaterials.push(m.material);
+      m.material = (m as THREE.SkinnedMesh).isSkinnedMesh ? depthSkin : depthSolid;
+    }
+  };
   /** The rider's own shadow, every frame, in a small box around them. */
   rider(x: number, y: number, z: number, on: boolean) {
     shared.uDynOn.value = on ? 1 : 0;
@@ -182,23 +191,15 @@ export class Light {
     c.updateProjectionMatrix();
     c.updateMatrixWorld();
     shared.uDynM.value.multiplyMatrices(c.projectionMatrix, c.matrixWorldInverse).premultiply(this.half);
-    const l = this.dynList;
-    l.length = 0;
-    const add = (o: THREE.Object3D) => {
-      const m = o as THREE.Mesh;
-      if (m.isMesh && m.userData.depth && m.layers.isEnabled(2)) {
-        l.push([m, m.material]);
-        m.material = (m as THREE.SkinnedMesh).isSkinnedMesh ? depthSkin : depthSolid;
-      }
-    };
-    for (const k of this.scene.children) if (k.visible && k.userData.moving) k.traverseVisible(add);
+    for (const k of this.scene.children) if (k.visible && k.userData.moving) k.traverseVisible(this.swapMoving);
     r.setRenderTarget(this.dyn);
     r.clear();
     const auto = this.scene.matrixWorldAutoUpdate;
     r.render(this.scene, c);
     this.scene.matrixWorldAutoUpdate = auto;
     r.setRenderTarget(null);
-    for (const [m, k] of l) m.material = k;
+    for (let i = 0; i < this.dynList.length; i++) this.dynList[i].material = this.dynMaterials[i];
+    this.dynList.length = this.dynMaterials.length = 0;
   }
   /** Photograph the street from eight spots, one side of the view per call so no frame has to wait. Windows, paint and brick mirror the nearest two, and everything takes its fill light from them. */
   reflect(track: Track, i: number, face: number, hide: THREE.Object3D[], small: boolean, night: boolean) {

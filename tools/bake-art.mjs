@@ -1,7 +1,7 @@
 // Turns the raw CC0 scans in data/art into what the game ships: public/art/*.webp plus sky lighting in public/art/light.json.
 import { mkdir, readFile, writeFile, stat } from 'node:fs/promises';
 import sharp from 'sharp';
-import { SUN_AZ, SUN_EL } from './geo.mjs';
+import { SUN_EL } from './sun.mjs';
 const A = new URL('../data/art/', import.meta.url).pathname.replaceAll('%20', ' '),
   OUT = new URL('../public/art/', import.meta.url).pathname.replaceAll('%20', ' ');
 await mkdir(OUT, { recursive: true });
