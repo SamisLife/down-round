@@ -1,0 +1,87 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { Sim } from '../shared/physics.ts';
+import { decodeGhost, encodeGhost, F_CRASH, fromB64, sampleGhost, toB64 } from '../shared/ghost.ts';
+import { checkRun, cleanName } from '../shared/validate.ts';
+import { ride, track } from './helpers.ts';
+const t = track();
+
+test('the course can be finished cleanly', () => {
+  const { sim } = ride(t);
+  assert.equal(sim.crashes, 0);
+  assert.ok(sim.finished > 40 && sim.finished < 55, String(sim.finished));
+});
+test('the same input always gives the same run', () => {
+  const a = ride(t),
+    b = ride(t);
+  assert.equal(a.sim.finished, b.sim.finished);
+  assert.equal(a.sim.x, b.sim.x);
+});
+test('doing nothing still gets you down the hill', () => {
+  const s = new Sim(t);
+  while (!s.finished && s.t < 200) s.step({ steer: 0, tuck: false, brake: false, slide: false });
+  assert.ok(s.finished > 0 && s.finished < 90, String(s.finished));
+});
+test('the rider never leaves the street, whatever the keys', () => {
+  let seed = 5;
+  const r = () => (seed = (seed * 48271) % 2147483647) / 2147483647;
+  for (let run = 0; run < 12; run++) {
+    const s = new Sim(t);
+    let i = { steer: 0, tuck: false, brake: false, slide: false };
+    for (let k = 0; k < 60 * 60; k++) {
+      if (k % 20 === 0) i = { steer: Math.round(r() * 2 - 1), tuck: r() < 0.5, brake: r() < 0.15, slide: r() < 0.3 };
+      s.step(i);
+      assert.ok(Number.isFinite(s.x + s.y + s.z + s.v + s.yaw));
+      assert.ok(Math.abs(s.loc.d) <= s.loc.hw + t.hill.meta.walk + 0.6, `d ${s.loc.d} at ${s.loc.s}`);
+      assert.ok(s.v < 45);
+      if (s.loc.s > t.length - 4) break;
+    }
+  }
+});
+test('ghosts survive encoding to within a centimetre, and stay small', () => {
+  const { ghost } = ride(t),
+    bytes = encodeGhost(ghost),
+    back = decodeGhost(fromB64(toB64(bytes)));
+  assert.ok(bytes.length < 5000, `${bytes.length} bytes`);
+  assert.equal(back.frames.length, ghost.frames.length);
+  assert.ok(Math.abs(back.time - ghost.time) < 0.0011);
+  back.frames.forEach((f, i) => {
+    const g = ghost.frames[i];
+    assert.ok(Math.hypot(f.x - g.x, f.z - g.z) < 0.01 && Math.abs(f.yaw - g.yaw) < 0.004 && f.flags === g.flags);
+  });
+  const o = { x: 0, z: 0, h: 0, yaw: 0, lean: 0, flags: 0 };
+  for (const q of [-1, 0, 3.3, 1e4]) assert.ok(Number.isFinite(sampleGhost(back, q, o).x));
+});
+test('a run with a fall in it is refused', () => {
+  const { ghost } = ride(t),
+    f = ghost.frames.map((q) => ({ ...q }));
+  for (let i = 200; i < 219; i++) f[i].flags |= F_CRASH;
+  assert.equal(checkRun(t, { ...ghost, frames: f }), 'fell on the way down');
+});
+test('broken ghost data is refused, never half-read', () => {
+  const b = encodeGhost(ride(t).ghost);
+  for (const n of [0, 1, 5, 60, b.length - 1]) assert.throws(() => decodeGhost(b.slice(0, n)));
+  assert.throws(() => decodeGhost(Uint8Array.from([1, 0, 255, 255, 255, 255, 255, 255, 255])));
+});
+test('run checks accept honest rides and refuse edited ones', () => {
+  const { ghost } = ride(t);
+  assert.equal(checkRun(t, decodeGhost(encodeGhost(ghost))), null);
+  assert.ok(checkRun(t, { ...ghost, time: 30 }));
+  assert.ok(checkRun(t, { ...ghost, time: ghost.time - 0.3 }));
+  assert.ok(checkRun(t, { time: ghost.time / 2, frames: ghost.frames.filter((_, i) => i % 2) }), 'double speed');
+  assert.ok(checkRun(t, { time: 20.1, frames: ghost.frames.slice(-301) }), 'late start');
+  const cut = ghost.frames.map((f) => ({ ...f }));
+  for (let i = 100; i < 160; i++) cut[i].z += 30;
+  assert.ok(checkRun(t, { ...ghost, frames: cut }), 'off the street');
+});
+test('the shipped pace ghost is a valid run of the current course', () => {
+  const g = decodeGhost(new Uint8Array(readFileSync(new URL('../public/data/20th.ghost', import.meta.url))));
+  assert.equal(checkRun(t, g), null);
+});
+test('names are cleaned', () => {
+  assert.equal(cleanName('  <b>Sam</b>\u0000\u202e  x '), 'bSam/b x');
+  assert.equal(cleanName(''), 'Rider');
+  assert.equal(cleanName({}), 'Rider');
+  assert.equal(cleanName('a'.repeat(99)).length, 18);
+});

@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Down Round</title>
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no">
+<meta name="theme-color" content="#cdbfa6">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<!--META-->
+<link rel="icon" href="/icon.svg" type="image/svg+xml">
+<link rel="preload" href="/data/20th-light.webp" as="fetch" crossorigin>
+<link rel="preload" href="/art/light.json" as="fetch" crossorigin>
+<link rel="preload" href="/art/lo/sky.webp" as="fetch" crossorigin>
+<link rel="stylesheet" href="/src/ui.css">
+</head>
+<body class="yc" data-state="loading">
+<canvas id="view" aria-label="3D view of 20th Street"></canvas>
+
+<div id="hud" aria-hidden="true">
+  <div id="chat"></div>
+  <div id="clock"><b id="time">0:00.00</b><span id="gap"></span></div>
+  <div id="limit"><b id="mph">0</b><small>mph</small></div>
+  <div id="line"><i id="dots"></i></div>
+  <div id="charge"><i></i></div>
+  <div id="own"></div>
+  <div id="score"><b id="pts"></b><span id="mult"></span></div>
+  <div id="trick"><b id="trickName"></b><span id="trickPts"></span><i><s></s></i></div>
+  <p id="hint"></p>
+  <div id="quiz"></div>
+  <div id="crew"></div>
+  <p id="pop"></p>
+  <p id="count"></p>
+</div>
+
+<main id="title">
+  <h1>Down Round</h1>
+  <p id="motto">Do things that don’t brake</p>
+  <p id="dare">20th Street, the Y Combinator one</p>
+  <div id="levels" class="levels" role="group" aria-label="Level"></div>
+  <button id="go" type="button"><span id="goText">Loading the hill</span></button>
+  <p id="keys"></p>
+  <p id="next"></p>
+</main>
+
+<nav id="bar">
+  <button id="live" type="button">Race a batch</button>
+  <button id="boardBtn" type="button">Leaderboard</button>
+  <button id="mute" type="button" aria-pressed="false">Sound on</button>
+</nav>
+
+<section id="lobby" class="plate" hidden aria-label="Live room">
+  <h2><span id="roomKind">Batch</span> <b id="roomCode"></b></h2>
+  <div id="roomLevels" class="levels" role="group" aria-label="Level"></div>
+  <ol id="peers"></ol>
+  <button id="roomGo" class="main" type="button">Start the race</button>
+  <div class="row"><button id="roomCopy" type="button">Copy invite link</button><button id="roomLeave" type="button">Leave</button></div>
+</section>
+
+<section id="done" class="plate" hidden aria-label="Your result">
+  <h2 id="verdict"></h2>
+  <p id="final"></p>
+  <button id="cta" type="button" hidden></button>
+  <p id="stats"></p>
+  <ul id="goals"></ul>
+  <label for="name">Riding as</label><input id="name" maxlength="18" autocomplete="nickname" spellcheck="false" enterkeyhint="done">
+  <button id="share" class="main" type="button">Challenge a friend</button>
+  <div class="row"><button id="clip" type="button" disabled>Filming your clip</button><button id="again" type="button">Ride again</button></div>
+</section>
+
+<dialog id="board" aria-labelledby="boardTitle"><h2 id="boardTitle">20th St leaderboard</h2><ol id="rows"></ol><p id="boardNote"></p><form method="dialog"><button class="main">Close</button></form></dialog>
+<p id="credit">Map © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap contributors</a>. Elevation: USGS<span id="fine">A fan-made parody. Not affiliated with Y Combinator or the companies shown; their logos belong to them.</span></p>
+<div id="ping" role="status"></div>
+<p id="toast" role="status"></p>
+<pre id="fps" hidden></pre>
+<script type="module" src="/src/main.ts"></script>
+</body>
+</html>

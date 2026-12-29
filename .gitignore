@@ -1,0 +1,10 @@
+node_modules
+dist
+data/raw
+data/*.db*
+.DS_Store
+data/art
+# Hidden folders are personal tool settings
+.*/
+!.github/
+/*.jpg
