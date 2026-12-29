@@ -500,6 +500,32 @@ test('the stock chart: every row of red candles leaves a way through, and green 
   }
   assert.ok(seen.size > 8, `${seen.size} charts`);
 });
+test('partners leave the IPO ramp clear even when the player stops, then follow through the bell', () => {
+  for (const speed of [12, 14, 19]) {
+    const t = at(5),
+      bell = t.course.startups!.bell!.s,
+      pack = new Pack(t, dice(speed));
+    // Start both partners ahead with a full sprint. Give them enough time to
+    // reach the ramp several times over while the player waits.
+    const waiting = put(t, bell - 100, 0, 0);
+    pack.riders.forEach((r, i) => {
+      const p = put(t, bell - 84 + i * 8, i ? 1.5 : -1.5, 22);
+      Object.assign(r, { x: p.x, y: p.y, z: p.z, loc: p.loc, travel: p.travel, yaw: p.yaw, v: p.v });
+    });
+    for (let i = 0; i < 60 * 12; i++) pack.step(waiting);
+    assert.ok(pack.riders.every((r) => r.loc.s < bell - 22 && !r.rang));
+    const you = put(t, bell - 38, 0, speed);
+    for (let n = 0; n < 60 * 10 && !you.finished && !you.crash; n++) {
+      you.step(still);
+      pack.step(you);
+      if (you.loc.s < bell) assert.ok(pack.riders.every((r) => r.loc.s < bell && !r.rang));
+    }
+    assert.ok(you.loc.s >= bell);
+    assert.equal(you.rang, speed >= 14, 'a slow jump still has to clear the bottom of the bell');
+    for (let i = 0; i < 60 * 8 && pack.riders.some((r) => r.loc.s <= bell); i++) pack.step(you);
+    assert.ok(pack.riders.every((r) => r.loc.s > bell));
+  }
+});
 test('the opening bell rings once if you fly through it, and not if you go round', () => {
   const t = at(5),
     B = t.course.startups!.bell!,

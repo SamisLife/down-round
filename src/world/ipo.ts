@@ -8,7 +8,7 @@ import { UNFILM, flatMat, mat, shared } from './material.ts';
 import { cast } from './light.ts';
 import { ORANGE, art, mark, say, type G } from './signs.ts';
 import { glowMat, lampGlow, smudge } from './night.ts';
-import { skin, type Egg } from './blob.ts';
+import { bear, bull, type Beast } from './animals.ts';
 import type { Startup } from './startups.ts';
 
 type V3 = readonly [number, number, number];
@@ -30,163 +30,12 @@ function lump(m: Mesher, x: number, y: number, z: number, a: number, b: number, 
     v: V3 = [k.r, k.g, k.b];
   m.geometry(g, () => v);
 }
-const egg = (x: number, y: number, z: number, a: number, b: number, c: number, col: string, lean = 0): Egg => ({
-    p: [x, y, z],
-    r: [a, b, c],
-    c: col,
-    lean,
-  }),
-  both = (f: (s: number) => Egg[]) => [...f(-1), ...f(1)];
-interface Beast {
-  body: THREE.BufferGeometry;
-  leg: THREE.BufferGeometry;
-  hips: V3[];
-}
-/** Head end is -z. Legs are separate, so that they can walk. */
-function* bear(): Generator<unknown, Beast> {
-  const m = new Mesher().use(L.NONE, 0.95),
-    fur = '#6a4529',
-    dark = '#3f2918',
-    tan = '#b48a60',
-    warm = '#7d5534';
-  yield* skin(
-    m,
-    [
-      egg(0, 0.86, 0.16, 0.37, 0.38, 0.62, fur),
-      egg(0, 0.93, 0.55, 0.35, 0.35, 0.36, fur),
-      egg(0, 1.05, -0.28, 0.33, 0.36, 0.36, warm),
-      egg(0, 0.86, -0.38, 0.3, 0.3, 0.26, fur),
-      egg(0, 1.06, -0.62, 0.22, 0.23, 0.26, fur),
-      egg(0, 1.12, -0.88, 0.215, 0.205, 0.2, warm),
-      egg(0, 1.02, -1.08, 0.105, 0.088, 0.15, tan),
-      egg(0, 0.965, -1.03, 0.085, 0.05, 0.11, tan),
-      egg(0, 0.98, 0.9, 0.075, 0.075, 0.07, dark),
-      ...both((s) => [
-        egg(s * 0.155, 1.3, -0.8, 0.075, 0.085, 0.04, fur),
-        egg(s * 0.12, 1.02, -0.92, 0.1, 0.09, 0.09, fur),
-        egg(s * 0.23, 0.74, -0.34, 0.15, 0.24, 0.17, fur),
-        egg(s * 0.22, 0.74, 0.56, 0.17, 0.24, 0.2, fur),
-      ]),
-    ],
-    0.054,
-    0.13,
-  );
-  for (const s of [-1, 1]) lump(m, s * 0.155, 1.3, -0.836, 0.042, 0.05, 0.016, tan);
-  m.use(L.NONE, 0.12);
-  lump(m, 0, 1.065, -1.222, 0.046, 0.034, 0.03, '#121012');
-  for (const s of [-1, 1]) {
-    lump(m, s * 0.088, 1.155, -1.066, 0.034, 0.036, 0.024, '#ffffff');
-    lump(m, s * 0.083, 1.152, -1.086, 0.019, 0.021, 0.012, '#0b0b0d');
-    m.tube([s * 0.035, 1.205, -1.085], [s * 0.145, 1.238, -1.02], 0.016, 0.013, dark, 5);
-  } // not impressed
-  m.use(L.NONE, 0.6);
-  m.box(0, 0.86, -0.915, 0.1, 0.09, 0.07, '#e02b26');
-  m.box(0, 0.64, -0.9, 0.16, 0.38, 0.03, '#e02b26', [0.5, 1]);
-  const l = new Mesher().use(L.NONE, 0.95);
-  yield* skin(
-    l,
-    [
-      egg(0, 0.04, 0, 0.145, 0.24, 0.16, fur),
-      egg(0, -0.24, 0.01, 0.115, 0.24, 0.12, fur),
-      egg(0, -0.49, -0.05, 0.125, 0.085, 0.18, dark),
-    ],
-    0.05,
-    0.1,
-  );
-  l.use(L.NONE, 0.3);
-  for (const x of [-0.07, -0.024, 0.024, 0.07])
-    l.tube([x, -0.49, -0.2], [x, -0.545, -0.27], 0.014, 0.003, '#d8cdb8', 5);
-  return {
-    body: m.build(),
-    leg: l.build(),
-    hips: [
-      [0.23, 0.58, -0.36],
-      [-0.23, 0.58, -0.36],
-      [0.23, 0.58, 0.56],
-      [-0.23, 0.58, 0.56],
-    ],
-  };
-}
-/** Bronze, like the one on Wall Street, only later for something. */
-function* bull(): Generator<unknown, Beast> {
-  const m = new Mesher().use(L.NONE, 0.34, 0.55),
-    c = '#c07f38',
-    d = '#8c5826';
-  yield* skin(
-    m,
-    [
-      egg(0, 1.0, 0.32, 0.36, 0.38, 0.62, c),
-      egg(0, 1.05, 0.78, 0.34, 0.36, 0.32, c),
-      egg(0, 1.12, -0.3, 0.42, 0.46, 0.44, c),
-      egg(0, 1.42, -0.32, 0.22, 0.2, 0.34, c),
-      egg(0, 1.1, -0.74, 0.27, 0.31, 0.28, c),
-      egg(0, 0.98, -1.03, 0.19, 0.21, 0.24, c, 0.45),
-      egg(0, 0.8, -1.22, 0.125, 0.105, 0.13, d),
-      egg(0, 0.72, -0.66, 0.09, 0.22, 0.2, c),
-      ...both((s) => [
-        egg(s * 0.27, 1.08, -0.94, 0.14, 0.045, 0.06, d),
-        egg(s * 0.25, 0.86, -0.4, 0.16, 0.28, 0.2, c),
-        egg(s * 0.23, 0.88, 0.76, 0.17, 0.3, 0.23, c),
-      ]),
-    ],
-    0.054,
-    0.11,
-  );
-  for (const s of [-1, 1]) {
-    m.use(L.NONE, 0.25);
-    let p: V3 = [s * 0.13, 1.17, -1.0],
-      r = 0.055;
-    for (const q of [
-      [s * 0.36, 1.23, -1.05],
-      [s * 0.5, 1.36, -1.17],
-      [s * 0.52, 1.53, -1.32],
-    ] as V3[]) {
-      const n = r === 0.055 ? 0.046 : r === 0.046 ? 0.03 : 0.004;
-      m.tube(p, q, r, n, '#f1e6cc', 9);
-      p = q;
-      r = n;
-    }
-    m.use(L.NONE, 0.1);
-    lump(m, s * 0.135, 1.06, -1.18, 0.034, 0.034, 0.03, '#ffffff');
-    lump(m, s * 0.138, 1.056, -1.203, 0.018, 0.02, 0.014, '#0b0b0d');
-  }
-  m.use(L.NONE, 0.2, 1);
-  const ring = new THREE.TorusGeometry(0.06, 0.012, 6, 16).translate(0, 0.72, -1.33);
-  m.geometry(ring, () => [0.9, 0.7, 0.25]);
-  m.use(L.NONE, 0.36, 0.55);
-  m.tube([0, 1.24, 1.04], [0.04, 1.42, 1.22], 0.03, 0.024, c, 6);
-  m.tube([0.04, 1.42, 1.22], [0.14, 1.36, 1.42], 0.024, 0.018, c, 6);
-  lump(m, 0.17, 1.3, 1.47, 0.05, 0.09, 0.05, d);
-  m.use(L.NONE, 0.6);
-  m.box(0, 0.62, -0.9, 0.15, 0.34, 0.03, '#10a35a', [0.5, 1]);
-  const l = new Mesher().use(L.NONE, 0.34, 0.55);
-  yield* skin(
-    l,
-    [
-      egg(0, 0.04, 0, 0.135, 0.22, 0.15, c),
-      egg(0, -0.22, 0.03, 0.085, 0.22, 0.09, c),
-      egg(0, -0.45, 0, 0.072, 0.18, 0.075, c),
-    ],
-    0.042,
-    0.08,
-  );
-  l.use(L.NONE, 0.5);
-  l.tube([0, -0.55, 0], [0, -0.66, -0.02], 0.08, 0.1, '#2b211a', 10);
-  return {
-    body: m.build(),
-    leg: l.build(),
-    hips: [
-      [0.24, 0.7, -0.42],
-      [-0.24, 0.7, -0.42],
-      [0.22, 0.7, 0.76],
-      [-0.22, 0.7, 0.76],
-    ],
-  };
-}
 interface Herd {
   body: THREE.InstancedMesh;
-  legs: THREE.InstancedMesh;
-  hips: V3[];
+  upper: THREE.InstancedMesh;
+  lower: THREE.InstancedMesh;
+  shadow: THREE.InstancedMesh;
+  model: Beast;
 }
 
 /** A picture that runs along on a loop. */
@@ -546,10 +395,10 @@ export class Ipo {
     this.ticker();
     yield;
     {
-      const b = yield* bear();
+      const b = bear();
       yield;
       this.bears = this.herd(b, k.course.moving.filter((c) => c.beast === 'bear').length, 'bears');
-      const u = yield* bull();
+      const u = bull();
       yield;
       this.bulls = this.herd(u, k.course.moving.filter((c) => c.beast === 'bull').length, 'bulls');
     }
@@ -560,13 +409,20 @@ export class Ipo {
     yield* k.office(['QUIET PERIOD. PLEASE WHISPER', 'QUIET PERIOD, SAYS THE BOT'], ['PUBLIC AT LAST', 'PUBLIC.AI']);
   }
   private herd(a: Beast, n: number, name: string): Herd {
-    const body = new THREE.InstancedMesh(a.body, mat(), n),
-      legs = new THREE.InstancedMesh(a.leg, mat(), n * 4);
-    for (const o of [body, legs]) {
+    const hide = mat({ coat: true }),
+      body = new THREE.InstancedMesh(a.body, hide, n),
+      upper = new THREE.InstancedMesh(a.upper, hide, n * 4),
+      lower = new THREE.InstancedMesh(a.lower, hide, n * 4),
+      shadow = new THREE.InstancedMesh(
+        new THREE.PlaneGeometry(2.15, 3.65).rotateX(-Math.PI / 2),
+        flatMat({ map: smudge(), color: '#000000', opacity: 0.88 }),
+        n,
+      );
+    for (const o of [body, upper, lower, shadow]) {
       o.frustumCulled = false;
       this.k.add(o, name, 90, 720, true);
     }
-    return { body, legs, hips: a.hips };
+    return { body, upper, lower, shadow, model: a };
   }
 
   /** Seven metres of gold, hung over the street, and hinged at the top: an opening bell. */
@@ -848,29 +704,42 @@ export class Ipo {
       vd = (t.carD(c, now + 0.05) - t.carD(c, now - 0.05)) / 0.1,
       vs = c.pen ? 0 : t.carV(c, now),
       v = Math.hypot(vs, vd),
-      rear = c.pen ? 1 : 1 - Math.exp(-hit * 6),
-      bullish = c.beast === 'bull';
-    // Under the last jump they stand up to watch, and turn to look at you. The one you hit does the same, only crosser.
-    const yaw = c.pen
-        ? Math.PI + 0.35 * Math.sin(time * 0.9 + c.look * 1.7)
-        : (bullish ? -Math.atan2(vd, Math.max(0.5, vs)) : -Math.atan2(vd, 0.55)) * (1 - 0.0 * hit),
-      beat = bullish ? 11 : 6.2,
-      ph = now * beat + c.look * 1.3,
-      go = Math.min(1, v / (bullish ? 4 : 1)) * (hit ? 0 : 1),
-      pitch = rear * (bullish ? 0.55 : 1.02) + (bullish ? 0.1 * go * Math.sin(ph) : 0),
-      sit =
-        rear * (bullish ? 0.1 : -0.02) + (bullish ? 0.07 * go * Math.abs(Math.cos(ph)) : 0.02 * go * Math.sin(ph * 2));
-    const M = this.pose(s, d, yaw, pitch, sit + rear * 0.35, this.m);
+      bullish = c.beast === 'bull',
+      yaw = c.pen ? Math.PI + 0.17 * Math.sin(c.look * 1.7) : -Math.atan2(vd, Math.max(0.48, vs)),
+      phase = now * (bullish ? 11 : 5.6) + c.look * 1.3,
+      go = Math.min(1, v / (bullish ? 5 : 1.2)) * (hit ? 0 : 1),
+      startle = Math.sin(Math.min(1, hit * 1.6) * Math.PI),
+      pitch =
+        startle * 0.17 +
+        (c.pen ? 0.066 + 0.017 * Math.sin(time * 1.9 + c.look) : go * (bullish ? 0.038 : 0.014) * Math.sin(phase)),
+      lift = 0.084 * startle + go * (bullish ? 0.039 : 0.014) * Math.cos(phase * 2);
+    const M = this.pose(s, d, yaw, 0, 0, this.m);
+    // Align the shadow and feet with the slope even when crossing the street.
+    M.multiply(this.n.makeRotationZ(Math.atan(t.grade(s)) * Math.sin(yaw)));
+    h.shadow.setMatrixAt(i, M);
+    M.multiply(this.n.makeRotationX(pitch).setPosition(0, lift, 0));
     h.body.setMatrixAt(i, M);
-    h.hips.forEach((q, j) => {
-      const front = j < 2,
-        w = bullish ? (front ? 0 : 2.6) + (j % 2) * 0.5 : j === 0 || j === 3 ? 0 : Math.PI,
-        a =
-          go * (bullish ? 0.75 : 0.42) * Math.sin(ph + w) +
-          rear * (front ? 0.9 + 0.35 * Math.sin(time * 5 + j * 2 + c.look) : -pitch);
-      this.n.makeRotationX(a).setPosition(q[0], q[1], q[2]);
-      h.legs.setMatrixAt(i * 4 + j, this.n.premultiply(M));
-    });
+    const { hips, thigh, shin } = h.model;
+    for (let j = 0; j < 4; j++) {
+      const [x, y, z] = hips[j],
+        front = j < 2,
+        step = phase + (bullish ? (front ? 0 : 2.7) + (j % 2) * 0.68 : j === 0 || j === 3 ? 0 : Math.PI),
+        swing = go * Math.sin(step),
+        raised = go * Math.max(0, Math.cos(step)),
+        reach = swing * (bullish ? 0.34 : 0.196),
+        drop = y + lift - z * pitch - raised * (bullish ? 0.205 : 0.115),
+        // Two-link inverse kinematics. The hocks and front knees fold opposite ways.
+        span = Math.min(thigh + shin, Math.hypot(drop, reach)),
+        angle = Math.atan2(reach, drop),
+        bend =
+          (front ? -1 : 1) * Math.acos(Math.min(1, (span * span + thigh * thigh - shin * shin) / (2 * span * thigh))),
+        a = angle + bend - pitch,
+        b = angle - Math.asin((thigh * Math.sin(bend)) / shin) - pitch;
+      this.n.makeRotationX(a).setPosition(x, y, z);
+      h.upper.setMatrixAt(i * 4 + j, this.n.premultiply(M));
+      this.n.makeRotationX(b).setPosition(x, y - thigh * Math.cos(a), z - thigh * Math.sin(a));
+      h.lower.setMatrixAt(i * 4 + j, this.n.premultiply(M));
+    }
   }
   update(s: number, time: number) {
     const t = this.k.t,
@@ -906,7 +775,7 @@ export class Ipo {
         else if (c.beast === 'bull') this.walk(this.bulls, b++, c, i, time);
       });
       for (const h of [this.bears, this.bulls])
-        if (h) h.body.instanceMatrix.needsUpdate = h.legs.instanceMatrix.needsUpdate = true;
+        if (h) for (const mesh of [h.body, h.upper, h.lower, h.shadow]) mesh.instanceMatrix.needsUpdate = true;
     }
     // Shut until you are in the air, then it swings wide; and it goes on swinging after you.
     const u = this.rang >= 0 && time > this.rang ? time - this.rang : 0,

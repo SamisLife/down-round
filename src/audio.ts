@@ -1,5 +1,72 @@
 // All sound is synthesised: wind, tyres on brick, slides, the cable car bell, the crowd.
+import type { Why } from '../shared/physics.ts';
+
+// Contact duration, decay time and resonances of the object struck. Short,
+// irregular noise bursts excite the modes together, like a tap on the real part.
+const surfaces = {
+  tyre: [0.009, 0.12, 103, 164, 287, 491],
+  frame: [0.002, 0.26, 563, 824, 1187, 1930, 2673, 3472, 4613],
+  chain: [0.001, 0.065, 1294, 1961, 2883, 4141],
+  shell: [0.004, 0.097, 321, 518, 873, 1670],
+  body: [0.017, 0.105, 61, 119, 217, 350],
+  panel: [0.005, 0.27, 86, 135, 218, 375, 618, 1247],
+  plastic: [0.005, 0.145, 186, 304, 472, 845],
+  wood: [0.003, 0.105, 208, 462, 861, 1322],
+} as const;
+type Surface = keyof typeof surfaces;
+function strike(c: BaseAudioContext, material: Surface) {
+  const [contact, tail, ...modes] = surfaces[material],
+    rate = c.sampleRate,
+    buffer = c.createBuffer(1, Math.ceil(tail * rate), rate),
+    samples = buffer.getChannelData(0),
+    n = Math.ceil(contact * rate),
+    impulse = new Float32Array(n);
+  for (let i = 0; i < n; i++) impulse[i] = (Math.random() * 2 - 1) * (1 - i / n) ** 2;
+  for (const [j, hz] of modes.entries()) {
+    const damping = Math.exp(-(6 + j) / (tail * rate)),
+      a = 2 * damping * Math.cos((2 * Math.PI * hz) / rate),
+      b = damping * damping;
+    let prev = 0,
+      older = 0,
+      peak = 0;
+    const mode = new Float32Array(samples.length);
+    for (let i = 0; i < mode.length; i++) {
+      const y = (impulse[i] ?? 0) + a * prev - b * older;
+      peak = Math.max(peak, Math.abs(y));
+      mode[i] = y;
+      older = prev;
+      prev = y;
+    }
+    const scale = 1 / (Math.max(0.001, peak) * (1 + 0.28 * j));
+    for (let i = 0; i < mode.length; i++) samples[i] += mode[i] * scale;
+  }
+  // Contact also scrapes across a rough surface. Vary the pressure in short
+  // patches so the ear hears a scuff or clank instead of a clean musical pitch.
+  const metal = material === 'frame' || material === 'chain',
+    cutoff = metal ? 4300 : material === 'body' ? 720 : 1900,
+    blend = 1 - Math.exp((-Math.PI * 2 * cutoff) / rate);
+  let grit = 0,
+    pressure = 1,
+    target = 1;
+  for (let i = 0; i < samples.length; i++) {
+    if (i % Math.round(0.005 * rate) === 0) target = 0.25 + Math.random();
+    pressure += (target - pressure) * Math.min(1, 900 / rate);
+    grit += blend * (Math.random() * 2 - 1 - grit);
+    const decay = Math.exp((-5.7 * i) / samples.length);
+    samples[i] =
+      samples[i] * (metal ? 0.52 : material === 'plastic' ? 0.62 : 0.82) +
+      grit * pressure * decay * (metal ? 1.55 : 2.3);
+  }
+  let peak = 0.01;
+  for (const v of samples) peak = Math.max(peak, Math.abs(v));
+  for (let i = 0; i < samples.length; i++) samples[i] /= peak;
+  return buffer;
+}
+
 export class Sound {
+  private master?: DynamicsCompressorNode;
+  private recording?: MediaStreamAudioDestinationNode;
+  private taps = new Map<Surface, AudioBuffer>();
   ctx: AudioContext | null = null;
   out: GainNode | null = null;
   muted = localStorage.getItem('hb-mute') === '1';
@@ -13,7 +80,6 @@ export class Sound {
   private skid!: GainNode;
   private skidF!: BiquadFilterNode;
   private hum!: GainNode;
-  private humO!: OscillatorNode;
   private humF!: BiquadFilterNode;
   private pass!: GainNode;
   private passF!: BiquadFilterNode;
@@ -21,7 +87,7 @@ export class Sound {
   private squealF!: BiquadFilterNode;
   private gust = 0;
   private hub!: GainNode;
-  private hubO!: OscillatorNode;
+  private hubO!: AudioBufferSourceNode;
   private noise!: AudioBuffer;
   /** Browsers only allow sound after a tap or key press. */
   unlock() {
@@ -35,9 +101,13 @@ export class Sound {
       return;
     }
     const c = this.ctx,
-      comp = c.createDynamicsCompressor();
+      comp = (this.master = c.createDynamicsCompressor());
     this.out = c.createGain();
     this.out.gain.value = this.muted ? 0 : 0.85;
+    comp.threshold.value = -12;
+    comp.knee.value = 12;
+    comp.ratio.value = 5;
+    comp.release.value = 0.14;
     this.out.connect(comp).connect(c.destination);
     this.noise = c.createBuffer(1, c.sampleRate * 2, c.sampleRate);
     const d = this.noise.getChannelData(0);
@@ -57,33 +127,13 @@ export class Sound {
       return [g, b] as const;
     };
     [this.wind, this.windF] = loop('lowpass', 300, 0.6);
-    [this.whistle] = loop('bandpass', 1900, 5);
+    [this.whistle] = loop('bandpass', 1350, 0.74);
     [this.roll, this.rollF] = loop('bandpass', 140, 0.8);
-    [this.skid, this.skidF] = loop('bandpass', 1100, 3.5);
+    [this.skid, this.skidF] = loop('bandpass', 1100, 1.25);
     [this.pass, this.passF] = loop('bandpass', 520, 0.7);
-    [this.squeal, this.squealF] = loop('bandpass', 1750, 14);
-    // Knobbly tyres sing on tarmac: forty-odd knobs a turn, so the note climbs with your speed.
-    this.humO = c.createOscillator();
-    this.humO.type = 'sawtooth';
-    this.humO.frequency.value = 60;
-    this.humF = c.createBiquadFilter();
-    this.humF.type = 'bandpass';
-    this.humF.frequency.value = 200;
-    this.humF.Q.value = 1.1;
-    this.hum = c.createGain();
-    this.hum.gain.value = 0;
-    const flut = c.createBufferSource();
-    flut.buffer = this.noise;
-    flut.loop = true;
-    const ff = c.createBiquadFilter();
-    ff.type = 'lowpass';
-    ff.frequency.value = 14;
-    const fg = c.createGain();
-    fg.gain.value = 60;
-    flut.connect(ff).connect(fg).connect(this.humO.detune);
-    flut.start();
-    this.humO.connect(this.humF).connect(this.hum).connect(this.out);
-    this.humO.start();
+    [this.squeal, this.squealF] = loop('bandpass', 1750, 4);
+    // Tread is broadband. A narrow oscillator here sounds like a motor.
+    [this.hum, this.humF] = loop('bandpass', 360, 1.65);
     // Brick rattle: rolling noise chopped at the rate the wheels cross the joints.
     const s = c.createBufferSource();
     s.buffer = this.noise;
@@ -94,24 +144,31 @@ export class Sound {
     this.rattle = c.createGain();
     this.rattle.gain.value = 0;
     const am = c.createGain();
-    am.gain.value = 0;
+    am.gain.value = 0.9;
     this.rattleO = c.createOscillator();
-    this.rattleO.type = 'square';
+    this.rattleO.type = 'sine';
     this.rattleO.frequency.value = 20;
     this.rattleO.connect(am.gain);
     s.connect(lp).connect(am).connect(this.rattle).connect(this.out);
     this.rattleO.start();
     s.start();
-    // Freewheel clicks.
-    this.hubO = c.createOscillator();
-    this.hubO.type = 'sawtooth';
-    this.hubO.frequency.value = 20;
-    const hp = c.createBiquadFilter();
-    hp.type = 'highpass';
-    hp.frequency.value = 2600;
+    // One revolution of a coasting hub, with slight differences between pawls.
+    const ratchet = c.createBuffer(1, Math.round(c.sampleRate * 0.2), c.sampleRate);
+    const ticks = ratchet.getChannelData(0);
+    for (let tooth = 0; tooth < 18; tooth++) {
+      const start = Math.floor(((tooth + Math.random() * 0.06) * ticks.length) / 18),
+        level = 0.42 + Math.random() * 0.58;
+      for (let j = 0; j < c.sampleRate * 0.005; j++) {
+        const t = j / c.sampleRate;
+        ticks[start + j] = level * Math.exp(-t * 970) * (0.65 * Math.sin(t * 15200) + 0.35 * (Math.random() * 2 - 1));
+      }
+    }
+    this.hubO = c.createBufferSource();
+    this.hubO.buffer = ratchet;
+    this.hubO.loop = true;
     this.hub = c.createGain();
     this.hub.gain.value = 0;
-    this.hubO.connect(hp).connect(this.hub).connect(this.out);
+    this.hubO.connect(this.hub).connect(this.out);
     this.hubO.start();
   }
   mute(m = !this.muted) {
@@ -144,28 +201,43 @@ export class Sound {
     const gust = 1 + Math.max(-0.22, Math.min(0.3, this.gust * 0.35)),
       near = o.beside ?? 0,
       edge = o.air ? 0 : Math.max(0, (o.load ?? 0) - 0.72) / 0.28;
-    set(this.hum.gain, o.air ? 0 : Math.min(0.075, v * v * 0.00026) * (1 + 0.5 * edge));
-    set(this.humO.frequency, Math.max(20, v * 20.3 * r));
-    set(this.humF.frequency, 120 + v * 26);
-    this.pass.gain.setTargetAtTime(near * Math.min(0.5, v * v * 0.0013), t, 0.025);
-    set(this.passF.frequency, (380 + v * 22) * r);
-    set(this.squeal.gain, edge * edge * Math.min(0.34, v * 0.02));
-    set(this.squealF.frequency, (1500 + v * 18 + this.gust * 90) * r);
-    set(this.wind.gain, k * k * 0.95 * gust * (o.tuck ? 0.85 : 1));
-    set(this.windF.frequency, (220 + 2300 * k * k) * r);
-    set(this.whistle.gain, Math.max(0, k - 0.45) * 0.17);
-    set(this.roll.gain, o.air ? 0 : Math.min(0.5, v * 0.022) * (o.brick ? 1.1 : 0.7));
-    set(this.rollF.frequency, (90 + v * 13) * r);
-    set(this.rattle.gain, o.air || !o.brick ? 0 : Math.min(0.75, v * 0.075));
+    set(this.hum.gain, o.air ? 0 : Math.min(0.096, v * 0.006) * (1 + 0.25 * edge));
+    set(this.humF.frequency, (220 + v * 18) * r);
+    this.pass.gain.setTargetAtTime(near * Math.min(0.26, v * v * 0.0007), t, 0.032);
+    set(this.passF.frequency, (310 + v * 17) * r);
+    set(this.squeal.gain, edge * edge * Math.min(0.14, v * 0.01));
+    set(this.squealF.frequency, (1140 + v * 19 + this.gust * 75) * r);
+    set(this.wind.gain, k * k * 0.54 * gust * (o.tuck ? 0.82 : 1));
+    set(this.windF.frequency, (160 + 1030 * k * k) * r);
+    set(this.whistle.gain, Math.max(0, k - 0.36) * 0.085);
+    set(this.roll.gain, o.air ? 0 : Math.min(0.28, v * 0.018) * (o.brick ? 1.18 : 0.86));
+    set(this.rollF.frequency, (85 + v * 8) * r);
+    set(this.rattle.gain, o.air || !o.brick ? 0 : Math.min(0.32, v * 0.032));
     set(this.rattleO.frequency, Math.max(4, v * 4.2 * r));
-    set(this.skid.gain, o.air ? 0 : o.slide * 0.55);
-    set(this.skidF.frequency, (850 + v * 45) * r);
-    set(this.hub.gain, v > 8.5 || o.air ? 0.028 : 0);
-    set(this.hubO.frequency, Math.max(12, v * 6.5 * r));
+    set(this.skid.gain, o.air ? 0 : o.slide * 0.36);
+    set(this.skidF.frequency, (520 + v * 32) * r);
+    set(this.hub.gain, v > 8.5 || o.air ? 0.032 : 0);
+    set(this.hubO.playbackRate, Math.max(0.32, (v * r) / 10));
   }
-  private hit(f: number, dur: number, g: number, type: BiquadFilterType = 'lowpass', at = 0) {
+  private contact(material: Surface, gain: number, at = 0, pitch = 1) {
     const c = this.ctx;
-    if (!c || !this.out) return;
+    if (!c || !this.out || gain < 0.003) return;
+    let sample = this.taps.get(material);
+    if (!sample) {
+      sample = strike(c, material);
+      this.taps.set(material, sample);
+    }
+    const s = c.createBufferSource(),
+      level = c.createGain();
+    s.buffer = sample;
+    s.playbackRate.value = pitch * (0.93 + 0.14 * Math.random());
+    level.gain.value = gain;
+    s.connect(level).connect(this.out);
+    s.start(c.currentTime + at);
+  }
+  private hit(f: number, dur: number, g: number, type: BiquadFilterType = 'lowpass', at = 0, rise = 0.002) {
+    const c = this.ctx;
+    if (!c || !this.out || g <= 0.001) return;
     const t = c.currentTime + at,
       s = c.createBufferSource();
     s.buffer = this.noise;
@@ -173,7 +245,8 @@ export class Sound {
     b.type = type;
     b.frequency.value = f;
     const a = c.createGain();
-    a.gain.setValueAtTime(g, t);
+    a.gain.setValueAtTime(0, t);
+    a.gain.linearRampToValueAtTime(g, t + rise);
     a.gain.exponentialRampToValueAtTime(0.001, t + dur);
     s.connect(b).connect(a).connect(this.out);
     s.start(t, Math.random());
@@ -202,69 +275,75 @@ export class Sound {
         [2210, 0.07],
         [3870, 0.03],
       ])
-        this.tone(f, 0.5, g, t);
+        this.tone(f, 0.44, g * 0.59, t);
   }
   beep(go = false) {
     this.tone(go ? 990 : 495, go ? 0.5 : 0.18, 0.25, 0, 'triangle');
   }
-  crash() {
-    this.hit(420, 0.5, 1.1);
-    this.hit(2600, 0.25, 0.35, 'highpass', 0.05);
-    this.tone(150, 0.3, 0.5, 0, 'triangle', 50);
-    for (const t of [0.12, 0.27, 0.4]) this.hit(900, 0.12, 0.35, 'bandpass', t);
+  crash(speed: number, why: Why | '') {
+    const k = 0.5 + 0.5 * Math.min(1, speed / 20),
+      soft = why === 'bear' || why === 'bull' || why === 'partner' || why === 'dasher';
+    this.contact(soft ? 'body' : why === 'car' ? 'panel' : 'tyre', 0.74 * k);
+    this.hit(soft ? 430 : 920, 0.19, 0.94 * k);
+    this.contact('frame', (soft ? 0.14 : 0.29) * k, 0.015);
+    this.contact('body', 0.55 * k, 0.042);
+    // The following impacts come from the actual tumbling bike and rider.
+    this.hit(1340, 0.45, 0.32 * k, 'bandpass', 0.048, 0.026);
+    this.hit(550, 0.68, 0.32 * k, 'lowpass', 0.12, 0.065);
+    this.slap(0.82 * k, 0.066);
   }
-  /** Pieces of a fall meeting the road; k is 0..1. */
   clatter(what: 'frame' | 'front' | 'rear' | 'bars' | 'lid' | 'body', k: number) {
-    const r = 0.92 + Math.random() * 0.16;
+    if (k < 0.035) return;
     if (what === 'body') {
-      this.hit(210 * r, 0.2, 1.1 * k);
-      this.tone(105 * r, 0.13, 0.5 * k, 0, 'sine', 48);
+      this.contact('body', 0.67 * k);
+      this.hit(680, 0.32, 0.55 * k);
     } else if (what === 'lid') {
-      this.tone(640 * r, 0.09, 0.3 * k, 0, 'triangle', 420);
-      this.hit(1500, 0.06, 0.4 * k, 'bandpass');
+      this.contact('shell', 0.23 * k);
+      this.hit(1240, 0.084, 0.14 * k, 'bandpass');
     } else if (what === 'front' || what === 'rear') {
-      this.tone(175 * r, 0.22, 0.42 * k, 0, 'sine', 250 * r);
-      this.hit(2600, 0.1, 0.22 * k, 'bandpass');
+      this.contact('tyre', 0.37 * k);
+      this.contact('chain', 0.083 * k, 0.008);
     } else {
-      for (const f of [540, 1180, 2230]) this.tone(f * r, 0.28, 0.13 * k, 0, 'triangle');
-      this.hit(3200, 0.12, 0.5 * k, 'highpass');
+      this.contact('frame', 0.25 * k, 0, what === 'bars' ? 1.21 : 1);
+      this.contact('frame', 0.128 * k, 0.019 + Math.random() * 0.03, 0.76);
+      this.contact('chain', 0.09 * k, 0.064);
+      this.hit(1920, 0.118, 0.28 * k, 'bandpass');
+      if (what === 'frame') this.slap(0.64 * k, 0.017);
     }
   }
-  /** Street things sent flying: hollow plastic, cardboard, sheet and stand. */
   knock(what: 'cone' | 'bin' | 'box' | 'crate' | 'barrier', k: number) {
-    const r = 0.9 + Math.random() * 0.2,
-      g = 0.35 + 0.65 * k;
+    const level = Math.min(1, k) ** 0.7;
     if (what === 'box') {
-      this.hit(480 * r, 0.16, 0.9 * g);
-      this.hit(1900 * r, 0.1, 0.3 * g, 'bandpass', 0.02);
-      this.hit(700 * r, 0.14, 0.4 * g, 'lowpass', 0.42);
+      this.hit(550, 0.22, 0.85 * level);
+      this.hit(1800, 0.18, 0.23 * level, 'bandpass', 0.012);
+      this.hit(720, 0.15, 0.39 * level, 'lowpass', 0.29);
       return;
     }
-    const f = { cone: 230, bin: 118, crate: 340, barrier: 270 }[what] * r,
-      big = what === 'bin';
-    this.tone(f, big ? 0.34 : 0.16, 0.5 * g, 0, 'triangle', f * 0.72);
-    this.hit(big ? 340 : 900, big ? 0.3 : 0.12, 0.9 * g, big ? 'lowpass' : 'bandpass');
-    for (const [t, q] of [
-      [0.36, 0.5],
-      [0.62, 0.32],
-      [0.8, 0.18],
-    ]) {
-      this.tone(f * (0.96 + Math.random() * 0.1), 0.12, 0.3 * g * q, t, 'triangle', f * 0.8);
-      this.hit(big ? 500 : 1300, 0.09, 0.6 * g * q, 'bandpass', t);
+    const material = what === 'crate' ? 'wood' : what === 'barrier' ? 'panel' : 'plastic',
+      pitch = what === 'bin' ? 0.69 : what === 'cone' ? 1.22 : 1;
+    this.contact(material, 0.46 * level, 0, pitch);
+    this.hit(780, 0.16, 0.54 * level);
+    let t = 0.21 + Math.random() * 0.13;
+    for (const bounce of [0.26, 0.13, 0.06]) {
+      this.contact(material, bounce * level, t, pitch);
+      t += bounce * 0.84 + Math.random() * 0.04;
     }
   }
   scrape() {
-    this.hit(1500, 0.18, 0.3, 'bandpass');
+    this.hit(730, 0.28, 0.32, 'bandpass');
+    this.hit(2660, 0.22, 0.14, 'bandpass', 0.028);
+    this.contact('chain', 0.056, 0.048);
   }
-  /** Chain against frame, when the back wheel drops into something. */
-  slap(k: number) {
-    this.hit(2300, 0.05, 0.28 * k, 'bandpass');
-    this.tone(760 + Math.random() * 120, 0.05, 0.09 * k, 0, 'triangle', 520);
-    this.hit(190, 0.09, 0.35 * k);
+  slap(k: number, at = 0) {
+    this.contact('chain', 0.17 * k, at);
+    this.contact('chain', 0.09 * k, at + 0.012 + Math.random() * 0.015, 0.81);
+    this.contact('chain', 0.05 * k, at + 0.044 + Math.random() * 0.02, 1.15);
   }
-  land() {
-    this.hit(180, 0.22, 0.9);
-    this.tone(90, 0.16, 0.4, 0, 'sine', 45);
+  land(k = 1) {
+    this.contact('tyre', 0.54 * k);
+    this.contact('tyre', 0.31 * k, 0.035, 0.82);
+    this.hit(490, 0.18, 0.72 * k);
+    this.slap(0.69 * k, 0.024);
   }
   /** A whale, answering back. */
   whale() {
@@ -274,32 +353,34 @@ export class Sound {
     this.tone(f * 2.1, 0.8, 0.17, 0.62, 'sine', f * 0.9);
   }
   boost() {
-    this.tone(260, 0.35, 0.16, 0, 'triangle', 780);
-    this.hit(1400, 0.35, 0.25, 'bandpass');
+    this.hit(520, 0.46, 0.34, 'bandpass', 0, 0.086);
+    this.hit(1200, 0.42, 0.16, 'bandpass', 0.056, 0.108);
+    this.slap(0.48);
   }
   hop() {
-    this.hit(950, 0.14, 0.35, 'bandpass');
-    this.tone(120, 0.1, 0.3, 0, 'sine', 210);
+    this.contact('tyre', 0.16);
+    this.slap(0.52, 0.014);
   }
   bump(k = 1) {
-    this.hit(300, 0.2, 0.8 * k);
-    this.tone(140, 0.14, 0.35 * k, 0, 'triangle', 70);
+    this.contact('tyre', 0.39 * k);
+    this.contact('frame', 0.12 * k, 0.011);
+    this.hit(820, 0.12, 0.32 * k);
   }
   roof() {
-    this.hit(520, 0.28, 0.9, 'bandpass');
-    this.tone(196, 0.3, 0.4, 0, 'square', 88);
-    this.hit(180, 0.2, 0.8);
+    this.contact('panel', 0.59);
+    this.contact('tyre', 0.4, 0.018);
+    this.slap(0.62, 0.046);
   }
   whoosh() {
-    this.hit(620, 0.42, 0.42, 'bandpass');
+    this.hit(600, 0.44, 0.22, 'bandpass', 0, 0.11);
   }
   /** A small rising figure; each link in the chain starts a step higher. */
   style(chain: number, big: boolean) {
     const up = [0, 2, 4, 7, 9, 12, 14, 16, 19][Math.max(0, Math.min(8, chain - 1))],
       f = 523 * 2 ** (up / 12);
-    this.tone(f, 0.22, 0.13, 0, 'triangle');
-    this.tone(f * 1.5, 0.3, 0.1, 0.07, 'triangle');
-    if (big) this.tone(f * 2, 0.5, 0.11, 0.14, 'triangle');
+    this.tone(f, 0.19, 0.082);
+    this.tone(f * 1.5, 0.27, 0.059, 0.068);
+    if (big) this.tone(f * 2, 0.42, 0.063, 0.134);
   }
   box() {
     this.hit(360, 0.4, 1);
@@ -311,9 +392,10 @@ export class Sound {
     this.hit(260, 0.2, 0.5);
   }
   cash() {
-    this.tone(1975, 0.12, 0.1, 0, 'square');
-    this.tone(2637, 0.5, 0.1, 0.08, 'square');
-    this.hit(5200, 0.12, 0.2, 'highpass');
+    this.contact('chain', 0.105);
+    this.tone(1975, 0.16, 0.058);
+    this.tone(2637, 0.38, 0.053, 0.06);
+    this.hit(3100, 0.09, 0.088, 'bandpass');
   }
   sad() {
     this.tone(330, 0.2, 0.18, 0, 'triangle', 300);
@@ -410,7 +492,7 @@ export class Sound {
     this.hit(1500, 0.9, 0.3, 'bandpass', 0.05);
   }
   near() {
-    this.hit(700, 0.32, 0.55, 'bandpass');
+    this.hit(630, 0.36, 0.31, 'bandpass', 0, 0.07);
   }
   cheer() {
     const c = this.ctx;
@@ -444,9 +526,11 @@ export class Sound {
   }
   /** For recording clips with their sound. */
   tap(): MediaStreamAudioDestinationNode | null {
-    if (!this.ctx || !this.out) return null;
-    const d = this.ctx.createMediaStreamDestination();
-    this.out.connect(d);
-    return d;
+    if (!this.ctx || !this.master) return null;
+    if (!this.recording) {
+      this.recording = this.ctx.createMediaStreamDestination();
+      this.master.connect(this.recording);
+    }
+    return this.recording;
   }
 }

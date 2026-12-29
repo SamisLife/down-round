@@ -1137,7 +1137,7 @@ export class Game {
   /** One step of the world: you, then the two partners, then whatever touched. */
   private tick(i: Input) {
     const s = this.sim;
-    this.was = { v: s.v, score: s.score };
+    this.was = { v: s.v, score: s.score, airTime: s.airTime };
     s.step(i);
     this.pack?.step(s);
     this.rec.capture(s);
@@ -1523,7 +1523,7 @@ export class Game {
       if (e === 'crash' && !this.lost && this.state === 'race') this.lose(this.mates[s.felledBy] ?? null);
       if (e === 'crash') {
         if (!this.room) this.slow = this.lost?.rider ? 1.5 : 1;
-        this.sound.crash();
+        this.sound.crash(this.was.v, s.why);
         this.chase.bump(1.1);
         this.fx.burst('crash', s.x, s.y + 0.4, s.z, 22, vx, vz);
         if (this.track.isCrooked(s.loc.s)) this.fx.burst('leaves', s.x, s.y + 0.5, s.z, 18, vx, vz);
@@ -1611,7 +1611,7 @@ export class Game {
           this.sound.style(q.chain, q.pts >= 400);
         }
       else if (e === 'land') {
-        this.sound.land();
+        this.sound.land(s.events.includes('soft') ? 0.23 : Math.min(1, 0.32 + this.was.airTime * 0.68));
         this.chase.bump(0.6);
         this.fx.puff(s.x, s.y, s.z, 6, vx, vz, 1.15);
       } else if (e === 'boost') {
@@ -1725,7 +1725,7 @@ export class Game {
         this.demo = s.t;
         ui.pop(`${s.judged} out of 10`);
       } else if (e === 'kerb') {
-        this.sound.land();
+        this.sound.land(0.34);
         this.chase.bump(0.3);
       } else if (e === 'finish' && !this.lost) this.finish();
     }
@@ -1819,7 +1819,7 @@ export class Game {
     $('again').textContent = this.room ? 'Back to the room' : 'Reapply now';
     this.filming();
   }
-  private was = { v: 0, score: 0 };
+  private was = { v: 0, score: 0, airTime: 0 };
   private filming() {
     const c = $<HTMLButtonElement>('clip');
     c.disabled = true;

@@ -140,6 +140,7 @@ export interface MatOpts {
   skin?: boolean; // a dressed body: folds in the cloth, a print on the shirt
   print?: THREE.Texture;
   raceKit?: boolean;
+  coat?: boolean;
   worn?: boolean;
   vinyl?: boolean; // printed signs and ramps, with a minimum brightness for legibility
   ghost?: boolean;
@@ -151,11 +152,18 @@ const VERT = /* glsl */ `
 #include <skinning_pars_vertex>
 attribute vec3 color; attribute vec4 aM; attribute vec2 aL; uniform vec3 uColor;
 varying vec3 vCol, vW, vN; varying vec2 vUv, vL; varying vec3 vM;
+#ifdef COAT
+varying vec3 vCoat;
+#endif
 #ifdef SKIN
 varying vec4 vRef; uniform float uWind, uTime;
 #endif
 void main() {
-  vec4 p = vec4(position, 1.0); vec3 n = normal, ic = uColor; vUv = uv; vM = aM.xyz * vec3(255.0, 1.0, 1.0); vL = aL;
+  vec4 p = vec4(position, 1.0); vec3 n = normal, ic = uColor;
+#ifdef COAT
+  vCoat=position;
+#endif
+  vUv = uv; vM = aM.xyz * vec3(255.0, 1.0, 1.0); vL = aL;
 #ifdef SKIN
   vRef = vec4(position, aM.w); float loose = (1.0 - smoothstep(1.0, 1.42, position.y)) * aM.w; p.xyz += normal * loose * uWind * (0.0035 * sin(position.y * 46.0 + position.z * 19.0 - uTime * 41.0) + 0.003 * sin(position.y * 23.0 - position.z * 37.0 - uTime * 29.0) + 0.006);
 #endif
@@ -179,6 +187,9 @@ const FRAG = /* glsl */ `
 ${COMMON}
 uniform sampler2DArray uAlb, uNrm; uniform mat4 uRoom; uniform float uRoomK; uniform vec3 uKind; uniform float uStill; uniform float uOpacity, uCap; uniform sampler2D uMap, uLightMap, uSplat; uniform vec4 uRegion;
 varying vec3 vCol, vW, vN; varying vec2 vUv, vL; varying vec3 vM;
+#ifdef COAT
+varying vec3 vCoat;
+#endif
 #ifdef SKIN
 varying vec4 vRef; uniform float uWind, uRaceKit; uniform vec3 uColor;
 float crease(vec2 p) { float n = 1.0 - abs(noise(p) * 2.0 - 1.0); return n * n; }
@@ -288,6 +299,17 @@ void main() {
     if (vM.x > 2.5 && vM.x < 4.5) k *= smoothstep(0.30, 0.62, a) * 0.62; else k *= smoothstep(0.10, 0.34, a); if (uRoomK > 0.0) { vec3 h = abs((uRoom * vec4(vW, 1.0)).xyz); if (max(h.x, max(h.y, h.z)) < 1.0) k = 0.0; }
     k *= uSnow; base = mix(base, vec3(0.80, 0.84, 0.90), k); rough = mix(rough, 0.75, k); metal *= 1.0 - k; }
 #endif
+#ifdef COAT
+  // Fur follows the animal in its own space. Fade individual hairs at a distance.
+  if (rough > 0.6) {
+    vec2 p=vec2(vCoat.x+vCoat.z*.63,vCoat.y+vCoat.z*.26);
+    float tufts=noise(p*vec2(34.,13.))-.5;
+    float fibre=noise(p*vec2(230.,62.)+tufts*3.)-.5;
+    float nearby=1.-smoothstep(3.,12.,distance(vW,cameraPosition));
+    base *= 1.+tufts*.34+nearby*fibre*.68;
+    N=normalize(N+nearby*vec3(fibre,.4*tufts,-.5*fibre)*.32);
+  }
+#endif
   if (uKind.y > 0.5) { float m = noise(vW.xz * 9.0) * 0.55 + noise(vW.xz * 31.0) * 0.45; if (m < 0.31) discard; base *= 0.54 + 0.56 * m; rough = 0.68 + 0.25 * m; }
   rough = clamp(rough, 0.05, 1.0); float nl = max(dot(N, uSun), 0.0) * smoothstep(-0.02, 0.12, dot(G, uSun)), nv = max(dot(N, V), 0.02), sh = nl > 0.0 ? sunlight(vW, G, lit) : 0.0;
   vec3 H = normalize(V + uSun), f0 = mix(vec3(0.04), base, metal), F = f0 + (1.0 - f0) * pow(1.0 - max(dot(V, H), 0.0), 5.0), amb = fill(N), R = reflect(-V, N); if (uRoomK > 0.0) { vec3 h = abs((uRoom * vec4(vW, 1.0)).xyz); if (max(h.x, max(h.y, h.z)) < 1.0) amb = amb * 0.5 + vec3(1.0, 0.93, 0.82) * uRoomK * (0.62 + 0.38 * N.y); } vec2 eb = envBrdf(nv, rough); R.y = abs(R.y) * 0.7 + R.y * 0.3;
@@ -314,6 +336,7 @@ export function mat(o: MatOpts = {}): THREE.ShaderMaterial {
   if (o.splat) d.SPLAT = '';
   if (o.ghost) d.GHOST = '';
   if (o.skin) d.SKIN = '';
+  if (o.coat) d.COAT = '';
   const m = new THREE.ShaderMaterial({
     vertexShader: VERT,
     fragmentShader: o.ghost ? 'uniform vec3 uColorG;\n' + FRAG : FRAG,

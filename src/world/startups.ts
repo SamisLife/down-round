@@ -283,6 +283,14 @@ export class Startup {
       map instanceof THREE.ShaderMaterial ? map : lit ? flatMat({ map, brand: true }) : mat({ map }),
     );
   }
+  /** At long range the painted face and its backing can share a depth value.
+   * Bias just the paint, by a few depth units independent of the viewing angle. */
+  private backedPlate(w: number, h: number, map: THREE.Texture | THREE.ShaderMaterial) {
+    const face = this.plate(w, h, map);
+    face.material.polygonOffset = true;
+    face.material.polygonOffsetUnits = -4;
+    return face;
+  }
   /** A picture laid on the road, following its shape. `up` is how far it floats. */
   decal(
     s: number,
@@ -485,7 +493,7 @@ export class Startup {
         },
         'vinyl',
       );
-      const o = this.plate(W, H, map);
+      const o = this.backedPlate(W, H, map);
       o.applyMatrix4(f.clone().multiply(new M4().makeTranslation(0, y, 0.18)));
       this.add(cast(new THREE.Mesh(m.build(), mat())), `sign-${q.logo}`, q.s, q.s);
       this.add(o, `mark-${q.logo}`, q.s, q.s);
@@ -522,7 +530,7 @@ export class Startup {
         b.at(k);
         b.tube([0, -0.4, 0], [0, 1.6, 0], 0.09, 0.09, '#3c4245', 8);
         b.box(0, 2.6, -0.02, 2.34, 2.34, 0.16, '#20242a');
-        const p = this.plate(2.2, 2.2, tile);
+        const p = this.backedPlate(2.2, 2.2, tile);
         p.applyMatrix4(k.multiply(new M4().makeTranslation(0, 2.6, 0.075)));
         this.add(p, `mark-${q.logo}`, q.at, q.at);
       }
@@ -1129,7 +1137,7 @@ export class Startup {
       return this.add(o, name, this.S.hall[0], this.S.hall[1]);
     };
     put(
-      this.plate(
+      this.backedPlate(
         4.7,
         4.7,
         art(512, 512, (g, w) => {
@@ -1144,7 +1152,7 @@ export class Startup {
       'y',
     );
     put(
-      this.plate(
+      this.backedPlate(
         11.2,
         0.86,
         this.words(1024, 80, (g, w, h, ai) => {

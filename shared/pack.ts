@@ -66,6 +66,9 @@ export class Pack {
                 ? 0.6
                 : 1,
         lead = s - you.loc.s,
+        jump = S?.bell,
+        yieldBell = jump && s > jump.s - 180 && s < jump.s + 30,
+        outside = yieldBell && lead > -6 && s < jump.s - 31,
         quiz =
           s > tr.finish - 4
             ? null
@@ -74,33 +77,49 @@ export class Pack {
               : tr.draw.level === 3
                 ? this.ask(i, r, lead, tr.hill.meta.bridge![0] + 145)
                 : null,
-        k = drive(r, SKILL, { lane: p.lane * tight, near, to: quiz?.to });
+        k = drive(r, SKILL, {
+          lane: p.lane * tight,
+          near,
+          to: outside ? Math.sign(r.loc.d - you.loc.d || p.lane) * 3.1 : quiz?.to,
+        });
       if (r.finished) {
         k.tuck = false;
         k.brake = s > tr.finish + 10 + i * 5;
         r.step(k);
         return;
       }
-      const jump = S?.bell,
-        narrow =
-          (!!S?.coins.length && s > S.coins[0].s - 50 && s < S.coins[2].s + 6) ||
-          (!!jump && s > jump.s - 75 && s < jump.s + 30),
+      // Leave the last run-up to the founder. Start yielding while there is still
+      // room to pass, and stay in trail until everyone has cleared the landing.
+      const narrow = !!S?.coins.length && s > S.coins[0].s - 50 && s < S.coins[2].s + 6,
         swing = p.ahead + p.swing * Math.sin((r.t / p.beat + p.phase) * 6.2832),
-        want = quiz
-          ? quiz.want
-          : !narrow
-            ? swing
-            : lead > -1
-              ? Math.max(swing, 10 + i * 5)
-              : -9 - i * 4 /* one gap for everyone at the coins: ahead of you or behind, never beside */,
+        want = yieldBell
+          ? -26 - i * 6
+          : quiz
+            ? quiz.want
+            : !narrow
+              ? swing
+              : lead > -1
+                ? Math.max(swing, 10 + i * 5)
+                : -9 - i * 4 /* one gap for everyone at the coins: ahead of you or behind, never beside */,
         gone = lead > 28,
         to = Math.max(gone ? 3.5 : 6, you.v + (want - lead) * 0.4),
-        run = (S?.box && s > S.box.s - 45 && s < S.box.s + 8) || (jump && s > jump.s - 60 && s < jump.s); // the jumps need speed, whatever you are doing
-      if (r.v > to + 0.5 && !run) {
+        run = S?.box && s > S.box.s - 45 && s < S.box.s + 8;
+      if (r.v > to + 0.5 && !run && (!outside || lead < -1 || Math.abs(r.loc.d - you.loc.d) > 1.5)) {
         k.tuck = false;
         if (r.v > to + (gone ? 0.4 : 2.5) && !(lead > -1 && lead < 9))
           k.brake = true; /* no braking in front of your wheel */
       } else if (r.v < to - 0.8 && !r.crash && !r.air) r.boost = Math.max(r.boost, 0.1);
+      if (yieldBell && you.loc.s < jump.s) {
+        // Even if the player stops, keep a braking distance in reserve before
+        // the lip. Only release the final stretch once the player has crossed.
+        const gap = Math.max(jump.s - 44, you.loc.s - 24) - i * 5 - s;
+        const limit = Math.sqrt(10 * Math.max(0, gap));
+        if (r.v >= limit) {
+          k.tuck = false;
+          k.brake = true;
+          r.v = Math.min(r.v, limit);
+        }
+      }
       if (you.air && Math.abs(lead) < 5 && Math.abs(you.loc.d - r.loc.d) < 1.3 && you.y > r.y + 0.4) k.tuck = true; // heads down, someone is coming over
       r.step(k);
     });

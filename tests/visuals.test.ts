@@ -2,6 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { PerspectiveCamera, Vector3 } from 'three';
 import { Chase } from '../src/camera.ts';
+import { bear, bull } from '../src/world/animals.ts';
 import { helmet } from '../src/helmet.ts';
 import { track } from './helpers.ts';
 
@@ -54,4 +55,20 @@ test('helmet panels, straps and lens form one valid indexed draw with separate p
   }
   assert.deepEqual(new Set(Array.from({ length: p.count }, (_, i) => material.getW(i))), new Set([0, 1]));
   g.dispose();
+});
+
+test('IPO animals have valid meshes and limbs long enough to reach the road', () => {
+  for (const animal of [bear(), bull()]) {
+    for (const [, height] of animal.hips) assert.ok(height < animal.thigh + animal.shin);
+    for (const g of [animal.body, animal.upper, animal.lower]) {
+      const p = g.getAttribute('position');
+      assert.ok(g.index && g.index.count % 3 === 0);
+      assert.ok(g.index.array.every((i) => i < p.count));
+      for (const a of Object.values(g.attributes)) {
+        assert.equal(a.count, p.count);
+        assert.ok(a.array.every(Number.isFinite));
+      }
+      g.dispose();
+    }
+  }
 });
