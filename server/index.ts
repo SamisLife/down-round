@@ -36,6 +36,7 @@ const TYPES: Record<string, string> = {
   '.ghost': 'application/octet-stream',
   '.webp': 'image/webp',
   '.mp4': 'video/mp4',
+  '.mp3': 'audio/mpeg',
   '.png': 'image/png',
   '.jpg': 'image/jpeg',
   '.svg': 'image/svg+xml',

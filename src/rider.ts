@@ -410,6 +410,12 @@ export class Rider {
     this.tag.layers.set(3);
     this.group.add(this.tag);
   }
+  /** Stagger adjacent nameplates when the riders stand shoulder to shoulder. */
+  podiumLabel(high: boolean) {
+    if (!this.tag) return;
+    this.tag.scale.multiplyScalar(0.86);
+    this.tag.position.y = high ? 2.34 : 2.06;
+  }
   /** Keep a friend's name readable from further away. */
   name(far: number) {
     if (!this.tag || !this.friend) return;
@@ -734,26 +740,32 @@ export class Rider {
     /** 1: palms together. */
     palms: number;
     sway: number;
+    lean: number;
+    bend: number;
     look: number;
     nod: number;
   }) {
     const rest = people!.joints,
       j = this.s;
-    this.bike.visible = this.shadow.visible = false;
+    this.bike.visible = false;
+    this.shadow.visible = true;
+    this.shadow.position.set(o.x, o.y + 0.008, o.z);
+    this.shadow.scale.set(0.58, 1, 1.18);
+    this.shadow.rotation.set(0, 0, 0);
     this.group.position.set(o.x, o.y, o.z);
     this.group.rotation.set(0, o.yaw, 0, 'YZX');
     this.lid.matrixAutoUpdate = false;
     const mid = this.q.copy(rest.thighL).add(rest.thighR).multiplyScalar(0.5);
-    j.H.set(mid.x, mid.y - 0.015, mid.z + o.sway);
+    j.H.set(mid.x - o.bend * 0.4, mid.y - 0.015 - o.bend, mid.z + o.sway);
     {
       const b = this.bone.hips.makeRotationFromEuler(this.bendEuler.set(o.sway * 0.8, 0, 0, 'YZX')),
         q = this.q.applyMatrix4(b);
       b.setPosition(j.H.x - q.x, j.H.y - q.y, j.H.z - q.z);
     }
     j.spine.copy(rest.spine).applyMatrix4(this.bone.hips);
-    this.turn('spine', j.spine, 0.01, -o.look * 0.1, -o.sway);
+    this.turn('spine', j.spine, 0.01 + o.lean * 0.55, -o.look * 0.1, o.sway * 0.65);
     j.chest.copy(rest.chest).applyMatrix4(this.bone.spine);
-    this.turn('chest', j.chest, 0.03, -o.look * 0.25, -o.sway);
+    this.turn('chest', j.chest, 0.03 + o.lean, -o.look * 0.32, o.sway * 1.4);
     j.neck.copy(rest.neck).applyMatrix4(this.bone.chest);
     this.turn('neck', j.neck, 0.05 + o.nod * 0.5, -o.look * 0.6, 0);
     j.head.copy(rest.head).applyMatrix4(this.bone.neck);
@@ -785,7 +797,7 @@ export class Rider {
       j.h.add(shoulder);
       this.aim('arm' + n, shoulder, j.p.subVectors(j.e, shoulder), j.b);
       this.aim('fore' + n, j.e, j.p.subVectors(j.h, j.e), j.b);
-      j.d.set(0.35 + 0.4 * (1 - up), up ? up : -0.9, 0).normalize();
+      j.d.set(0.75 - 0.45 * up, 1.9 * up - 0.9, 0).normalize();
       this.aim('hand' + n, j.h, j.d, j.b.set(0.4 * (1 - o.palms), 0.05, -z));
       const hip = j.a.copy(rest['thigh' + n]).applyMatrix4(this.bone.hips);
       j.k.copy(rest['foot' + n]);
@@ -803,6 +815,17 @@ export class Rider {
       this.aim('shin' + n, j.e, j.p.subVectors(j.k, j.e), j.b);
       this.aim('foot' + n, j.k, j.d.subVectors(rest['toe' + n], rest['foot' + n]).normalize(), UP);
     }
+  }
+
+  /** Centre of the left glove in the podium's coordinate system, after reach limits. */
+  grip(out: V) {
+    const j = people!.joints;
+    return out
+      .copy(j.handL)
+      .lerp(j.knuckleL, 0.78)
+      .applyMatrix4(this.bone.handL)
+      .applyQuaternion(this.group.quaternion)
+      .add(this.group.position);
   }
 
   // ---------- falling off ----------

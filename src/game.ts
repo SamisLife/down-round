@@ -48,7 +48,8 @@ import {
 } from './net.ts';
 import { $, clock, ui, type Feat, type State } from './ui.ts';
 import { LEVEL, PAPER, PLACE, email, fall, money, rejection, worth, type Crash, type Letter } from './place.ts';
-import { Podium, BEEPS, RING } from './world/podium.ts';
+import { Podium, BEEPS } from './world/podium.ts';
+import { RING, strikes } from './world/bell-motion.ts';
 import { LEVELS, board, newsOf, popAt, type Level, type News } from '../shared/course.ts';
 import { LEVEL_WITH, MIN_PLAYERS, SPREAD, Splits, nextLevel, slot } from '../shared/match.ts';
 import { Guidance } from './guidance.ts';
@@ -434,7 +435,10 @@ export class Game {
     this.state = s;
     ui.state(s);
     if (s !== 'watch') this.host(null, 0);
-    if (s !== 'stage') this.podium?.close();
+    if (s !== 'stage' && this.podium?.open) {
+      this.sound.endPodium();
+      this.podium.close();
+    }
     this.chase?.lift(s === 'ready' || s === 'lobby' || s === 'replay' || s === 'stage', this.panel(s));
   }
   private panel(s: State) {
@@ -2432,6 +2436,10 @@ export class Game {
     const p = (this.podium ??= this.build()),
       top = Math.max(...s.players.map((q) => q.total));
     this.staged = 0;
+    this.sound.endPodium();
+    void this.sound.preparePodium();
+    // Freeze the traffic and pedestrians in the background for the whole ceremony.
+    this.world.update(p.s, 0);
     this.fx.clear();
     this.chase.bump(0);
     for (const r of [this.you, ...this.mates.map((m) => m.rider), ...[...this.peers.values()].map((q) => q.rider)])
@@ -2452,6 +2460,7 @@ export class Game {
     this.standings();
   }
   private build() {
+    void this.sound.preparePodium();
     const p = new Podium(this.track);
     this.scene.add(p.root);
     return p;
@@ -2462,20 +2471,14 @@ export class Game {
       t = (this.staged += dt),
       past = (at: number) => was < at && t >= at,
       calm = this.chase.calm;
-    if (BEEPS.some(past)) this.sound.beep();
+    if (BEEPS.some(past)) this.sound.podiumTick();
+    for (const hit of strikes) if (past(hit.at)) this.sound.podiumStrike(hit.speed, hit === strikes[0]);
     if (past(RING)) {
-      this.sound.dong();
-      this.sound.cheer();
-      this.sound.pops();
       ui.rung();
-      navigator.vibrate?.(60);
+      navigator.vibrate?.(45);
     }
-    for (const at of [0.7, 1.4, 2.1]) if (past(RING + at)) this.sound.bell2();
-    if (past(RING + 3)) this.sound.cheer();
     this.keep();
-    // The street stands still behind it: nobody walks through the picture.
-    this.world.update(p.s, 0);
-    this.world.yc?.ipo?.salute(t < RING ? -1 : (t - RING) % 6.5);
+    this.world.yc?.ipo?.salute(calm ? -1 : t - RING);
     p.update(t, calm, this.cam.aspect < 1);
     p.shoot(this.cam, t, calm, this.panel('stage'));
     for (const q of this.peers.values()) q.rider.visible = false;

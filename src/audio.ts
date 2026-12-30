@@ -1,4 +1,4 @@
-// All sound is synthesised: wind, tyres on brick, brakes, the cable car bell, the crowd.
+// Riding sounds are synthesised live. The podium uses two pre-rendered effects.
 import type { Why } from '../shared/physics.ts';
 
 // Contact duration, decay time and resonances of the object struck. Short,
@@ -582,6 +582,67 @@ export class Sound {
     this.tone(87, 2.1, 0.15, 1.95, 'sawtooth', 85);
     this.tone(43.6, 2.2, 0.28, 1.95, 'sine', 43);
   }
+  private podiumSounds = new Map<string, AudioBuffer>();
+  private podiumMix?: GainNode;
+  private loadingPodium = false;
+
+  async preparePodium() {
+    const ctx = this.ctx;
+    if (!ctx || this.loadingPodium) return;
+    this.loadingPodium = true;
+    try {
+      await Promise.all(
+        ['strike', 'hands'].map(async (name) => {
+          if (this.podiumSounds.has(name)) return;
+          const response = await fetch('/sfx/' + name + '.mp3');
+          if (response.ok) this.podiumSounds.set(name, await ctx.decodeAudioData(await response.arrayBuffer()));
+        }),
+      );
+    } catch {
+      // The bell can still ring offline.
+    } finally {
+      this.loadingPodium = false;
+    }
+  }
+
+  podiumTick() {
+    this.contact('wood', 0.085, 0, 1.55);
+  }
+
+  podiumStrike(speed: number, first: boolean) {
+    const c = this.ctx;
+    if (!c || !this.out) return;
+    const bus = (this.podiumMix ??= c.createGain());
+    if (first) bus.connect(this.out);
+    const play = (key: string, gain: number) => {
+      const buffer = this.podiumSounds.get(key);
+      if (!buffer) return false;
+      const source = c.createBufferSource(),
+        level = c.createGain();
+      source.buffer = buffer;
+      level.gain.value = gain;
+      source.connect(level).connect(bus);
+      source.start();
+      return true;
+    };
+    const strength = Math.min(1, speed / 2.48);
+    if (!play('strike', strength * 0.53)) {
+      this.contact('frame', strength * 0.35);
+      this.tone(396, 2.6, 0.09 * strength);
+      this.tone(835, 1.9, 0.07 * strength);
+      this.tone(1328, 1.3, 0.04 * strength);
+    }
+    if (first) play('hands', 0.135);
+  }
+
+  endPodium() {
+    const bus = this.podiumMix;
+    if (!bus || !this.ctx) return;
+    this.podiumMix = undefined;
+    bus.gain.setTargetAtTime(0, this.ctx.currentTime, 0.025);
+    setTimeout(() => bus.disconnect(), 180);
+  }
+
   /** Seven metres of bell, from the inside. */
   dong() {
     for (const [f, g, d] of [
