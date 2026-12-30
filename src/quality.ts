@@ -30,6 +30,7 @@ export class Quality {
   readonly max: number;
   readonly min = devicePixelRatio >= 2 ? 0.7 : 0.55;
   locked = false;
+  /** This machine has been here before. */ known = false;
   onScale: (s: number) => void = () => {};
   onTier: (t: Tier) => void = () => {};
   private readonly film: boolean;
@@ -43,6 +44,7 @@ export class Quality {
       } | null,
       known = saved?.v === 2 ? saved : null, // older ones could be stuck at the lowest setting
       phone = matchMedia('(pointer: coarse)').matches;
+    this.known = !!known;
     this.max = Math.min(devicePixelRatio || 1, phone ? 2 : 1.75);
     const weak =
       /Intel|HD Graphics|Mali-[4T]|Adreno \(TM\) [345]|SwiftShader|llvmpipe|PowerVR|Radeon\(TM\) (?:RX )?(?:Vega|R\d|Graphics)/i.test(
@@ -65,6 +67,10 @@ export class Quality {
     if (this.ema <= 18.4 && this.scale > this.max - 0.01 && (this.tier === 2 || !this.film)) return false;
     this.asked = this.clock + (this.ema > 18.4 ? 0 : 250);
     return true;
+  }
+  /** Frames are late and something is still being tried. Not for ever: some browsers are simply slow. */
+  get unsure() {
+    return !this.locked && this.ema > 18.4 && this.clock < 5000;
   }
   load(ms: number) {
     this.loads.push(ms);

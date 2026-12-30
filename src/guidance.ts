@@ -15,14 +15,16 @@ export class Guidance {
       graded = sim.t < this.gradedUntil && count > 0,
       index = graded ? count - 1 : count,
       gate = gates[index];
-    if (state !== 'race' || sim.crash > 0 || !gate || (!graded && gate.s - sim.loc.s > 74)) {
+    if (state !== 'race' || sim.crash > 0 || !gate || (!count && gate.s - sim.loc.s > 74)) {
       ui.quiz(null);
       return;
     }
+    // After the first one, the next question follows at once, however far its doors are: more time to read it.
     const question = QUESTIONS[gate.q],
       who = mates[index % 2]?.who ?? null,
       answer = graded ? sim.answers[index] : null,
-      mood = answer && !answer.ok ? 'angry' : 'happy',
+      cross = !!answer && !answer.ok,
+      mood = cross && who && pictured(who, 'angry') ? 'angry' : 'happy', // the angry one may still be on its way
       face = who && pictured(who, mood) ? portrait(renderer, who, mood) : null;
     let lane = 0;
     gate.doors.forEach((d, k) => {

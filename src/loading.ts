@@ -24,6 +24,7 @@ const count = (n: number) => {
   if (document.body.dataset.state !== 'loading') return;
   got += n;
   progress('files', got / BYTES);
+  if (got >= BYTES * 0.98) dispatchEvent(new Event('fed')); // the line is free for the film
 };
 /** How far one part is, from 0 to 1. They overlap, so the bar shows the sum. */
 export function progress(part: keyof typeof done, k: number) {

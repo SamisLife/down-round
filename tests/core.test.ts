@@ -153,3 +153,28 @@ test('the loading bar knows how much there is to load', () => {
     );
   assert.ok(Math.abs(bytes / all.reduce((n, f) => n + size(f), 0) - 1) < 0.02);
 });
+test('the title film: every clip has its keys on the page, and it stays small enough to stream', () => {
+  const html = readFileSync('index.html', 'utf8'),
+    reel = JSON.parse(/var REEL = (.*);/.exec(html)![1]) as Record<
+      string,
+      { skill: string; end: number; keys: Record<string, [number, number][]> }[]
+    >;
+  for (const [shape, clips] of Object.entries(reel)) {
+    assert.deepEqual(
+      clips.slice(0, 2).map((c) => c.skill),
+      ['fast', 'steer'],
+    ); // the basics, which those who know them skip
+    clips.forEach((c, i) => {
+      const cap = new RegExp(`data-skill="${c.skill}"[\\s\\S]*?</div>`).exec(html)![0],
+        from = clips[i - 1]?.end ?? 0;
+      assert.ok(c.end > from + 1.5, `${shape} ${c.skill}`);
+      if (shape === 'tall') assert.match(cap, /class="t"/, `${c.skill} can be done on a phone`);
+      const shown = Object.entries(c.keys).filter(([k]) => cap.includes(`data-key="${k}"`));
+      assert.ok(shown.length || c.skill === 'fast', `${shape} ${c.skill}: a key goes down`);
+      for (const [a, b] of shown.flatMap(([, s]) => s)) assert.ok(a >= from && b <= c.end + 0.01 && b > a);
+    });
+    assert.ok(statSync(`public/reel/${shape}.hevc.mp4`).size < (shape === 'tall' ? 3e6 : 4.6e6), shape);
+    for (const f of ['mp4', '0.jpg', '1.jpg'])
+      assert.ok(statSync(`public/reel/${shape}${f === 'mp4' ? '.' : '-'}${f}`).size > 5e4);
+  }
+});

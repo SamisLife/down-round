@@ -439,6 +439,7 @@ export class Game {
   }
   private pick(l: Level) {
     if (l === this.level && this.lit) return;
+    this.awake = 0;
     this.level = l;
     this.chosen = null;
     this.label();
@@ -780,6 +781,10 @@ export class Game {
       if (this.state === 'ready') this.start();
     });
     $('go').addEventListener('click', this.start);
+    $('esc').addEventListener('click', () => {
+      $('esc').blur();
+      if (!this.room) this.toTitle();
+    });
     $('again').addEventListener('click', this.start);
     $('cta').addEventListener('click', this.onward);
     this.ctl.onKey = (k) => {
@@ -892,6 +897,26 @@ export class Game {
   }
 
   // ---------- frame loop ----------
+  private resting = false;
+  private awake = 0;
+  /**
+   * The film covers the title, so the street behind it need not be drawn, and the film gets the machine to itself.
+   * It is drawn for a moment after every change, so that nothing is seen for the first time during the ride,
+   * and long enough on a first visit to find out how much this machine can do.
+   */
+  private nap(now: number) {
+    const was = this.resting;
+    this.resting = false;
+    if (this.state !== 'ready' || this.free || !$('fps').hidden) this.awake = 0;
+    else {
+      this.awake ||= now + (this.quality.known ? 700 : 1800);
+      if (this.fresh || this.todo.length || this.later.length || this.more.length)
+        this.awake = Math.max(this.awake, now + 300);
+      this.resting = now > this.awake && !this.quality.unsure;
+    }
+    if (was && !this.resting) this.lens.cut();
+    return this.resting;
+  }
   private frame(now: number) {
     const began = performance.now();
     const raw = now - this.last;
@@ -912,7 +937,7 @@ export class Game {
       }
     } else {
       this.quality.calm = this.state === 'ready' || this.state === 'replay' || this.state === 'lobby';
-      this.quality.frame(raw);
+      if (!this.resting) this.quality.frame(raw);
       if (this.state === 'replay' || this.state === 'ready') {
         if (this.later.length) this.later.shift()!();
         else if (this.more.length) {
@@ -922,6 +947,7 @@ export class Game {
         }
       }
     }
+    if (this.nap(now)) return;
     if (this.state === 'race' || this.state === 'coast') {
       const k = this.slow > 0 ? (this.lost ? 0.3 : 0.38) : 1;
       this.slow = Math.max(0, this.slow - dt);
@@ -938,7 +964,9 @@ export class Game {
       this.cam.lookAt(this.free[3], this.free[4], this.free[5]);
       this.cam.fov = this.free[6] ?? 60;
       this.cam.updateProjectionMatrix();
-      this.world.update(this.track.locateGlobal(this.free[0], this.free[2]).s + 60, this.sim.t);
+      // Beside the rider the street is already right. Elsewhere, show what is around the camera.
+      const at = this.track.locateGlobal(this.free[0], this.free[2]).s;
+      if (this.state !== 'race' || Math.abs(at - this.sim.loc.s) > 30) this.world.update(at, this.sim.t);
     }
     this.snow.update(now / 1000, dt, this.cam, this.renderer.domElement.height);
     this.tracks.show(this.state === 'replay' ? this.filmT : Infinity, this.renderer.domElement.height);
@@ -1511,7 +1539,7 @@ export class Game {
         this.world.yc?.reddit?.cast(-1, s.t);
       } else if (e === 'right' || e === 'wrong') {
         const a = s.answers.at(-1)!;
-        this.guidance.gradedUntil = s.t + 1.1;
+        this.guidance.gradedUntil = s.t + (a.ok ? 0.45 : 0.75); // just long enough to see how it went
         this.world.yc?.quiz?.passed.push({ ...a, t: s.t });
         const m = this.mates[a.gate % 2];
         if (e === 'right') {
@@ -1991,6 +2019,7 @@ export class Game {
   private join(code: string) {
     this.room?.leave();
     const r = (this.room = new Room(code));
+    document.body.classList.add('live');
     history.replaceState(null, '', `/?room=${code}`);
     r.onGone = (why) => {
       if (this.room !== r) return;
@@ -2084,6 +2113,7 @@ export class Game {
   private leave() {
     this.room?.leave();
     this.room = null;
+    document.body.classList.remove('live');
     for (const p of this.peers.values()) p.rider.remove();
     this.peers.clear();
     this.paintYou();

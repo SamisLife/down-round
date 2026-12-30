@@ -235,6 +235,8 @@ export const ui = {
       const x = document.createElement('small');
       x.id = 'strikes';
       e.replaceChildren(f, p, ol, x);
+      // The answer turns green or red in place. A new question slides in.
+      if (q.right < 0) for (const c of [f, p, ol]) c.className += ' new';
       e.classList.add('on');
       document.body.classList.add('asked');
     }
@@ -280,7 +282,7 @@ export const ui = {
   },
   /** The level buttons, on the title and in the lobby. */
   levels(id: 'levels' | 'roomLevels', now: Level, open: Level, pick: (l: Level) => void) {
-    $(id).hidden = id === 'levels' && Math.max(now, open) < 2;
+    $(id).hidden = false;
     $(id).replaceChildren(
       ...LEVELS.map((l) => {
         const b = document.createElement('button'),
@@ -291,9 +293,26 @@ export const ui = {
         t.textContent = LEVEL[l].name;
         b.append(n, t);
         if (l > open && l !== now) {
+          const first = `Finish level ${l - 1} first`;
+          b.title = first;
+          b.setAttribute('aria-label', `Level ${l}, locked. ${first}`);
+          if (id === 'levels') {
+            // Locked, and a click says how to open it.
+            b.classList.add('shut');
+            b.insertAdjacentHTML(
+              'beforeend',
+              '<svg class="lock" viewBox="0 0 11 13" aria-hidden="true"><path d="M1.5 5.5h8a1 1 0 0 1 1 1V12a1 1 0 0 1-1 1h-8a1 1 0 0 1-1-1V6.5a1 1 0 0 1 1-1Z"/><path d="M2.7 6V3.7a2.8 2.8 0 0 1 5.6 0V6" fill="none" stroke="currentColor" stroke-width="1.5"/></svg>',
+            );
+            b.onclick = () => {
+              b.blur();
+              ui.toast(`Finish level ${l - 1} to open this one`);
+            };
+            b.setAttribute('aria-pressed', 'false');
+            return b;
+          }
           b.disabled = true;
           const s = document.createElement('small');
-          b.title = s.textContent = `Finish level ${l - 1} first`;
+          s.textContent = first;
           b.append(s);
         }
         b.setAttribute('aria-pressed', String(l === now));

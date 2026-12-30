@@ -113,6 +113,72 @@ body:not([data-state='ready']):not([data-state='loading']) :is(#title, #bar, #cr
 body:is([data-state='race'], [data-state='coast'], [data-state='count']) #hud {
   display: block;
 }
+/* The way back to the menu: small, and quiet until you reach for it. */
+#esc {
+  position: fixed;
+  z-index: 1;
+  top: calc(var(--top) + 1px);
+  left: calc(var(--pad) + 2px);
+  display: none;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 8px;
+  border: 0;
+  background: none;
+  color: #fff;
+  font-size: 14px;
+  text-shadow: 0 1px 4px rgb(0 0 0 / 0.6);
+  opacity: 0.6;
+}
+#esc kbd {
+  padding: 4px 6px 2px;
+  border: 1px solid currentColor;
+  border-radius: 5px;
+  font: inherit;
+  font-size: 12px;
+  line-height: 1;
+  background: rgb(22 14 9 / 0.22);
+}
+#esc svg {
+  display: none;
+  width: 18px;
+  height: 18px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2.4;
+  stroke-linecap: round;
+}
+#esc span {
+  display: none;
+}
+#esc:hover {
+  opacity: 1;
+}
+body:is([data-state='race'], [data-state='coast'], [data-state='replay']):not(.live) #esc {
+  display: flex;
+}
+body.touch #esc {
+  top: calc(var(--top) - 1px);
+  padding: 8px 10px;
+}
+body.touch #esc kbd {
+  display: none;
+}
+body.touch #esc svg {
+  display: block;
+}
+/* No hurry any more once the email is there. */
+body[data-state='replay'] #esc,
+#esc:hover {
+  opacity: 0.95;
+}
+body[data-state='replay'] #esc span,
+#esc:hover span {
+  display: inline;
+}
+body:is([data-state='race'], [data-state='coast']):not(.live) #clock {
+  left: calc(var(--pad) + 52px);
+}
 /* On the road the picture comes first: white numerals straight on the view, tucked into the corners. */
 #clock {
   position: absolute;
@@ -1268,6 +1334,20 @@ body.yc #cta:hover {
 #quiz.on {
   opacity: 1;
 }
+#quiz .new {
+  animation: ask 0.22s ease-out backwards;
+}
+@keyframes ask {
+  from {
+    opacity: 0;
+    translate: 0 14px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  #quiz .new {
+    animation: none;
+  }
+}
 #quiz .who {
   display: grid;
   justify-items: center;
@@ -2074,8 +2154,19 @@ body.touch #keys {
 #levels button:hover {
   opacity: 1;
 }
-#levels button:disabled {
-  opacity: 0.3;
+#levels button.shut {
+  gap: 5px;
+  align-items: center;
+  opacity: 0.6;
+}
+#levels button.shut:hover {
+  opacity: 0.9;
+}
+#levels .lock {
+  width: 11px;
+  height: 13px;
+  margin-top: -5px;
+  fill: currentColor;
 }
 #levels button[aria-pressed='true'] {
   opacity: 1;
@@ -2124,31 +2215,54 @@ body.touch #keys {
 #fine:not(:empty) {
   display: block;
 }
+/* The title: a film of the best tricks, all over the screen. */
+#film {
+  position: fixed;
+  inset: 0;
+  background: #cdbfa6 center / cover;
+  pointer-events: none;
+  transition:
+    opacity 0.4s,
+    visibility 0.4s;
+}
+#film video {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  opacity: 0;
+}
+body:not([data-state='ready']):not([data-state='loading']) #film {
+  opacity: 0;
+  visibility: hidden;
+}
 #teach {
   position: fixed;
   right: calc(var(--pad) + clamp(8px, 2.6vw, 44px));
-  bottom: calc(var(--bot) + 74px);
-  width: min(380px, 30vw);
-  border-radius: 16px;
-  overflow: hidden;
-  background: rgb(22 14 9 / 0.4);
-  box-shadow:
-    0 0 0 1px rgb(255 255 255 / 0.3),
-    0 14px 44px rgb(22 14 9 / 0.4);
+  bottom: calc(var(--bot) + 78px);
   color: #fff;
+  text-shadow:
+    0 1px 3px rgb(0 0 0 / 0.6),
+    0 0 20px rgb(0 0 0 / 0.55);
   pointer-events: none;
-}
-#teach video {
-  display: block;
-  width: 100%;
-  aspect-ratio: 16 / 9;
 }
 #teach .cap {
   display: none;
-  padding: 7px 0 9px;
 }
 #teach .cap.now {
   display: block;
+}
+#teach .cap p {
+  justify-content: flex-end;
+  font-size: clamp(22px, 2vw, 30px);
+}
+.cap small {
+  display: block;
+  text-align: right;
+  font-size: 16px;
+}
+#press .cap small {
+  display: none;
 }
 @media (max-width: 640px) {
   #title {
@@ -2179,12 +2293,16 @@ body.touch #keys {
   #teach {
     left: 20px;
     right: 20px;
-    width: auto;
     bottom: auto;
-    top: calc(var(--top) + 54px);
+    top: calc(var(--top) + 58px);
   }
-  #teach .cap {
-    padding: 3px 0 5px;
+  #teach .cap p {
+    justify-content: center;
+    font-size: 21px;
+  }
+  .cap small {
+    text-align: center;
+    font-size: 14px;
   }
 }
 @media (max-height: 460px) {
@@ -2211,11 +2329,10 @@ body.touch #keys {
     font-size: 10.5px;
   }
   #teach {
-    width: min(250px, 30vw);
-    bottom: calc(var(--bot) + 62px);
+    bottom: calc(var(--bot) + 58px);
   }
-  #teach .cap {
-    padding: 2px 0;
+  #teach .cap p {
+    font-size: 19px;
   }
 }
 @media (prefers-reduced-motion: reduce) {

@@ -37,21 +37,25 @@ It is a fan-made parody, not affiliated with Y Combinator or the companies shown
 
 ## Controls
 
-|                                      | Keyboard               | Touch                       |
-| ------------------------------------ | ---------------------- | --------------------------- |
-| Start                                | WASD, arrows, or enter | tap the button              |
-| Steer                                | arrows or A / D        | hold the left or right side |
-| Tuck (faster)                        | up or W                | let go                      |
-| Brake                                | down or S              | hold both sides             |
-| Jump: Dashers, desks, parked cars    | space                  | swipe up                    |
-| In the air: spin, backflip, superman | left / right, down, up | hold a side, hold both      |
-| Backflip off a ramp                  | hold down or S up it   | hold both sides up it       |
-| Restart, title, sound, FPS counter   | R, Esc, M, F           |                             |
-| After a ride: go again, or go on     | space or enter         | the orange button           |
+|                                   | Keyboard               | Touch                       |
+| --------------------------------- | ---------------------- | --------------------------- |
+| Start                             | WASD, arrows, or enter | tap the button              |
+| Steer                             | arrows or A / D        | hold the left or right side |
+| Tuck (faster)                     | up or W                | let go                      |
+| Brake                             | down or S              | hold both sides             |
+| Jump: Dashers, desks, parked cars | space                  | swipe up                    |
+| In the air: spin                  | left / right           | hold a side                 |
+| Backflip off a ramp               | hold down or S up it   | hold both sides up it       |
+| Superman off a ramp               | hold up or W up it     |                             |
+| Back to the menu                  | Esc                    | the cross, top left         |
+| Restart, sound, FPS counter       | R, M, F                |                             |
+| After a ride: go again, or go on  | space or enter         | the orange button           |
 
 While the game loads, the "Drop in" button is the progress bar (`src/loading.ts`): first the code, then the files by the byte, the shaders, and the street piece by piece. It opens only when everything on and beside the road is built, lit and drawn once (`boot` in `src/game.ts`); only sharper versions of pictures that are already there come later. If you add or change a file that must load first, a test tells you to update the total.
 
-The first visit teaches these without a manual. A short clip plays while the game loads and on the title screen, with the keys pressed in time with it (`public/intro.mp4`, filmed from the game by `tools/bake-intro.mjs`, which also writes the key times into `index.html`). On the road one key shows at a time, when it is useful, until you have used it (`coach` in `src/guidance.ts`). The brake is mentioned only once, as most rides do not need it. The first ramps slow time while you read: hold S for a backflip, then A or D for a 360. The clock slows with the world, so it costs no time. In live rooms the keys show but time does not slow. What you have learnt is kept in `hb-known-*`; use a private window to see it as a newcomer. To give everyone a fresh start, raise the `hb-fresh` number in `index.html`: on the live site each browser then forgets its levels, times, scores, hints and name once, and keeps its sound and graphics settings.
+The title is a full-screen film of the best tricks, with the keys to press shown in time with it. New riders see the basics first (faster, steer); everyone else goes straight to the tricks. It is filmed from the game itself by `tools/bake-intro.mjs`: each scene there says who rides, what is pressed and where the camera is. There is a wide film for computers and a tall one for phones, each as HEVC and as H.264 for browsers without it, and a still for the first moment. The tool also writes the times of the cuts and keys into `index.html` (`REEL`). Each clip melts into the next, and the last into the first trick, where the film starts over. The film waits for the game's own files, and while it covers the street the street is not drawn (`nap` in `src/game.ts`).
+
+On the road one key shows at a time, when it is useful, until you have used it (`coach` in `src/guidance.ts`). The brake is mentioned only once, as most rides do not need it. The first ramps slow time while you read: hold S for a backflip, then A or D for a 360. The clock slows with the world, so it costs no time. In live rooms the keys show but time does not slow. What you have learnt is kept in `hb-known-*`; use a private window to see it as a newcomer. To give everyone a fresh start, raise the `hb-fresh` number in `index.html`: on the live site each browser then forgets its levels, times, scores, hints and name once, and keeps its sound and graphics settings.
 
 ## Links
 
@@ -131,7 +135,7 @@ To regenerate just the sky and sunlight without downloading the surface scans, r
 
 ## Physics
 
-`shared/physics.ts` is a bicycle at 60 Hz. Steering asks for sideways pull and the bike has to lean over to get it, so quick changes of direction take a moment. Tyres have one grip budget (1.08 g on asphalt, 0.98 g on brick) shared by turning and braking: brake hard in a bend and it runs wide. The road only pushes: over a crest or off a ramp you fly on a true arc, the tyres grip less when the bike is light, and a landing costs whatever speed was going into the ground. Hitting something takes away the speed going into it and leaves the rest, so a graze scrapes and a square hit throws you off. A jump takes three seconds to come back (`JUMP_REST`); the three chevrons beside the rider fly off when you jump and return one a second. Gravity, air drag (upright or tucked), rolling resistance and a 480 W pair of legs set the speed.
+`shared/physics.ts` is a bicycle at 60 Hz. Steering asks for sideways pull and the bike has to lean over to get it, so quick changes of direction take a moment. Tyres have one grip budget (1.08 g on asphalt, 0.98 g on brick) shared by turning and braking: brake hard in a bend and it runs wide. The road only pushes: over a crest or off a ramp you fly on a true arc, the tyres grip less when the bike is light, and a landing costs whatever speed was going into the ground. Hitting something takes away the speed going into it and leaves the rest, so a graze scrapes and a square hit throws you off. A jump takes three seconds to come back (`JUMP_REST`); the three chevrons beside the rider fly off when you jump and return one a second. S and W can be held on the ramp or pressed in the air: both work. On a ramp S does not brake, and W is a superman unless another trick is under way. A and D steer all the way up the ramp, so for a spin they are pressed in the air. Gravity, air drag (upright or tucked), rolling resistance and a 480 W pair of legs set the speed.
 
 `shared/wreck.ts` is what a fall looks like. The rider (`shared/body.ts`) is thirteen solid parts with a person's weights and lengths, joined at the neck, waist, shoulders, elbows, hips, knees and ankles, each of which bends only as far as a real one. Muscles hold on, reach for the road, cover up, and let go once it is over; flesh hardly bounces, and cloth drags on asphalt. The frame, wheels, helmet and handlebars are real tumbling objects with spin, grip and bounce. A low-side keeps both wheels attached. The approach angle and closing speed determine which axle or bars break, and a helmet can come loose on a hard head strike. `shared/land.ts` is what they can all land on: the road, walls and kerbs, cars, tables, animals, candles, door frames, trees, hydrants, bystanders, and a mattress and an airbag that throw you back up. Bins, cones and crates get swept along (`src/world/props.ts`). The Coinbase coin is a solid disc of its own (`Coin` in `shared/wreck.ts`): ride into it and it rings, tips over, usually onto you, and the email tells you whether it came up heads or tails. Clip it and it spins. Parked cars rock on their springs and their alarm goes off. It is only for show: `physics.ts` decides that you fell. Each fall is taped as it happens, and replays play the tape.
 

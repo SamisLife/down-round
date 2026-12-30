@@ -33,6 +33,10 @@
   <div id="press"></div>
 </div>
 
+<!-- The title is a film of the best tricks. The game gets ready behind it. -->
+<div id="film" aria-hidden="true"><video muted playsinline disablepictureinpicture preload="auto" tabindex="-1"></video></div>
+<button id="esc" type="button" tabindex="-1" aria-label="Back to the menu"><svg viewBox="0 0 18 18" aria-hidden="true"><path d="M4 4l10 10M14 4L4 14"/></svg><kbd>Esc</kbd><span>Menu</span></button>
+
 <div id="shade"></div>
 <main id="title">
   <h1>Down Round</h1>
@@ -43,43 +47,54 @@
   <div id="levels" hidden class="levels" role="group" aria-label="Level"></div>
 </main>
 
-<!-- The controls. The clip and the ride show the same keys. `data-on` is when each is pressed in intro.mp4, written by tools/bake-intro.mjs. -->
-<aside id="teach" aria-label="Controls" hidden>
-  <video muted loop playsinline disablepictureinpicture tabindex="-1"></video>
-  <div class="cap" data-skill="fast" data-end="1.9">
-    <p class="k"><kbd data-key="W" data-on="0.53-1.9">W<i>↑</i></kbd><b>Go faster</b></p>
+<!-- What to press, for the title film and for the ride. When each key goes down in the film is in REEL, below. -->
+<aside id="teach" aria-label="Tricks">
+  <div class="cap" data-skill="fast">
+    <p class="k"><kbd data-key="W">W<i>↑</i></kbd><b>Go faster</b></p>
     <p class="t"><span class="phone"></span><b>Let go to go faster</b></p>
   </div>
-  <div class="cap" data-skill="steer" data-end="3.9">
-    <p class="k"><kbd data-key="A" data-on="2.47-3.13">A<i>←</i></kbd><kbd data-key="D" data-on="2.13-2.47 3.13-3.4">D<i>→</i></kbd><b>Steer</b></p>
-    <p class="t"><span class="phone"><i data-key="A" data-on="2.47-3.13"></i><i data-key="D" data-on="2.13-2.47 3.13-3.4"></i></span><b>Hold a side to steer</b></p>
+  <div class="cap" data-skill="steer">
+    <p class="k"><kbd data-key="A">A<i>←</i></kbd><kbd data-key="D">D<i>→</i></kbd><b>Steer</b></p>
+    <p class="t"><span class="phone"><i data-key="A"></i><i data-key="D"></i></span><b>Hold a side to steer</b></p>
   </div>
-  <div class="cap" data-skill="brake" data-end="5.5">
-    <p class="k"><kbd data-key="S" data-on="4.3-5.5">S<i>↓</i></kbd><b>Brake</b></p>
-    <p class="t"><span class="phone"><i data-key="S" data-on="4.3-5.5"></i><i data-key="S" data-on="4.3-5.5"></i></span><b>Hold both sides to brake</b></p>
+  <div class="cap" data-skill="brake">
+    <p class="k"><kbd data-key="S">S<i>↓</i></kbd><b>Brake</b></p>
+    <p class="t"><span class="phone"><i data-key="S"></i><i data-key="S"></i></span><b>Hold both sides to brake</b></p>
   </div>
-  <div class="cap" data-skill="jump" data-end="7.5">
-    <p class="k"><kbd class="wide" data-key="Space" data-on="5.97-6.27">Space</kbd><b>Jump</b></p>
-    <p class="t"><span class="phone up"><i data-key="Space" data-on="5.97-6.27"></i></span><b>Swipe up to jump</b></p>
+  <div class="cap" data-skill="jump">
+    <p class="k"><kbd class="wide" data-key="Space">Space</kbd><b>Jump</b></p>
+    <p class="t"><span class="phone up"><i data-key="Space"></i></span><b>Swipe up to jump</b></p>
   </div>
-  <div class="cap" data-skill="flip" data-end="9.6">
-    <p class="k"><b>Hold</b><kbd data-key="S" data-on="7.5-8.43">S<i>↓</i></kbd><b>Backflip</b></p>
-    <p class="t"><span class="phone"><i data-key="S" data-on="7.5-8.43"></i><i data-key="S" data-on="7.5-8.43"></i></span><b>Hold both sides to backflip</b></p>
+  <div class="cap" data-skill="dasher">
+    <p class="k"><kbd class="wide" data-key="Space">Space</kbd><b>Jump over Dashers</b></p>
+    <p class="t"><span class="phone up"><i data-key="Space"></i></span><b>Swipe up to jump Dashers</b></p>
   </div>
-  <div class="cap" data-skill="spin" data-end="11.5">
-    <p class="k"><b>Hold</b><kbd data-key="A" data-on="">A<i>←</i></kbd><b>or</b><kbd data-key="D" data-on="9.63-10.33">D<i>→</i></kbd><b>360</b></p>
-    <p class="t"><span class="phone"><i data-key="A" data-on=""></i><i data-key="D" data-on="9.63-10.33"></i></span><b>Hold a side to spin</b></p>
+  <div class="cap" data-skill="flip">
+    <small>Off a ramp</small>
+    <p class="k"><b>Hold</b><kbd data-key="S">S<i>↓</i></kbd><b>Backflip</b></p>
+    <p class="t"><span class="phone"><i data-key="S"></i><i data-key="S"></i></span><b>Hold both sides to backflip</b></p>
+  </div>
+  <div class="cap" data-skill="spin">
+    <small>Off a ramp, in the air</small>
+    <p class="k"><b>Hold</b><kbd data-key="A">A<i>←</i></kbd><b>or</b><kbd data-key="D">D<i>→</i></kbd><b>360</b></p>
+    <p class="t"><span class="phone"><i data-key="A"></i><i data-key="D"></i></span><b>Hold a side to spin</b></p>
+  </div>
+  <div class="cap" data-skill="superman">
+    <small>Off a ramp</small>
+    <p class="k"><b>Hold</b><kbd data-key="W">W<i>↑</i></kbd><b>Superman</b></p>
+  </div>
+  <div class="cap" data-skill="car">
+    <p class="k"><kbd class="wide" data-key="Space">Space</kbd><b>Jump over cars</b></p>
+    <p class="t"><span class="phone up"><i data-key="Space"></i></span><b>Swipe up to jump cars</b></p>
   </div>
 </aside>
 <script>
-// Plain and inline, so that the clip is on screen before the game's own code has arrived.
+// Plain and inline, so that the film is on screen before the game's own code has arrived.
 (function () {
-  var box = document.getElementById('teach'), film = box.firstElementChild, body = document.body, on = false, own = 0, was = 0;
-  var caps = [].slice.call(box.querySelectorAll('.cap')).map(function (e) {
-    return { e: e, end: +e.dataset.end, keys: [].slice.call(e.querySelectorAll('[data-on]')).map(function (k) {
-      return { k: k, at: k.dataset.on.split(' ').filter(Boolean).map(function (r) { return r.split('-').map(Number); }) };
-    }) };
-  });
+  // Written by tools/bake-intro.mjs: when each clip ends, and when each key is down, in seconds.
+  var REEL = {"wide":[{"skill":"fast","end":1.78,"keys":{"W":[[0.37,1.78]],"A":[[0,1.78]]}},{"skill":"steer","end":3.55,"keys":{"A":[[2.25,2.9]],"D":[[1.9,2.25],[2.9,3.18]]}},{"skill":"dasher","end":5.22,"keys":{"W":[[4.65,4.85]],"A":[[4.55,5.22]],"D":[[3.55,3.62]],"Space":[[3.6,3.92]]}},{"skill":"flip","end":7.18,"keys":{"D":[[5.22,5.5],[6.77,7.18]],"S":[[5.22,6.18]]}},{"skill":"spin","end":8.95,"keys":{"A":[[8.55,8.82]],"D":[[7.18,7.33],[7.45,8.15],[8.82,8.95]]}},{"skill":"superman","end":13.12,"keys":{"W":[[8.95,11.27]],"A":[[11.82,13.12]],"D":[[8.95,9.57]]}},{"skill":"car","end":14.88,"keys":{"W":[[13.12,14.15]],"A":[[14.47,14.88]],"D":[[13.12,13.32]],"Space":[[13.3,13.63]]}}],"tall":[{"skill":"fast","end":1.78,"keys":{"W":[[0.37,1.78]],"A":[[0,1.78]]}},{"skill":"steer","end":3.55,"keys":{"A":[[2.25,2.9]],"D":[[1.9,2.25],[2.9,3.18]]}},{"skill":"dasher","end":5.22,"keys":{"W":[[4.65,4.85]],"A":[[4.55,5.22]],"D":[[3.55,3.6]],"Space":[[3.58,3.92]]}},{"skill":"flip","end":9.38,"keys":{"A":[[8.1,9.38]],"D":[[5.22,5.78]],"S":[[6.08,7.3]]}},{"skill":"spin","end":11.15,"keys":{"A":[[10.75,11.02]],"D":[[9.38,9.53],[9.65,10.35],[11.02,11.15]]}},{"skill":"car","end":12.92,"keys":{"W":[[11.15,12.18]],"A":[[12.5,12.92]],"D":[[11.15,11.37]],"Space":[[11.35,11.67]]}}]};
+  var film = document.getElementById('film'), video = film.firstElementChild, body = document.body, caps = {}, on = false, fed = false, alone = false, shape = '', src = '', from = 0, first = 0, own = 0, was = 0;
+  [].forEach.call(document.querySelectorAll('#teach .cap'), function (e) { caps[e.dataset.skill] = e; });
   // One fresh start for everyone: what a browser remembers of earlier rides goes, once. Raise the number to do it again.
   // Sound, graphics and the rider's id stay. Only on the live site, so your own times on this machine are safe.
   try {
@@ -90,28 +105,53 @@
   } catch (e) {}
   function known(k) { try { return localStorage.getItem('hb-known-' + k) || localStorage.getItem('hb-known-trick'); } catch (e) { return false; } }
   if (matchMedia('(pointer: coarse)').matches) body.classList.add('touch');
+  var still = alone = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  // The wide film for computers, the tall one for phones. New riders see the basics first, everyone else goes straight to the tricks.
+  function pick() {
+    var s = innerWidth < innerHeight * 0.8 ? 'tall' : 'wide', old = known('jump') && known('flip'), clips = REEL[s];
+    // The film ends on the very picture the first trick is at once it has faded in, and goes on from there. (The extra is half a blend.)
+    from = clips[1].end + 0.125;
+    var start = old ? from : 0;
+    if (s === shape) { if (old && video.currentTime < from) video.currentTime = from; return; }
+    film.style.backgroundImage = 'url(/reel/' + s + (old ? '-1' : '-0') + '.jpg)';
+    src = '/reel/' + s + (video.canPlayType('video/mp4; codecs="hvc1.1.6.L123.B0"') ? '.hevc' : '') + '.mp4';
+    video.removeAttribute('src'); video.style.opacity = 0;
+    shape = s; own = first = start;
+  }
   function draw(now) {
     if (!on) return;
-    own = (own + Math.min(100, now - was) / 1000) % caps[caps.length - 1].end; was = now;
-    var t = film.hidden || film.paused ? own : film.currentTime, i = 0;
-    while (i < caps.length - 1 && t >= caps[i].end) i++;
-    caps.forEach(function (c, j) {
-      c.e.classList.toggle('now', i === j);
-      if (i === j) c.keys.forEach(function (q) { q.k.classList.toggle('down', q.at.some(function (r) { return t >= r[0] && t < r[1]; })); });
+    var clips = REEL[shape], last = clips[clips.length - 1].end;
+    if (alone) own += Math.min(100, now - was) / 1000; // no film to follow: the keys take turns by themselves
+    was = now;
+    if (own >= last) own = from;
+    var t = alone || !video.currentTime ? own : video.currentTime, i = 0;
+    while (i < clips.length - 1 && t >= clips[i].end) i++;
+    for (var k in caps) caps[k].classList.toggle('now', k === clips[i].skill);
+    [].forEach.call(caps[clips[i].skill].querySelectorAll('[data-key]'), function (e) {
+      e.classList.toggle('down', (clips[i].keys[e.dataset.key] || []).some(function (r) { return t >= r[0] && t < r[1]; }));
     });
     requestAnimationFrame(draw);
   }
-  function look() {
-    var show = /loading|ready/.test(body.dataset.state) && !(known('jump') && known('flip'));
-    if (show === on) return;
-    on = show; box.hidden = !show; body.classList.toggle('teaching', show);
-    if (!show) return film.pause();
-    if (!film.src) film.src = '/intro.mp4';
-    was = performance.now(); requestAnimationFrame(draw);
-    if (matchMedia('(prefers-reduced-motion: reduce)').matches) return void (film.hidden = true);
-    var p = film.play(); if (p) p.catch(function (e) { if (on && e.name !== 'AbortError') film.hidden = true; }); // battery saver: the keys still show
+  function play() {
+    if (still || !fed) return;
+    if (!video.src) { video.src = src; if (first) video.currentTime = first; }
+    var p = video.play(); if (p) p.then(function () { alone = false; }, function (e) { if (on && e.name !== 'AbortError') alone = true; }); // saving battery: the picture stays, and the keys still show
   }
-  film.onerror = function () { film.hidden = true; };
+  function look() {
+    var show = /loading|ready/.test(body.dataset.state);
+    if (body.dataset.state !== 'loading') feed();
+    if (show === on) return;
+    on = show;
+    if (!show) return video.pause();
+    pick(); was = performance.now(); requestAnimationFrame(draw); play();
+  }
+  // The game's own files go first on the line. Until they are in, there is the picture.
+  function feed() { if (!fed) { fed = true; if (on) play(); } }
+  addEventListener('fed', feed);
+  video.onplaying = function () { video.style.opacity = 1; };
+  video.onerror = function () { video.style.opacity = 0; alone = true; }; // the picture behind it stays
+  video.onended = function () { video.currentTime = from; play(); };
+  addEventListener('resize', function () { if (on) { var s = shape; pick(); if (s !== shape) play(); } });
   new MutationObserver(look).observe(body, { attributes: true, attributeFilter: ['data-state'] });
   look();
 })();

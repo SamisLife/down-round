@@ -345,7 +345,7 @@ async function levels() {
     });
   };
   assert.equal((await g.dbg()).level, 1);
-  assert.deepEqual(await g.page.$$eval('#levels button', (e) => e.map((q) => q.disabled)), [
+  assert.deepEqual(await g.page.$$eval('#levels button', (e) => e.map((q) => !!q.querySelector('.lock'))), [
     false,
     true,
     true,
@@ -398,6 +398,21 @@ async function levels() {
   assert.equal((await g.page.$$('#quiz li')).length, 2);
   assert.equal((await g.page.$$('#quiz li.here')).length, 1);
   ok('level 2: the question is on screen with the lane lit up');
+  const swap = await g.page.evaluate(async () => {
+    const G = window.game,
+      frame = () => new Promise(requestAnimationFrame),
+      ask = () => document.querySelector('#quiz p')?.textContent,
+      old = ask();
+    while (!G.sim.answers.length) await frame();
+    const t = G.sim.t;
+    await frame();
+    await frame();
+    const graded = ask() === old && !!document.querySelector('#quiz li.right');
+    while (ask() === old && G.sim.t < t + 5) await frame();
+    return { graded, after: G.sim.t - t, on: document.querySelector('#quiz').classList.contains('on') };
+  });
+  assert.ok(swap.graded && swap.on && swap.after < 0.9, JSON.stringify(swap));
+  ok('level 2: the answer turns green, and the next question is up right after');
   await down();
   assert.match(await text(g, 'mail'), /all 7 right/);
   assert.equal(await text(g, 'verdict'), 'Congratulations, you’re in');
@@ -722,7 +737,7 @@ async function fresh() {
     assert.equal(a['hb-' + k], undefined, k);
   assert.notEqual(a['hb-name'], '3');
   assert.deepEqual([a['hb-mute'], a['hb-pid'], a['hb-fresh']], ['1', 'p'.repeat(24), '1']);
-  assert.equal(await g.page.$eval('#teach', (e) => e.hidden), false);
+  assert.equal(await g.page.$eval('#levels button[aria-pressed=true]', (e) => e.textContent), '1The Application');
   await fill();
   assert.equal((await visit(live))['hb-level'], '3');
   ok('everyone starts afresh once, keeps sound and graphics, and then keeps what they earn');
@@ -733,17 +748,26 @@ async function lessons() {
   const g = await open({ url: `${base}/?debug&level=1&news=` }),
     known = (k) => g.page.evaluate((k) => localStorage.getItem('hb-known-' + k), k),
     film = () =>
-      g.page.$eval('#teach video', (v) => ({
+      g.page.$eval('#film video', (v) => ({
         on: v.offsetParent !== null || v.offsetWidth > 0,
         t: v.currentTime,
+        from: v.played.length ? v.played.start(0) : -1, // where it began
         paused: v.paused,
       }));
-  assert.equal(await g.page.$eval('#levels', (e) => e.hidden), true); // nothing to choose from yet
-  await sleep(700);
+  await sleep(1200);
   const f = await film();
-  assert.ok(f.on && !f.paused && f.t > 0.3, JSON.stringify(f));
+  assert.ok(f.on && !f.paused && f.t > 0.3 && f.from >= 0 && f.from < 0.5, JSON.stringify(f));
+  assert.deepEqual(
+    await g.page.$eval('#film', (e) => [e.offsetWidth, e.offsetHeight]),
+    await g.page.evaluate(() => [innerWidth, innerHeight]),
+  );
   assert.equal(await g.page.$$eval('.cap.now', (e) => e.length), 1);
-  ok('the title plays the controls clip');
+  ok('the title is a film with the keys to press, from the basics on for a new rider');
+  assert.equal((await g.page.$$('#levels .lock')).length, 4);
+  await g.page.click('#levels button:nth-child(3)');
+  assert.equal(await text(g, 'toast'), 'Finish level 2 to open this one');
+  assert.equal((await g.dbg()).level, 1);
+  ok('locked levels have a lock, and say what opens them');
   for (const k of ['F11', 'F5', 'x', '1', 'Space', 'PageDown', 'r'])
     await g.page.evaluate(
       (key, code) => dispatchEvent(new KeyboardEvent('keydown', { key, code, bubbles: true })),
@@ -776,9 +800,8 @@ async function lessons() {
   await g.until(() => window.game.guidance.ask === 'fast', 5000);
   assert.equal(await known('fast'), null);
   assert.match(await g.page.$eval('#press.on:not(.done)', (e) => e.innerText.replace(/\s+/g, ' ')), /W.* Go faster/);
-  const since = await g.page.evaluate(() => window.game.sim.t);
   await g.until(() => localStorage.getItem('hb-known-fast'), 5000);
-  assert.ok((await g.page.evaluate(() => window.game.sim.t)) - since > 1.2);
+  assert.ok((await g.page.evaluate(() => window.game.guidance.shown.fast)) > 1.4); // seconds on screen
   await g.page.keyboard.up('w');
   ok('says that W is faster, even to somebody who is already holding it');
   await g.page.evaluate(() => {
@@ -821,8 +844,24 @@ async function lessons() {
   ok('the arrows beside the key go red, orange, green, and white again');
   await g.page.keyboard.press('Escape');
   await sleep(200);
-  assert.equal(await g.page.$eval('#teach', (e) => e.hidden), true);
-  ok('then Space to jump. After that the clip has nothing left to teach, and is gone');
+  assert.equal((await g.dbg()).state, 'ready');
+  await g.page.reload();
+  await g.until(() => document.body.dataset.state === 'ready');
+  await sleep(1200);
+  const again = await film();
+  assert.ok(again.on && !again.paused && again.t > 3.6, JSON.stringify(again));
+  await g.until(() => window.game.resting, 8000);
+  ok('then Space to jump. After that the title goes straight to the tricks, and the hidden street is not drawn');
+  await g.page.keyboard.press('w');
+  await g.until(() => window.game.debug.state === 'race');
+  assert.equal((await film()).paused, true);
+  await sleep(600);
+  assert.equal(await g.page.$eval('#film', (e) => getComputedStyle(e).visibility), 'hidden');
+  await g.page.click('#esc');
+  assert.equal((await g.dbg()).state, 'ready');
+  await sleep(300);
+  assert.equal((await film()).paused, false);
+  ok('the Esc button leads back to the menu');
   // The brake: once, for a moment, and then never again, used or not.
   assert.equal(await known('brake'), null);
   const asks = () =>
@@ -831,8 +870,13 @@ async function lessons() {
         q = G.guidance;
       q.known.fast = q.known.jump = q.known.flip = q.known.spin = true;
       G.start();
-      const sim = Object.create(G.sim, { v: { value: 15 }, launching: { value: false }, air: { value: false } });
-      G.track.ramps.length = 0;
+      const track = Object.create(G.track, { ramps: { value: [] } }); // a copy: the ride itself goes on
+      const sim = Object.create(G.sim, {
+        track: { value: track },
+        v: { value: 15 },
+        launching: { value: false },
+        air: { value: false },
+      });
       let n = 0;
       for (let i = 0; i < 600; i++) {
         q.coach(sim, { steer: 0, tuck: false, brake: false }, 1 / 60, true);

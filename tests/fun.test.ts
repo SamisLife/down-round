@@ -253,6 +253,59 @@ test('held on the way up a ramp, the brake key is a backflip: it does not slow y
       }
   }
 });
+test('held on the way up a ramp, W is a superman, and gives way to the backflip', () => {
+  for (const level of [1, 2, 3, 4, 5] as const) {
+    const tr = track(undefined, { level, news: '', seed: 1 });
+    for (const r of tr.ramps.filter((q) => q.name && q.s < tr.finish))
+      for (const early of [1, 0.2, 0])
+        for (const brake of [false, true]) {
+          const s = new Sim(tr),
+            tricks: string[] = [];
+          let flew = false;
+          while (s.t < 100 && !s.crash && !s.finished && !(flew && !s.air)) {
+            const go = s.loc.s > r.s - early * s.v,
+              d = drive(s);
+            s.step(go ? { steer: d.steer, tuck: true, brake } : d);
+            if (go && s.air) flew = true;
+            if (go) tricks.push(...s.styles.map((q) => q.name));
+          }
+          const what = `${level} ${r.name} ${early} ${brake}: ${tricks}`;
+          assert.equal(s.crash, 0, what);
+          assert.match(tricks.join(), brake ? /[Bb]ackflip/ : /Superman/, what);
+          if (brake) assert.doesNotMatch(tricks.join(), /Superman/, what);
+        }
+  }
+});
+test('on a ramp A and D steer, and only a new press in the air is a spin', () => {
+  const r = t.ramps.find((q) => q.look === 'stage')!;
+  for (const steer of [-1, 1]) {
+    const go = (again: boolean) => {
+      const s = at(r.s + 1, 0, 14);
+      let spin = 0,
+        lip = 0;
+      for (let k = 0; k < 200 && !(s.airTime > 0.6); k++) {
+        s.step({ ...idle, steer: again && s.air && s.airTime < 0.08 ? 0 : steer });
+        if (!s.air) lip = s.loc.d;
+        spin = Math.max(spin, Math.abs(s.spin));
+      }
+      return { spin, lip };
+    };
+    assert.ok(go(false).lip * steer > 0.3, `turned ${go(false).lip} m`);
+    assert.equal(go(false).spin, 0);
+    assert.ok(go(true).spin > 1);
+  }
+});
+test('away from ramps a held key still has to be pressed again in the air', () => {
+  for (const key of [{ steer: 1 }, { tuck: true }]) {
+    const s = at(395, 0, 14);
+    let trick = 0;
+    for (let k = 0; k < 40; k++) {
+      s.step({ ...idle, ...key, hop: k === 4 });
+      if (s.air) trick = Math.max(trick, Math.abs(s.spin), s.stretch);
+    }
+    assert.equal(trick, 0);
+  }
+});
 test('away from ramps the brake still brakes, and a hop with the brake held is only a hop', () => {
   const s = at(140, 0, 12);
   for (let k = 0; k < 30; k++) s.step({ ...idle, brake: true });

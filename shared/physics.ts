@@ -166,6 +166,7 @@ export class Sim {
   private whip = 0;
   private stretchT = 0;
   private away = { steer: 0, tuck: false, brake: false };
+  /** W has been down since before the ramp, perhaps only for speed: any other trick goes first. */ private carried = false;
   private over = -1;
   private onRoof = false;
   private from = '';
@@ -435,14 +436,17 @@ export class Sim {
     this.airTime = 0;
     this.spinV = this.flipV = this.whip = this.stretchT = 0;
     this.onRoof = false;
-    this.away = { steer: Math.sign(inp.steer), tuck: inp.tuck, brake: inp.brake && !this.from }; // held up a ramp, the brake key goes straight into the flip
+    // Held up a ramp, S and W go straight into their trick. After a hop from the flat they have to be pressed again, and A and D always: until then they steer.
+    const ramp = !!this.from;
+    this.away = { steer: Math.sign(inp.steer), tuck: inp.tuck && !ramp, brake: inp.brake && !ramp };
+    this.carried = inp.tuck && ramp;
   }
-  /** Nothing to push against: the bike keeps its line. Keys pressed after take-off are tricks; let go and it squares up to land. */
+  /** Nothing to push against: the bike keeps its line. Keys pressed after take-off are tricks, and so are W and S held off a ramp; let go and it squares up to land. */
   private fly(inp: Input, dt: number) {
     const w = this.away,
       left = this.airLeft;
     if (Math.sign(inp.steer) !== w.steer) w.steer = 0;
-    if (!inp.tuck) w.tuck = false;
+    if (!inp.tuck) w.tuck = this.carried = false;
     if (!inp.brake) w.brake = false;
     // Close to landing the rider always looks for the ground. A spin that will not come round is brought back in time; a flip is a commitment.
     const turn = (a: number, v: number, dir: number, rate: number, need: number, safe: boolean): [number, number] => {
@@ -465,7 +469,10 @@ export class Sim {
     );
     [this.flip, this.flipV] = turn(this.flip, this.flipV, !w.brake && inp.brake ? 1 : 0, FLIP, 0.68, false);
     this.whip = Math.max(this.whip, Math.abs(this.spin));
-    this.stretch += ((!w.tuck && inp.tuck && left > 0.2 ? 1 : 0) - this.stretch) * Math.min(1, dt * 11);
+    const other =
+        inp.brake || (!w.steer && Math.abs(inp.steer) > 0.3) || Math.abs(this.spin) + Math.abs(this.flip) > 0.2,
+      reach = inp.tuck && !w.tuck && !(this.carried && other);
+    this.stretch += ((reach && left > 0.2 ? 1 : 0) - this.stretch) * Math.min(1, dt * 11);
     if (this.stretch > 0.6) this.stretchT += dt;
     this.travel += inp.steer * 0.1 * dt;
     this.leanV = 0;
@@ -607,7 +614,8 @@ export class Sim {
       if (spring) this.rest = JUMP_REST;
       this.hopWait = 0;
       this.takeoff(inp);
-      this.away.brake = false;
+      this.away.tuck = this.away.brake = false;
+      this.carried = inp.tuck;
       this.from = 'Airbnb bounce';
       this.fromPts = 100;
       this.events.push('bounce');
