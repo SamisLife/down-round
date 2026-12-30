@@ -225,10 +225,14 @@ export class Rider {
   private q = V();
   private bind: Record<string, THREE.Matrix4> = {};
 
-  constructor(color: string, o: { ghost?: boolean; name?: string; hero?: boolean; partner?: Partner } = {}) {
+  constructor(
+    color: string,
+    o: { ghost?: boolean; name?: string; hero?: boolean; partner?: Partner; friend?: boolean } = {},
+  ) {
     const w = (this.who = o.partner ?? null);
     geos ??= buildBike(people!.joints.head);
     this.ghost = !!o.ghost;
+    this.friend = !!o.friend;
     this.hero = !!o.hero;
     const deep = '#' + new THREE.Color(color).lerp(new THREE.Color('#4a3f38'), 0.34).getHexString(),
       mk = (c: string) => {
@@ -293,6 +297,7 @@ export class Rider {
     this.body.add(this.skin);
     this.lid = add(this.body, g.helmet, lid);
     this.lid.matrixAutoUpdate = false;
+    this.skin.userData.head = this.lid; // the body is never far from here, however it lies
     this.group.add(this.bike, this.body);
     if (!this.ghost) {
       cast(this.group, 'solid', true);
@@ -330,6 +335,7 @@ export class Rider {
     if (!print && !w) plain.push(this);
   }
   readonly who: Partner | null;
+  private readonly friend: boolean;
   private face: Mood = 'happy';
   private gaze = 0;
   set mood(m: Mood) {
@@ -377,21 +383,40 @@ export class Rider {
     } else old.uniforms.uMap.value = p;
   }
   setName(name: string, color: string) {
-    void color;
     if (this.tag) {
       const m = this.tag.material as THREE.ShaderMaterial;
       this.group.remove(this.tag);
       m.uniforms.uMap.value.dispose();
       m.dispose();
     }
-    const t = label(name, { bg: 'rgba(12,14,18,.62)', fg: '#fff6e6', w: 384, h: 72, size: 40 });
+    // A friend has to be found at a glance: their colour, big letters, and no wider than the name.
+    const wide = this.friend ? Math.min(640, 52 + name.length * 32) : 384,
+      c = new THREE.Color(color || '#000000'),
+      t = this.friend
+        ? label(name, {
+            bg: color,
+            fg: c.r * 0.3 + c.g * 0.59 + c.b * 0.11 > 0.3 ? '#17120d' : '#ffffff',
+            w: wide,
+            h: 72,
+            size: 50,
+          })
+        : label(name, { bg: 'rgba(12,14,18,.62)', fg: '#fff6e6', w: 384, h: 72, size: 40 });
     t.colorSpace = THREE.NoColorSpace;
     this.tag = new THREE.Mesh(tagGeo, flatMat({ map: t, opacity: 0.92, face: true, see: 0.5 }));
     this.tag.frustumCulled = false;
     this.tag.renderOrder = 6;
     this.tag.position.y = 2.1;
+    if (this.friend) this.tag.scale.x = (wide / 384) * 1.05;
     this.tag.layers.set(3);
     this.group.add(this.tag);
+  }
+  /** Keep a friend's name readable from further away. */
+  name(far: number) {
+    if (!this.tag || !this.friend) return;
+    const k = Math.min(5, Math.max(1.15, far * 0.085)),
+      w = (this.tag.userData.w ??= this.tag.scale.x) as number;
+    this.tag.scale.set(w * k, k, 1);
+    this.tag.position.y = 2 + 0.13 * k;
   }
   /** Everyone on the street, for the camera. */
   static all = new Set<THREE.Object3D>();

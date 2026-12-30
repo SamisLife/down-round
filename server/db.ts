@@ -17,17 +17,23 @@ export class Store {
     this.db
       .exec(`PRAGMA journal_mode=WAL; CREATE TABLE IF NOT EXISTS runs (id TEXT PRIMARY KEY, hill TEXT NOT NULL, rider TEXT NOT NULL, key TEXT NOT NULL, name TEXT NOT NULL, ms INTEGER NOT NULL, ghost BLOB NOT NULL, at INTEGER NOT NULL);
       CREATE INDEX IF NOT EXISTS by_time ON runs (hill, ms); CREATE INDEX IF NOT EXISTS by_rider ON runs (hill, rider, ms);`);
+    this.grow();
+  }
+  /** Databases from before a column existed get it now; the runs in them stay as they are. */
+  private grow() {
+    const has = this.db.prepare('PRAGMA table_info(runs)').all() as { name: string }[];
+    if (!has.some((c) => c.name === 'worth')) this.db.exec('ALTER TABLE runs ADD COLUMN worth REAL');
   }
   private hash(s: string) {
     return createHash('sha256').update(s).digest('hex').slice(0, 24);
   }
-  add(hill: string, pid: string, name: string, ms: number, ghost: Uint8Array) {
+  add(hill: string, pid: string, name: string, ms: number, ghost: Uint8Array, worth: number | null = null) {
     const id = randomBytes(6).toString('base64url'),
       key = randomBytes(9).toString('base64url'),
       rider = this.hash(pid);
     this.db
-      .prepare('INSERT INTO runs VALUES (?,?,?,?,?,?,?,?)')
-      .run(id, hill, rider, this.hash(key), name, ms, ghost, Date.now());
+      .prepare('INSERT INTO runs (id, hill, rider, key, name, ms, ghost, at, worth) VALUES (?,?,?,?,?,?,?,?,?)')
+      .run(id, hill, rider, this.hash(key), name, ms, ghost, Date.now(), worth);
     const best = (
       this.db.prepare('SELECT MIN(ms) AS m FROM runs WHERE hill=? AND rider=?').get(hill, rider) as { m: number }
     ).m;
@@ -52,8 +58,8 @@ export class Store {
     return true;
   }
   get(id: string) {
-    return this.db.prepare('SELECT id, hill, name, ms, ghost FROM runs WHERE id=?').get(id) as
-      (Row & { hill: string; ghost: Uint8Array }) | undefined;
+    return this.db.prepare('SELECT id, hill, name, ms, ghost, worth FROM runs WHERE id=?').get(id) as
+      (Row & { hill: string; ghost: Uint8Array; worth: number | null }) | undefined;
   }
   /** Each rider's fastest run. (SQLite returns the row that holds the MIN.) */
   top(hill: string, n = 20) {

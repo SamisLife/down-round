@@ -527,7 +527,7 @@ export class Ipo {
         q.tube([0.25, -0.4, 0], [0.9, -5.9, 0], 0.08, 0.1, '#5b4a35', 8);
         lump(q, 0.95, -6.2, 0, 0.42, 0.46, 0.42, '#5b4a35');
       }
-      g.add(cast(new THREE.Mesh(q.build(), gold), 'solid', true), new THREE.Mesh(b.build(), bulbs));
+      g.add(new THREE.Mesh(q.build(), gold), new THREE.Mesh(b.build(), bulbs)); // up in the air at night: no shadow to speak of
       g.applyMatrix4(f.clone().multiply(new M4().makeTranslation(0, top - 0.3, 0)));
       g.userData.q = g.quaternion.clone();
       g.userData.side = side;

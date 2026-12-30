@@ -3,6 +3,7 @@ import * as THREE from 'three';
 import type { Track } from '../../shared/track.ts';
 import { TILES, caps, depthLeaf, depthSkin, depthSolid, shared } from './material.ts';
 import { setNight } from './night.ts';
+import { Visibility } from './visibility.ts';
 
 export const cast = <T extends THREE.Object3D>(o: T, kind: 'solid' | 'leaf' = 'solid', moving = false): T => {
   o.traverse((m) => {
@@ -11,6 +12,8 @@ export const cast = <T extends THREE.Object3D>(o: T, kind: 'solid' | 'leaf' = 's
   });
   return o;
 };
+/** No part of anyone is further than this from their head. */
+const BODY = 2.4;
 const depthTarget = (w: number, h: number) => {
   const d = new THREE.DepthTexture(w, h, THREE.UnsignedShortType);
   if (!caps.rawShadow) d.compareFunction = THREE.LessEqualCompare;
@@ -163,11 +166,25 @@ export class Light {
     });
     r.setRenderTarget(null);
   }
+  /** Loose things on the street: only those whose shadow can fall near the rider are drawn. */
+  readonly loose = new Visibility();
+  private dynHid: THREE.Object3D[] = [];
+  private head = new THREE.Vector3();
   private dynList: THREE.Mesh[] = [];
   private dynMaterials: (THREE.Material | THREE.Material[])[] = [];
   private swapMoving = (o: THREE.Object3D) => {
     const m = o as THREE.Mesh;
     if (m.isMesh && m.userData.depth && m.layers.isEnabled(2)) {
+      const head = m.userData.head as THREE.Object3D | undefined;
+      if (head) {
+        // Somebody whose shadow falls elsewhere. Three.js culls the rest of the bike by itself, but not a body that bends.
+        const p = this.head.setFromMatrixPosition(head.matrixWorld).applyMatrix4(this.dcam.matrixWorldInverse);
+        if (Math.abs(p.x) > this.dcam.right + BODY || Math.abs(p.y) > this.dcam.top + BODY) {
+          m.visible = false;
+          this.dynHid.push(m);
+          return;
+        }
+      }
       this.dynList.push(m);
       this.dynMaterials.push(m.material);
       m.material = (m as THREE.SkinnedMesh).isSkinnedMesh ? depthSkin : depthSolid;
@@ -193,8 +210,15 @@ export class Light {
     shared.uDynM.value.multiplyMatrices(c.projectionMatrix, c.matrixWorldInverse).premultiply(this.half);
     for (const k of this.scene.children) if (k.visible && k.userData.moving) k.traverseVisible(this.swapMoving);
     r.setRenderTarget(this.dyn);
-    r.render(this.scene, c);
+    try {
+      this.loose.clip(c);
+      r.render(this.scene, c);
+    } finally {
+      this.loose.restore();
+    }
     r.setRenderTarget(null);
+    for (const o of this.dynHid) o.visible = true;
+    this.dynHid.length = 0;
     for (let i = 0; i < this.dynList.length; i++) this.dynList[i].material = this.dynMaterials[i];
     this.dynList.length = this.dynMaterials.length = 0;
   }
@@ -231,9 +255,15 @@ export class Light {
     c.updateCoordinateSystem();
     c.updateMatrixWorld();
     p.rt.texture.generateMipmaps = face === 5;
+    // A picture cannot be read while it is being taken: WebGL throws such draws away, and the spot would stay black.
+    const { value: e1 } = shared.uEnv,
+      { value: e2 } = shared.uEnv2;
+    shared.uEnv.value = shared.uEnv2.value = null;
     this.r.setRenderTarget(p.rt, face);
     this.r.render(this.scene, c.children[face] as THREE.Camera);
     this.r.setRenderTarget(null);
+    shared.uEnv.value = e1;
+    shared.uEnv2.value = e2;
     shared.uOut.value = 0;
     shared.uFilm.value = was;
     if (i === SPOTS.length - 1 && face === 5) this.done[n] = true;

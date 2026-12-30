@@ -295,9 +295,12 @@ void main() {
   if (uKind.x > 0.5) { vec4 l = texture2D(uLightMap, (vW.xz - uRegion.xy) * uRegion.zw); lit = l.r; ao *= l.g; float m = noise(vW.xz * 0.45) * 0.6 + noise(vW.xz * 2.3) * 0.4, big = noise(vW.xz * 0.11 + 3.0), grit = noise(vW.xz * 21.0);
 #ifndef SPLAT
     // Four lanes of tyre polish, a dark drip line between them, grime against the kerb, and cracks that wander.
-    if (vM.x > 2.5 && vM.x < 4.5) { float d = abs(vUv.x * (vM.x < 3.5 ? 3.4 : 4.5)), s = vUv.y * (vM.x < 3.5 ? 3.4 : 4.5), wob = noise(vec2(s * 0.13, d)) * 0.35, l = abs(d - 1.9 + wob * 0.4), tr = exp(-11.56 * (l - 0.78) * (l - 0.78)), oil = exp(-pow(l * 3.6, 2.0)) * smoothstep(0.25, 0.75, noise(vec2(s * 0.5, 3.0)));
-      vec2 q = vW.xz * vec2(0.16, 0.42) + vec2(noise(vW.xz * 1.9), noise(vW.xz * 1.9 + 17.0)) * 0.34 + vec2(noise(vW.xz * 7.7), noise(vW.xz * 7.7 + 9.0)) * 0.13 + vec2(grit, noise(vW.zx * 23.0)) * 0.035; float cr = (1.0 - smoothstep(0.0015, 0.0075, abs(noise(q) - 0.5))) * smoothstep(0.50, 0.72, noise(vW.xz * 0.31 + 60.0)) * (0.35 + 0.65 * grit), patch_ = step(0.80, hash(floor(vec2(s * 0.12, vUv.x * 1.1) + 0.5)));
-      base *= (1.0 - 0.20 * tr) * (1.0 - 0.38 * oil) * (1.0 - 0.62 * cr) * (1.0 - 0.42 * smoothstep(4.1, 5.2, d) * (0.4 + noise(vW.xz * 1.3))) * (1.0 - 0.16 * patch_); // Coarse aggregate stays visible under grazing sunlight. Fine grit fades before it aliases.
+    if (vM.x > 2.5 && vM.x < 4.5) { float d = abs(vUv.x * (vM.x < 3.5 ? 3.4 : 4.5)), s = vUv.y * (vM.x < 3.5 ? 3.4 : 4.5), wob = noise(vec2(s * 0.13, d)) * 0.35, l = abs(d - 1.9 + wob * 0.4), tr = exp(-11.56 * (l - 0.78) * (l - 0.78)), oil = exp(-pow(l * 3.6, 2.0)); if (oil > 0.001) oil *= smoothstep(0.25, 0.75, noise(vec2(s * 0.5, 3.0)));
+      // Noise is the dear part of the road, so none is worked out where it would come to nothing.
+      float cr = smoothstep(0.50, 0.72, noise(vW.xz * 0.31 + 60.0)), gutter = smoothstep(4.1, 5.2, d), patch_ = step(0.80, hash(floor(vec2(s * 0.12, vUv.x * 1.1) + 0.5)));
+      if (cr > 0.0) { vec2 q = vW.xz * vec2(0.16, 0.42) + vec2(noise(vW.xz * 1.9), noise(vW.xz * 1.9 + 17.0)) * 0.34 + vec2(noise(vW.xz * 7.7), noise(vW.xz * 7.7 + 9.0)) * 0.13 + vec2(grit, noise(vW.zx * 23.0)) * 0.035; cr *= (1.0 - smoothstep(0.0015, 0.0075, abs(noise(q) - 0.5))) * (0.35 + 0.65 * grit); }
+      if (gutter > 0.0) gutter *= 0.4 + noise(vW.xz * 1.3);
+      base *= (1.0 - 0.20 * tr) * (1.0 - 0.38 * oil) * (1.0 - 0.62 * cr) * (1.0 - 0.42 * gutter) * (1.0 - 0.16 * patch_); // Coarse aggregate stays visible under grazing sunlight. Fine grit fades before it aliases.
       // Traffic burnishes long strips of binder between the aggregate.
       // Reuse the road coordinates so the polish follows bends and grades.
       float close = 1.0 - smoothstep(5.0, 24.0, distance(vW,cameraPosition));

@@ -249,11 +249,155 @@ test('levels open one at a time, and an old best time on the first one counts', 
   assert.equal(me.level, 2, 'someone who rode the street before there were levels');
   assert.equal(me.news, null);
   const y = { time: 50, score: 0, value: 2e7, bumps: 0, chain: 0, top: 20, got: new Map([['Good answer', 7]]) };
-  const g = goals.finish(2, y);
-  assert.ok(g.list.some((q) => q.text === 'Get a question right' && q.done));
-  assert.equal(goals.open(1)[0], 'Take the Reddit upvote ramp', 'each level has its own list');
+  assert.deepEqual(goals.check(2, goals.open(2), y), []);
+  assert.equal(goals.open(1)[0].text, 'Jump over a Dasher', 'each level has its own list');
   assert.equal(goals.open(3).length, 3);
-  assert.equal(goals.open(4)[0], 'Sign a green term sheet');
+  assert.equal(goals.open(4)[0].text, 'Backflip off the payment card');
+});
+test('three goals on each ride: ticked off as they happen, counted, and never used up', async () => {
+  const m = new Map<string, string>();
+  Object.assign(globalThis, {
+    localStorage: { getItem: (k: string) => m.get(k) ?? null, setItem: (k: string, v: string) => void m.set(k, v) },
+  });
+  const { goals } = await import('../src/goals.ts'),
+    t = { time: 0, score: 0, value: 0, bumps: 0, chain: 0, top: 0, got: new Map<string, number>() },
+    ids = (l: { id: string }[]) => l.map((q) => q.id);
+  const one = goals.open(1),
+    did = (...names: string[]) => names.forEach((q) => t.got.set(q, (t.got.get(q) ?? 0) + 1));
+  assert.deepEqual(ids(one), ['leap', 'flip', 'overcar']);
+  did('Dodged a Dasher', 'Over a cart', 'Cleared Dropbox');
+  assert.deepEqual(goals.check(1, one, t), [], 'a cart is not a car, and dodging is not jumping');
+  did('Sketchy Backflip + Over a Dasher');
+  assert.deepEqual(ids(goals.check(1, one, t)), ['leap', 'flip']);
+  assert.deepEqual(goals.check(1, one, t), [], 'paid once');
+  assert.deepEqual(ids(goals.open(1)), ['overcar', 'spin', 'hopcar'], 'kept at once, also if the ride ends in a heap');
+  // Two things that have to be in the same jump, and one that takes three.
+  m.set(
+    'hb-goals-20th',
+    JSON.stringify(['demo', 'leap', 'flip', 'overcar', 'spin', 'hopcar', 'super', 'leapflip', 'shove']),
+  );
+  const next = goals.open(1);
+  assert.deepEqual(ids(next), ['flipspin', 'leap3', 'roofspin']);
+  did('360', 'Backflip', 'Over 2 Dashers');
+  goals.check(1, next, t);
+  assert.deepEqual(
+    next.map((q) => q.done),
+    [false, true, false],
+  );
+  did('Backflip + 360 + Upvoted');
+  assert.deepEqual(ids(goals.check(1, next, t)), ['flipspin']);
+  // Whoever has done them all gets them again.
+  for (let i = 0; i < 60; i++) {
+    const l = goals.open(2);
+    assert.equal(l.length, 3);
+    assert.equal(new Set(ids(l)).size, 3);
+    t.got = new Map([
+      ['Good answer', 7],
+      ['Double backflip + 360 + Superman + Hockey stick growth', 1],
+      ['Backflip + 360 + Live demo', 1],
+      ['Backflip + 360 + Car hop + Over a Dasher', 1],
+      ['Over a car', 1],
+    ]);
+    assert.equal(goals.check(2, l, t).length, 3);
+  }
+});
+test('keep holding for a second backflip: always with air enough for it, never without', () => {
+  let one = 0,
+    two = 0;
+  for (const level of LEVELS)
+    for (const hop of [false, true]) {
+      const s = new Sim(at(level));
+      let from = 0,
+        flying = false;
+      while (!s.finished && s.t < 100) {
+        const lip = s.track.course.ramps.some((r) => r.s + r.len > s.loc.s && r.s + r.len - s.loc.s < 1.2);
+        if (s.launching || s.air) s.step({ steer: 0, tuck: false, brake: true, hop: hop && lip && !s.air });
+        else s.step(drive(s));
+        if (s.air && !flying) from = s.t;
+        if (!s.air && flying && s.t - from > 0.8 && s.t - from < 1.9) {
+          const long = s.t - from,
+            got = s.styles.map((q) => q.name).join();
+          assert.notEqual(s.why, 'landing', `level ${level}, ${long.toFixed(2)} s`);
+          if (long > 1.5) assert.match(got, /Double backflip/, `level ${level}, ${long.toFixed(2)} s: ${got}`);
+          if (long < 1.35) assert.doesNotMatch(got, /Double/, `level ${level}, ${long.toFixed(2)} s: ${got}`);
+          if (/Double/.test(got)) two++;
+          else if (/Backflip/.test(got)) one++;
+        }
+        flying = s.air;
+      }
+    }
+  assert.ok(one > 8 && two > 8, `${one} single, ${two} double`);
+});
+test('a jump over a Dasher counts from any angle, and past it does not', () => {
+  /** Take the bike through the air past the first Dasher, that far to the side, on a slanting line. */
+  const over = (side: number, slant: number) => {
+    const s = new Sim(at(1)),
+      T = s.track,
+      i = T.moving.findIndex((c) => c.scooter),
+      c = T.moving[i],
+      where = () => ({ s: T.carAt(c, s.t), d: T.carD(c, s.t) });
+    while (s.t < 1) s.step({ steer: 0, tuck: false, brake: false });
+    s.step({ steer: 0, tuck: false, brake: false, hop: true });
+    assert.ok(s.air);
+    const inner = s as unknown as { collide: () => void; leapt: Map<string, number> };
+    for (let q = -2; q <= 2; q += 0.25) {
+      const p = where();
+      s.loc.s = p.s + q;
+      s.loc.d = p.d + side + q * slant;
+      s.y = T.at(s.loc.s).y + 1.6;
+      inner.collide();
+    }
+    return [...inner.leapt].map((q) => q.join(' ')).join();
+  };
+  for (const side of [-0.9, -0.5, 0, 0.5, 0.9])
+    for (const slant of [-0.5, 0, 0.5]) assert.equal(over(side, slant), 'Dasher 1', `${side} aside, slant ${slant}`);
+  assert.equal(over(1.6, 0), '', 'past it is not over it');
+});
+test('no goal is met by just riding down: they are extras', async () => {
+  const m = new Map<string, string>();
+  Object.assign(globalThis, {
+    localStorage: { getItem: (k: string) => m.get(k) ?? null, setItem: (k: string, v: string) => void m.set(k, v) },
+  });
+  const { goals } = await import('../src/goals.ts');
+  for (const level of LEVELS) {
+    m.clear();
+    const all = new Map<string, ReturnType<typeof goals.open>[number]>();
+    for (let i = 0; i < 8; i++) {
+      const l = goals.open(level);
+      for (const q of l) all.set(q.id, q);
+      m.set(
+        `hb-goals-${board(level)}`,
+        JSON.stringify([...(JSON.parse(m.get(`hb-goals-${board(level)}`) ?? '[]') as string[]), ...l.map((q) => q.id)]),
+      );
+    }
+    assert.ok(all.size >= 11, `level ${level}: ${all.size}`);
+    for (const seed of [1, 2, 3, 4]) {
+      const sim = new Sim(new Track(base.hill, { level, news: '', seed })),
+        got = new Map<string, number>();
+      while (!sim.finished && !sim.crash && sim.t < 120) {
+        sim.step(drive(sim));
+        for (const q of sim.styles) got.set(q.name, (got.get(q.name) ?? 0) + 1);
+      }
+      const free = goals.check(
+        level,
+        [...all.values()].map((q) => ({ ...q, have: 0, done: false })),
+        {
+          time: 0,
+          score: 0,
+          value: 0,
+          bumps: 0,
+          chain: 0,
+          top: 0,
+          got,
+        },
+      );
+      assert.deepEqual(
+        free.map((q) => q.text).filter((q) => q !== 'Get all 7 questions right'), // the driver knows the answers
+        [],
+        `level ${level}, seed ${seed}`,
+      );
+    }
+  }
 });
 test('a letter for every level, and a way on from it', async () => {
   const { email, PAPER } = await import('../src/place.ts'),

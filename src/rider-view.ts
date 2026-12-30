@@ -1,7 +1,9 @@
 import type { Loc, Track } from '../shared/track.ts';
 import { TICK, type Sim } from '../shared/physics.ts';
-import { GHOST_HZ, sampleGhost, snapshot, type Ghost, type GhostFrame } from '../shared/ghost.ts';
+import { F_AIR, F_BRAKE, GHOST_HZ, sampleGhost, snapshot, type Ghost, type GhostFrame } from '../shared/ghost.ts';
 import { FRONT_AXLE, REAR_AXLE } from '../shared/dimensions.ts';
+import type { Splits } from '../shared/match.ts';
+import type { Target } from './camera.ts';
 import type { Rider } from './rider.ts';
 import type { State } from './ui.ts';
 
@@ -37,8 +39,24 @@ export interface Peer {
   name: string;
   color: string;
   buf: number[][];
+  /** Their clock minus ours, in seconds. */
+  off: number | null;
+  /** Where they line up, in metres from the middle of the road. */
+  slot: number;
   loc: Loc;
   s: number;
+  /** When they got to each metre of the street, and where the last news of them was. */
+  cuts: Splits;
+  at: Loc;
+  /** When we last heard of them, on this page's clock. */
+  heard: number;
+  /** They have been ahead of you, and you have been past them, in this level. */
+  led: boolean;
+  passed: boolean;
+  /** As drawn: for a camera that follows them, on their clock, with the news it was drawn from. */
+  view: Target | null;
+  time: number;
+  now: number[] | null;
 }
 
 /** Projects local, recorded and network riders onto the same road surface. */
@@ -179,16 +197,15 @@ export class RiderView {
   }
 
   /** Other riders, drawn 150 ms in the past so there is always a pair of samples to blend. */
-  movePeers(peers: Map<number, Peer>, state: State, lane: number, time: number, dt: number) {
-    let i = 0;
+  movePeers(peers: Map<number, Peer>, state: State, time: number, dt: number) {
+    const now = performance.now() / 1000;
     for (const peer of peers.values()) {
-      i++;
       const samples = peer.buf,
-        sampleTime = time - (state === 'replay' ? 0 : PEER_DELAY_SECONDS);
+        sampleTime = state === 'replay' ? time : now + (peer.off ?? 0) - PEER_DELAY_SECONDS;
       if (!samples.length) {
-        peer.rider.visible = state === 'count' || (state === 'race' && time < 1);
+        peer.rider.visible = state === 'count' || state === 'lobby' || (state === 'race' && time < 1);
         if (peer.rider.group.visible) {
-          const start = this.track.point(this.track.start, (((lane + i) % 8) - 3.5) * 1.15),
+          const start = this.track.point(this.track.start, peer.slot),
             a = this.track.at(this.track.start);
           peer.rider.pose(
             {
@@ -221,6 +238,7 @@ export class RiderView {
         peer.loc = this.track.locateGlobal(x, z);
       peer.s = peer.loc.s;
       const ground = this.track.height(peer.loc.s, peer.loc.d);
+      peer.rider.name(Math.hypot(x - this.cameraPosition.x, z - this.cameraPosition.z));
       peer.rider.visible = true;
       const support = this.seat(x, z, interpolate(4), peer.loc);
       peer.rider.pose(
@@ -241,6 +259,27 @@ export class RiderView {
         },
         dt,
       );
+      const down = peer.rider.busy && peer.rider.down,
+        spot = peer.rider.busy ? peer.rider.spot : { x, y: ground + Math.max(0, interpolate(3)), z },
+        way = Math.hypot(b[1] - a[1], b[2] - a[2]);
+      peer.time = sampleTime;
+      peer.now = a;
+      peer.view = {
+        x: spot.x,
+        y: spot.y,
+        z: spot.z,
+        // Where they are going, not where the bike points: that turns round in a trick.
+        travel: way > 0.05 ? Math.atan2(b[2] - a[2], b[1] - a[1]) : (peer.view?.travel ?? interpolate(4)),
+        speed: interpolate(7),
+        lean: interpolate(5),
+        boost: 0,
+        rough: this.track.isCrooked(peer.s) ? 0.8 : 0,
+        crash: down,
+        s: peer.s,
+        steer: 0,
+        air: !!(a[6] & F_AIR),
+        braking: !!(a[6] & F_BRAKE),
+      };
     }
   }
 }

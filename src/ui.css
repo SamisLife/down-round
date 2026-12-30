@@ -110,7 +110,7 @@ body:not([data-state='ready']):not([data-state='loading']) :is(#title, #bar, #cr
   pointer-events: none;
   display: none;
 }
-body:is([data-state='race'], [data-state='coast'], [data-state='count']) #hud {
+body:is([data-state='race'], [data-state='coast'], [data-state='count'], [data-state='watch']) #hud {
   display: block;
 }
 /* The way back to the menu: small, and quiet until you reach for it. */
@@ -154,7 +154,7 @@ body:is([data-state='race'], [data-state='coast'], [data-state='count']) #hud {
 #esc:hover {
   opacity: 1;
 }
-body:is([data-state='race'], [data-state='coast'], [data-state='replay']):not(.live) #esc {
+body:is([data-state='race'], [data-state='coast'], [data-state='replay'], [data-state='watch']) #esc {
   display: flex;
 }
 body.touch #esc {
@@ -176,7 +176,7 @@ body[data-state='replay'] #esc span,
 #esc:hover span {
   display: inline;
 }
-body:is([data-state='race'], [data-state='coast']):not(.live) #clock {
+body:is([data-state='race'], [data-state='coast'], [data-state='watch']) #clock {
   left: calc(var(--pad) + 52px);
 }
 /* On the road the picture comes first: white numerals straight on the view, tucked into the corners. */
@@ -598,9 +598,6 @@ dialog h2 {
   letter-spacing: -0.045em;
   font-variant-numeric: tabular-nums;
 }
-#stats {
-  font-size: 16px;
-}
 #done label {
   font-size: 14px;
   margin-bottom: -6px;
@@ -623,21 +620,192 @@ dialog h2 {
   display: grid;
   gap: 4px;
 }
+#roomLine {
+  margin-top: -4px;
+  font-size: 15px;
+  line-height: 1.35;
+  color: rgb(22 24 26 / 0.72);
+}
+#roomNick {
+  display: grid;
+  gap: 4px;
+  font-size: 13px;
+  color: rgb(22 24 26 / 0.72);
+}
+#roomName {
+  width: 100%;
+  min-height: 44px;
+  padding: 9px 13px 6px;
+  border: 1.5px solid rgb(22 24 26 / 0.22);
+  border-radius: 13px;
+  background: #fff;
+  color: var(--ink);
+  font-size: 17px;
+  -webkit-user-select: text;
+  user-select: text;
+}
+#roomName:focus {
+  outline: 2px solid var(--orange);
+  outline-offset: -1px;
+}
+#peers {
+  margin: 2px 0 4px;
+}
 #peers li {
-  display: flex;
+  display: grid;
+  grid-template-columns: auto auto 1fr auto;
   align-items: center;
-  gap: 9px;
-  min-height: 28px;
+  column-gap: 10px;
+  min-height: 42px;
+}
+#peers em {
+  width: 0.8em;
+  font-style: normal;
+  font-weight: 900;
+  font-size: 18px;
+  font-variant-numeric: tabular-nums;
+}
+#peers em:empty {
+  display: none;
+}
+#peers em:empty + i {
+  grid-column: 1 / 3;
 }
 #peers i {
-  width: 16px;
-  height: 16px;
+  width: 14px;
+  height: 14px;
   border-radius: 50%;
-  flex: none;
+}
+#peers p {
+  display: grid;
+  min-width: 0;
+  line-height: 1.2;
+}
+#peers b {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+#peers small {
+  font-size: 13px;
+  color: rgb(22 24 26 / 0.66);
+  font-variant-numeric: tabular-nums;
 }
 #peers span {
-  margin-left: auto;
+  font-weight: 700;
   font-variant-numeric: tabular-nums;
+}
+#peers .ready small {
+  color: #16703c;
+}
+#peers .away {
+  opacity: 0.5;
+}
+/* Eight friends: closer together, so that the buttons stay on the screen. */
+#peers:has(li:nth-child(5)) {
+  gap: 0;
+}
+#peers:has(li:nth-child(5)) li {
+  min-height: 36px;
+}
+/* Riding along behind a friend: who it is, and what you can do meanwhile. */
+#watch {
+  position: fixed;
+  z-index: 1;
+  bottom: calc(var(--bot) + 2px);
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px;
+  border-radius: 26px;
+  background: rgb(22 14 9 / 0.5);
+  color: #fff;
+  font-size: 16px;
+  line-height: 1.2;
+  white-space: nowrap;
+}
+#watch p {
+  display: grid;
+  grid-template-columns: auto auto;
+  align-items: center;
+  justify-content: start;
+  column-gap: 8px;
+  padding: 0 10px;
+}
+#watch i {
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+}
+#watch b {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+#watch span {
+  grid-column: 2;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+  opacity: 0.85;
+}
+#watch span:empty {
+  display: none;
+}
+#watch button {
+  min-width: 40px;
+  min-height: 40px;
+  padding: 8px 15px 6px;
+  border: 0;
+  border-radius: 20px;
+  background: rgb(255 255 255 / 0.14);
+  color: #fff;
+  font-size: 15px;
+}
+#watch button:hover:not(:disabled) {
+  background: rgb(255 255 255 / 0.26);
+}
+#watch #watchReady:not(:disabled) {
+  background: var(--orange);
+}
+@media (max-width: 720px) {
+  #watch {
+    bottom: calc(var(--bot) + 58px);
+    flex-wrap: wrap;
+    justify-content: center;
+    width: 290px;
+  }
+  #watch p {
+    flex: 1 1 180px;
+  }
+}
+/* The line at the top of a warm-up. It is a button too: start, or back to the room. */
+#call {
+  position: fixed;
+  z-index: 1;
+  top: calc(var(--top) + 2px);
+  left: 50%;
+  transform: translateX(-50%);
+  max-width: calc(100vw - 150px);
+  padding: 10px 18px 8px;
+  border: 0;
+  border-radius: 22px;
+  background: rgb(22 14 9 / 0.5);
+  color: #fff;
+  font-size: 16px;
+  line-height: 1.25;
+}
+#call:hover {
+  background: rgb(22 14 9 / 0.68);
+}
+body:has(#call:not([hidden])) #trick {
+  top: calc(var(--top) + 58px);
+}
+#trick.bad :is(b, span) {
+  color: #ff8a70;
+}
+#trick.bad i {
+  visibility: hidden;
 }
 dialog {
   margin: auto;
@@ -743,8 +911,7 @@ dialog .main {
   #final {
     font-size: 44px;
   }
-  #done label,
-  #stats {
+  #done label {
     display: none;
   }
 }
@@ -1044,13 +1211,6 @@ body.yc #to #name {
   color: #5f6368;
   font-size: 13px;
 }
-body.yc #stats {
-  font-size: 13.5px;
-  color: #45494f;
-}
-body.yc #stats:empty {
-  display: none;
-}
 body.yc #goals {
   font-size: 13.5px;
   color: #45494f;
@@ -1276,17 +1436,6 @@ body.yc #clip::before {
 }
 .levels button:disabled {
   opacity: 0.72;
-}
-#roomLevels {
-  margin: 0;
-}
-#roomLevels button {
-  flex: 1;
-  font-size: 13px;
-  padding-inline: 8px;
-}
-#roomLevels small {
-  display: none;
 }
 #cta {
   align-self: flex-start;
@@ -1622,9 +1771,6 @@ body.asked #pop {
     padding: 12px 16px;
     gap: 9px;
   }
-  body.yc #stats {
-    display: block;
-  }
   body.yc #done #to label {
     display: block;
   }
@@ -1809,12 +1955,6 @@ body.asked #pop {
   #own.hit {
     animation: none;
   }
-}
-#roomLevels {
-  flex-wrap: wrap;
-}
-#roomLevels button {
-  flex: 1 1 40%;
 }
 .cap p {
   display: flex;
@@ -2341,19 +2481,431 @@ body:not([data-state='ready']):not([data-state='loading']) #film {
   }
 }
 /* The leaderboard and the lobby, in the same quiet manner. */
+#lobby {
+  max-height: calc(100dvh - 24px);
+  overflow-y: auto;
+}
 #lobby,
-#board {
+#board,
+#duel {
   border-radius: 20px;
   box-shadow: 0 18px 60px rgb(22 14 9 / 0.4);
 }
-:is(#lobby, #board) button {
+:is(#lobby, #board, #duel) button {
   border: 1.5px solid rgb(22 24 26 / 0.16);
   border-radius: 13px;
 }
-:is(#lobby, #board) .main {
+:is(#lobby, #board, #duel) .main {
   border: 0;
   border-radius: 27px;
 }
-:is(#lobby, #board) .main:hover:not(:disabled) {
+:is(#lobby, #board, #duel) .main:hover:not(:disabled) {
   background: #ff6a14;
+}
+
+/* Your score, over the replay: the same white numerals as on the road, only bigger. The badges land once the numbers have run up. */
+#mark {
+  position: fixed;
+  left: 0;
+  bottom: 0;
+  display: none;
+  gap: clamp(14px, 3.4vh, 32px);
+  padding: 90px 110px calc(var(--bot) + 10px) calc(var(--pad) + 8px);
+  background: radial-gradient(
+    ellipse 100% 100% at 0 100%,
+    rgb(22 14 9 / 0.62),
+    rgb(22 14 9 / 0.3) 45%,
+    transparent 72%
+  );
+  color: #fff;
+  line-height: 1;
+  pointer-events: none;
+  text-shadow:
+    0 1px 3px rgb(0 0 0 / 0.45),
+    0 0 22px rgb(0 0 0 / 0.35);
+}
+body[data-state='replay'] #mark:not([hidden]) {
+  display: grid;
+}
+#mark p:not(#stats) {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  align-items: center;
+  gap: 7px 14px;
+}
+#mark b {
+  font-weight: 900;
+  font-size: clamp(44px, 5.4vw, 76px);
+  line-height: 0.86;
+  padding-top: 0.12em;
+  letter-spacing: -0.035em;
+  font-variant-numeric: tabular-nums;
+}
+#mark em {
+  justify-self: start;
+  padding: 7px 12px 5px;
+  border-radius: 20px;
+  background: #ff6a14;
+  font-style: normal;
+  font-weight: 700;
+  font-size: 15px;
+  text-shadow: none;
+  white-space: nowrap;
+  visibility: hidden;
+}
+#mark.in em {
+  visibility: visible;
+  animation: land 0.42s cubic-bezier(0.3, 1.5, 0.5, 1) backwards;
+}
+#mark.in #markRich {
+  animation-delay: 0.16s;
+}
+@keyframes land {
+  0% {
+    opacity: 0;
+    transform: scale(2.1) rotate(-7deg);
+  }
+  100% {
+    opacity: 1;
+    transform: none;
+  }
+}
+#mark span {
+  grid-column: 1 / -1;
+  font-size: clamp(15px, 1.4vw, 19px);
+}
+#stats {
+  font-size: 15px;
+  opacity: 0.9;
+}
+#stats:empty {
+  display: none;
+}
+/* Upright phones: side by side in the sky, above whatever panel is at the bottom. */
+@media (max-width: 640px) {
+  #mark {
+    top: 0;
+    right: 0;
+    bottom: auto;
+    grid-template-columns: auto auto;
+    justify-content: space-between;
+    align-items: start;
+    gap: 6px 12px;
+    padding: calc(var(--top) + 46px) calc(var(--pad) + 6px) 60px;
+    background: linear-gradient(rgb(22 14 9 / 0.58), rgb(22 14 9 / 0.3) 60%, transparent);
+  }
+  #mark p:not(#stats) {
+    grid-template-columns: auto;
+    gap: 5px;
+  }
+  #mark b {
+    font-size: 36px;
+  }
+  #mark em {
+    order: 3;
+    font-size: 13px;
+    padding: 5px 9px 3px;
+  }
+  #mark span {
+    font-size: 14px;
+    max-width: 44vw;
+  }
+  #stats {
+    grid-column: 1 / -1;
+    font-size: 14px;
+  }
+}
+@media (max-height: 460px) {
+  #mark {
+    gap: 10px;
+    padding: 50px 40px calc(var(--bot) + 6px) calc(var(--pad) + 4px);
+  }
+  #mark b {
+    font-size: 36px;
+  }
+  #mark em {
+    font-size: 13px;
+    padding: 5px 9px 3px;
+  }
+  #mark span {
+    font-size: 14px;
+  }
+  #stats {
+    font-size: 13px;
+    max-width: 38vw;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  #mark.in em {
+    animation: none;
+  }
+}
+/* Sending your ghost to a friend. */
+#duel {
+  width: min(480px, calc(100vw - 32px));
+  max-height: calc(100dvh - 24px);
+  padding: 24px;
+}
+#duel[open] {
+  display: grid;
+  gap: 14px;
+}
+#duel > p {
+  line-height: 1.35;
+}
+/* The picture that comes with the link. The numbers hold its place until it is there. */
+#record {
+  position: relative;
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 26px;
+  align-content: center;
+  aspect-ratio: 1200 / 630;
+  border-radius: 14px;
+  overflow: hidden;
+  background: #1c1613;
+  color: #fff;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+}
+#record b {
+  font-weight: 900;
+  font-size: 40px;
+  letter-spacing: -0.03em;
+}
+#duelPic {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  opacity: 0;
+}
+#duelPic.on {
+  opacity: 1;
+  transition: opacity 0.25s;
+}
+#duelWorth {
+  color: #ffb27d;
+}
+#duel label {
+  display: grid;
+  gap: 5px;
+  font-size: 14px;
+}
+#duel label span {
+  display: flex;
+  gap: 8px;
+}
+#duel input {
+  width: 100%;
+  min-width: 0;
+  min-height: 46px;
+  padding: 9px 13px 6px;
+  border: 1.5px solid rgb(22 24 26 / 0.22);
+  border-radius: 13px;
+  background: #fff;
+  color: var(--ink);
+  font-size: 17px;
+  text-overflow: ellipsis;
+  -webkit-user-select: text;
+  user-select: text;
+}
+#duel input:focus {
+  outline: 2px solid #e85500;
+  outline-offset: -1px;
+}
+#duelLink {
+  font-size: 15px;
+}
+#duel .main {
+  flex: none;
+  width: 108px;
+  margin: 0;
+}
+#duel .main.ok {
+  background: #16703c;
+}
+#duelSaid:empty {
+  display: none;
+}
+#duelSaid {
+  color: #16703c;
+}
+#duel form {
+  margin: 0;
+}
+#duelTitle:focus {
+  outline: none;
+}
+/* Phones on their side: the record on the left, the link on the right. */
+@media (max-height: 460px) and (min-width: 600px) {
+  #duel {
+    width: min(720px, calc(100vw - 32px));
+    max-height: calc(100dvh - 16px);
+    padding: 18px;
+  }
+  #duel[open] {
+    grid-template-columns: 1fr 1fr;
+    gap: 10px 20px;
+    align-content: start;
+  }
+  #duel > :is(h2, p:not(#duelSaid), #record) {
+    grid-column: 1;
+  }
+  #duel > :is(label, #duelSaid, form) {
+    grid-column: 2;
+  }
+  #duelTitle {
+    grid-row: 1;
+  }
+  #duelLine {
+    grid-row: 2;
+  }
+  #record {
+    grid-row: 3 / span 2;
+    align-self: start;
+  }
+  #duel label:first-of-type {
+    grid-row: 1 / span 2;
+  }
+  #duel label:last-of-type {
+    grid-row: 3;
+  }
+}
+
+/* Three things to try on the way, under the clock. Clear for the first seconds, then faint; one that is done lights up and pays. */
+#tasks {
+  position: absolute;
+  left: calc(var(--pad) + 8px);
+  top: calc(var(--top) + 82px);
+  width: 252px;
+  color: #fff;
+  font-size: 15px;
+  line-height: 1.25;
+  text-shadow:
+    0 1px 2px rgb(0 0 0 / 0.6),
+    0 0 12px rgb(0 0 0 / 0.45);
+}
+/* A breath of shade, for bright clouds. */
+#tasks::before {
+  content: '';
+  position: absolute;
+  z-index: -1;
+  inset: -34px -44px -34px -60px;
+  background: radial-gradient(closest-side, rgb(22 14 9 / 0.42), rgb(22 14 9 / 0.26) 50%, transparent);
+}
+#tasks p {
+  margin-bottom: 7px;
+  font-size: 13px;
+}
+#tasks ul {
+  list-style: none;
+  padding: 0;
+  display: grid;
+  gap: 6px;
+}
+#tasks li {
+  position: relative;
+  padding-left: 21px;
+}
+#tasks li::before {
+  content: '';
+  position: absolute;
+  left: 1px;
+  top: 0.17em;
+  width: 11px;
+  height: 11px;
+  border: 1.5px solid currentColor;
+  border-radius: 50%;
+}
+#tasks li b {
+  margin-left: 7px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+#tasks li b:empty {
+  display: none;
+}
+#tasks li.done {
+  color: #b9f2cf;
+}
+#tasks li.done::before {
+  top: 0.05em;
+  left: 4px;
+  width: 6px;
+  height: 11px;
+  border-width: 0 2.5px 2.5px 0;
+  border-radius: 0;
+  rotate: 42deg;
+}
+#tasks :is(p, li) {
+  animation: settle 7s ease-out forwards;
+}
+#tasks li.done {
+  animation: ticked 4.5s ease-out forwards;
+}
+@keyframes settle {
+  0%,
+  75% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0.68;
+  }
+}
+@keyframes ticked {
+  0% {
+    opacity: 1;
+    transform: translateX(0);
+  }
+  4% {
+    transform: translateX(9px);
+  }
+  12%,
+  75% {
+    opacity: 1;
+    transform: none;
+  }
+  100% {
+    opacity: 0.8;
+  }
+}
+body:is([data-state='count'], [data-state='watch']) #tasks {
+  display: none;
+}
+/* Upright phones: the partners and the questions need that place first. */
+@media (max-width: 640px) {
+  #tasks {
+    top: calc(var(--top) + 104px);
+    width: 240px;
+    font-size: 14px;
+    transition: opacity 0.3s;
+  }
+  body:has(#crew.on) #tasks,
+  .asked #tasks {
+    opacity: 0;
+    transition: none;
+  }
+}
+@media (max-height: 460px) {
+  #tasks {
+    top: calc(var(--top) + 60px);
+    width: 200px;
+    font-size: 13px;
+  }
+  #tasks p {
+    margin-bottom: 4px;
+    font-size: 12px;
+  }
+  #tasks ul {
+    gap: 3px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  #tasks li.done {
+    animation: none;
+  }
 }

@@ -271,6 +271,10 @@ export class Props {
     this.root.userData.moving = true;
     this.clear();
   }
+  /** One batch for each kind of thing. */
+  get batches() {
+    return Object.values(this.inst) as THREE.InstancedMesh[];
+  }
   remove() {
     this.root.removeFromParent();
     for (const o of Object.values(this.inst)) o!.dispose();

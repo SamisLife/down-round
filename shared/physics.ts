@@ -6,6 +6,7 @@ import type { Gate } from './course.ts';
 import { candleAt, coinAt, coinDown, sheetAt } from './course.ts';
 import { LEFT, STAKE } from './terms.ts';
 import { STRIKES } from './questions.ts';
+import { fallCost, pay } from './match.ts';
 
 export const TICK = 1 / 60;
 /** Bump this when a change makes old times unfair: each course version has its own leaderboard. */
@@ -77,10 +78,13 @@ export const BIKE = {
 export const RUNUP = 1;
 const SPIN = 8.2,
   FLIP = 8.4,
+  /** A second one goes faster: you pull in tight. */ TIGHT = 12.2,
   TAU = Math.PI * 2;
 const G = 9.81,
   RIDER_R = 0.36,
+  /** Half a bike and a little: how far off to the side still counts as over it. */ LEAP = 0.65,
   CRASH_TIME = 1.25,
+  MATCH_CRASH = 2.1, // long enough to see it, and with getting up again about three seconds
   CONTACT = 0.05,
   CAR_H = 1.45,
   CHAIN_TIME = 4.5,
@@ -173,8 +177,7 @@ export class Sim {
   private fromPts = 0;
   private stage = false;
   private big = false;
-  private leaps = 0;
-  private leapt = '';
+  /** What this jump has cleared so far, and how many of each. */ private leapt = new Map<string, number>();
   private sprung = false;
   /** Fell into the cardboard box. */ boxed = false;
   private mark = -9;
@@ -188,6 +191,9 @@ export class Sim {
   private bendClean = true;
 
   /** One fall ends the run: no getting up. */ final = false;
+  /** A match with friends: a fall costs time and money, and you ride on. */ match = false;
+  /** Points the last fall took. */ lost = 0;
+  /** In a match: how many seconds ago the first of the others was at this spot. 0: nobody was yet. */ behind = 0;
   /** What put you on the ground, and which one of them (1000 and up: traffic). */ why: Why | '' = '';
   hitId = -1;
   /** The interview: which door you took at each question (-1: none of them), and how many were wrong. */ answers: {
@@ -416,9 +422,9 @@ export class Sim {
 
   // ---------- in the air ----------
   private takeoff(inp: Input) {
-    this.from = this.leapt = '';
+    this.from = '';
     this.stage = this.big = false;
-    this.leaps = 0;
+    this.leapt.clear();
     this.sprung = false;
     for (const r of this.track.ramps)
       if (
@@ -452,7 +458,7 @@ export class Sim {
     const turn = (a: number, v: number, dir: number, rate: number, need: number, safe: boolean): [number, number] => {
       const part = ((Math.abs(a) % TAU) + TAU) % TAU,
         makes = !safe || (TAU - part) / rate < left + 0.08 || part / 8.5 < left - 0.24,
-        again = safe || Math.abs(a) < 3 || part > 0.6 || left > 0.8, // still holding after one flip: only go round again if there is time
+        again = safe || Math.abs(a) < 3 || part > 0.6 || left > (TAU - part) / TIGHT + 0.1, // still holding after one flip: go round again if there is time
         go = dir !== 0 && left > 0.24 && makes && again && (left > need || Math.abs(a) > 0.3),
         goal = TAU * Math.round(a / TAU + 0.12 * Math.sign(v)),
         to = go ? dir * rate : clamp((goal - a) * 11, -9.5, 9.5);
@@ -467,7 +473,10 @@ export class Sim {
       0.4,
       true,
     );
-    [this.flip, this.flipV] = turn(this.flip, this.flipV, !w.brake && inp.brake ? 1 : 0, FLIP, 0.68, false);
+    // Once round and still holding: as fast as it takes to come round again before the ground does.
+    const more = this.flip > TAU * 0.97 ? TAU - (this.flip % TAU) : 0,
+      pull = this.flip > TAU ? clamp(more / Math.max(0.05, left - 0.1), FLIP, TIGHT) : FLIP;
+    [this.flip, this.flipV] = turn(this.flip, this.flipV, !w.brake && inp.brake ? 1 : 0, pull, 0.68, false);
     this.whip = Math.max(this.whip, Math.abs(this.spin));
     const other =
         inp.brake || (!w.steer && Math.abs(inp.steer) > 0.3) || Math.abs(this.spin) + Math.abs(this.flip) > 0.2,
@@ -499,7 +508,7 @@ export class Sim {
       return false;
     }
     this.hopped = T > 0.3 ? 0.2 : 0;
-    const plain = this.sprung && !this.leaps && !this.onRoof && this.over < 0; // a jump over nothing
+    const plain = this.sprung && !this.leapt.size && !this.onRoof && this.over < 0; // a jump over nothing
     const turns = Math.round(Math.abs(this.spin) / TAU),
       flips = Math.round(this.flip / TAU),
       rough = err > 0.65 || this.stretch > 0.55,
@@ -518,8 +527,7 @@ export class Sim {
     if (this.from && T > 0.3) got.push([this.from, this.fromPts]);
     const demo = !!this.from && this.stage && T > 0.3;
     this.from = '';
-    if (this.leaps)
-      got.push([this.leaps > 1 ? `Over ${this.leaps} ${this.leapt}s` : `Over a ${this.leapt}`, 220 * this.leaps]);
+    for (const [what, n] of this.leapt) got.push([n > 1 ? `Over ${n} ${what}s` : `Over a ${what}`, 220 * n]);
     if (T > 0.72 && !this.sprung) got.push(['Air', Math.round(T * 8) * 10]);
     this.over = -1;
     // The slope catches you: speed along it is kept (falling onto a downhill gives some back), speed into it goes into arms and legs.
@@ -714,6 +722,10 @@ export class Sim {
     this.v *= 0.62;
     this.bumpV += 3;
   }
+  /** You went past somebody in the match who had been ahead of you. */
+  overtook(name: string) {
+    if (!this.crash) this.style('Passed', 300, 0.8, `Passed ${name}`);
+  }
   /** Anything done with style adds to a chain and buys a moment of extra power. */
   private style(name: string, pts: number, sprint = 0.25 + pts / 520, label = name) {
     if (this.finished) return;
@@ -725,7 +737,7 @@ export class Sim {
       sprint /= 1 + this.repeat;
     } else this.chain = Math.min(9, this.chain + 1);
     this.chainT = CHAIN_TIME;
-    const p = pts * Math.max(1, Math.min(5, this.chain));
+    const p = Math.round(pts * Math.max(1, Math.min(5, this.chain)) * (this.match ? pay(this.v, this.behind) : 1));
     this.score += p;
     this.boost = Math.min(1.5, Math.max(0, this.boost) + sprint);
     this.styles.push({ name: label, pts: p, chain: this.chain });
@@ -832,15 +844,17 @@ export class Sim {
       tall: number = CAR.h,
       name = '',
       what: Why = 'car',
+      reach = LEAP,
     ) => {
       const ds = l.s - cs,
         dd = l.d - cd;
       if (Math.abs(ds) > hs + 1.2 || Math.abs(dd) > hd + 1.6) return;
       const inside = Math.abs(ds) < hs && Math.abs(dd) < hd;
       if (tall && high > tall) {
-        if (inside && this.air && !this.passed.has(id)) {
-          this.leaps++;
-          this.leapt =
+        // Any part of the bike over any part of it is a jump over it. Straight over the middle is rare at an angle.
+        const over = inside || (Math.abs(ds) < 0.35 && Math.abs(dd) < hd + reach);
+        if (over && this.air && this.once(-id)) /* also if you brushed it on the way up */ {
+          const thing =
             what === 'dasher'
               ? 'Dasher'
               : what === 'cart'
@@ -850,8 +864,9 @@ export class Sim {
                   : what === 'bear' || what === 'bull'
                     ? what
                     : 'desk';
+          this.leapt.set(thing, (this.leapt.get(thing) ?? 0) + 1);
         }
-        if (inside) this.passed.add(id);
+        if (over) this.passed.add(id);
         return;
       }
       if (!tall && high > CAR_H - 0.45 && this.air) {
@@ -940,6 +955,7 @@ export class Sim {
           bounds.h,
           c.beast === 'bull' ? 'Bull run' : 'Beat the bear',
           c.beast,
+          c.pen ? 0 : LEAP, // the bell throws everybody past the ones in the pen
         );
       } else if (c.cart) hit(cs, tr.carD(c, this.t), cv, id, CART.hs, CART.hd, CART.h, 'Dodged a cart', 'cart');
       else if (c.whale) hit(cs, c.d, cv, id, CAR.hs, CAR.hd, CAR.h, 'Overtook a whale', 'whale');
@@ -1086,7 +1102,11 @@ export class Sim {
     this.impact ??= this.contact(0, 0, 0);
     this.why = why;
     this.twist = wrap(this.twist + this.spin + this.steer * 0.05);
-    this.crash = CRASH_TIME;
+    this.crash = this.match ? MATCH_CRASH : CRASH_TIME;
+    if (this.match) {
+      this.lost = fallCost(this.score);
+      this.score -= this.lost;
+    }
     this.leanV = this.bumpV = this.load = 0;
     this.crashes++;
     this.crashSpin = 0;
@@ -1137,6 +1157,11 @@ export class Sim {
     if (this.crash <= 0) {
       this.crash = 0;
       this.grace = 1.3;
+      if (this.match) {
+        // Three wrong answers or three bad term sheets put you down once, not at every one after that.
+        if (this.wrong >= STRIKES) this.wrong = 0;
+        if (this.own <= LEFT) this.own = 100;
+      }
       this.twist = wrap(this.yaw + this.crashSpin - dir);
       this.travel = dir;
       this.yaw = dir + this.twist;

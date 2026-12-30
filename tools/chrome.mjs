@@ -12,11 +12,12 @@ export async function open({ url, width = 1280, height = 720, dpr = 1, touch = f
     args: ['--autoplay-policy=no-user-gesture-required', '--mute-audio', ...args],
     defaultViewport: { width, height, deviceScaleFactor: dpr, hasTouch: touch, isMobile: touch },
   });
+  process.once('exit', () => browser.process()?.kill()); // a script that stops half-way must not leave Chrome running
   const page = await browser.newPage();
   const errors = [];
   page.on('pageerror', (e) => errors.push(String(e)));
   page.on('console', (m) => {
-    if (m.type() === 'error') errors.push(m.text());
+    if (m.type() === 'error' || /GL_INVALID|WebGL: too many errors/.test(m.text())) errors.push(m.text()); // a draw WebGL refuses is a hole in the picture
   });
   await page.goto(url, { waitUntil: 'load' });
   await page.waitForFunction(() => document.body.dataset.state !== 'loading', { timeout: 30000 });

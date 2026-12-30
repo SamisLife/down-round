@@ -10,6 +10,7 @@ class Batch {
   private matrices: Float32Array;
   private colors?: Float32Array;
   private count = 0;
+  private clipped = false;
   readonly mesh: THREE.InstancedMesh;
   private readonly moving: boolean;
   private readonly padding: number;
@@ -86,7 +87,8 @@ class Batch {
     this.count = n;
     mesh.count = kept;
     if (!kept) mesh.visible = false;
-    else this.swap();
+    this.clipped = true;
+    if (kept) this.swap();
     return true;
   }
 
@@ -97,16 +99,24 @@ class Batch {
     const m = instanceMatrix.array;
     instanceMatrix.array = this.matrices;
     this.matrices = m as Float32Array;
-    instanceMatrix.needsUpdate = true;
+    this.send(instanceMatrix);
     if (instanceColor && this.colors) {
       const c = instanceColor.array;
       instanceColor.array = this.colors;
       this.colors = c as Float32Array;
-      instanceColor.needsUpdate = true;
+      this.send(instanceColor);
     }
   }
 
+  // Only what will be drawn has to reach the GPU.
+  private send(a: THREE.InstancedBufferAttribute) {
+    a.clearUpdateRanges();
+    if (this.clipped) a.addUpdateRange(0, this.mesh.count * a.itemSize);
+    a.needsUpdate = true;
+  }
+
   restore() {
+    this.clipped = false;
     if (this.mesh.count) this.swap();
     this.mesh.visible = true;
     this.mesh.count = this.count;
@@ -123,6 +133,10 @@ export class Visibility {
 
   add(mesh: THREE.InstancedMesh, moving = false, padding = 0) {
     this.batches.push(new Batch(mesh, moving, padding));
+  }
+
+  remove(mesh: THREE.InstancedMesh) {
+    this.batches = this.batches.filter((b) => b.mesh !== mesh);
   }
 
   clip(cam: THREE.Camera) {

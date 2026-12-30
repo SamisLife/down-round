@@ -33,23 +33,41 @@ Two YC partners ride with you, drawn at random each run from the list in `src/pa
 
 One fall ends the run: nothing is saved, you start again from the top, and a partner emails you about it. There is a set of letters for each thing you can hit (partner, Dasher, parked car, wall, bridge railing, office wall, pole, tree, desk, coin, investors, cart, whale, bear, bull, red candle), for three wrong answers, for three bad term sheets, and for a bad landing. They are in `FALLS` in `src/place.ts` and always say they are a parody. The notification and the email look like Gmail (`ping`, `inbox` and `letter` in `src/ui.ts`), so that anyone knows at a glance what they are looking at. `Sim.why` says what it was. In a live room a fall puts you out of that race.
 
+Once you are down, your time and valuation stand over the replay, beside the email (`mark` in `src/ui.ts`), with a badge for a new best and the rider just above you on the leaderboard. Best times and valuations are kept on the device. "Challenge a friend" opens a menu with a link to your ghost.
+
+A challenge link has its own picture for chat apps and social networks: a backflip on that level, with the rider's name, time and valuation over it (`server/card.ts`, at `/card/ID.jpg`). The backgrounds and the letters are made by `tools/bake-cards.mjs`, so the server needs no fonts. If the ride is gone, the link shows the picture of the game itself.
+
+### With friends
+
+"Race your friends" on the title opens a room and gives you a link. You can ride about while they arrive, and the one who opened the room starts the match once somebody is there. A match is all five levels in a row, and the highest valuation at the IPO wins. The rules are in `shared/match.ts`, the server side in `server/rooms.ts`:
+
+- Your valuation carries over from level to level, and the IPO counts double.
+- Everything on the road pays by how fast you are going and by who gets there first (`pay`): plain at 34 mph, up to 1.3 times that when faster, and 5% less for every second you come after the first rider at that spot, down to half. Going past somebody who was ahead of you pays too, once per level and friend. Getting down first is worth 1500 points, for the others 1200 less 40 for every second.
+- A fall costs a fifth of what you made on that level (at least 400 points) and about three seconds. Then you ride on.
+- Time stops for nobody. In a hidden tab, or on a page that hangs, the bike rolls on with nobody at the bars (`unattended` in `src/game.ts`).
+- Whoever is down, or comes in half-way, rides along behind a friend who is still on the road (`look` in `src/game.ts`).
+- Once the first rider is down, the others have a minute. The next level starts when everybody is ready, or after 17 seconds.
+- Whoever loses the connection or loads the page again keeps their seat for 20 seconds. Whoever comes in half-way starts level with the last.
+- AI boom and Down round, the headline, are left out: they change what a dollar is worth. So are the two partners, and on level 4 the investors who ride after you.
+- The room remembers who won, for the rematch. A ride without a fall also counts for your own best time and the leaderboard.
+
 It is a fan-made parody, not affiliated with Y Combinator or the companies shown. Logos are paths from [Simple Icons](https://simpleicons.org) (CC0 files; the trademarks belong to the companies). The street, heights and buildings are real. Invented: the inside of the office, and its place across the end of the ride (the real one stands beside the street). The bridge deck's height is drawn straight between its two ends, because the survey has the freeway below it.
 
 ## Controls
 
-|                                   | Keyboard               | Touch                       |
-| --------------------------------- | ---------------------- | --------------------------- |
-| Start                             | WASD, arrows, or enter | tap the button              |
-| Steer                             | arrows or A / D        | hold the left or right side |
-| Tuck (faster)                     | up or W                | let go                      |
-| Brake                             | down or S              | hold both sides             |
-| Jump: Dashers, desks, parked cars | space                  | swipe up                    |
-| In the air: spin                  | left / right           | hold a side                 |
-| Backflip off a ramp               | hold down or S up it   | hold both sides up it       |
-| Superman off a ramp               | hold up or W up it     |                             |
-| Back to the menu                  | Esc                    | the cross, top left         |
-| Restart, sound, FPS counter       | R, M, F                |                             |
-| After a ride: go again, or go on  | space or enter         | the orange button           |
+|                                   | Keyboard                     | Touch                       |
+| --------------------------------- | ---------------------------- | --------------------------- |
+| Start                             | WASD, arrows, space or enter | tap the button              |
+| Steer                             | arrows or A / D              | hold the left or right side |
+| Tuck (faster)                     | up or W                      | let go                      |
+| Brake                             | down or S                    | hold both sides             |
+| Jump: Dashers, desks, parked cars | space                        | swipe up                    |
+| In the air: spin                  | left / right                 | hold a side                 |
+| Backflip off a ramp               | hold down or S up it         | hold both sides up it       |
+| Superman off a ramp               | hold up or W up it           |                             |
+| Back to the menu                  | Esc                          | the cross, top left         |
+| Restart, sound, FPS counter       | R, M, F                      |                             |
+| After a ride: go again, or go on  | space or enter               | the orange button           |
 
 While the game loads, the "Drop in" button is the progress bar (`src/loading.ts`): first the code, then the files by the byte, the shaders, and the street piece by piece. It opens only when everything on and beside the road is built, lit and drawn once (`boot` in `src/game.ts`); only sharper versions of pictures that are already there come later. If you add or change a file that must load first, a test tells you to update the total.
 
@@ -61,7 +79,7 @@ On the road one key shows at a time, when it is useful, until you have used it (
 
 - `/?ghost=<id>`: race that run. The server puts the ghost and the "Beat Casey's 0:42" preview in the page itself.
 - `/#g=...`: used when the server is unreachable. The link holds the whole ghost, so it also works on static hosting.
-- `/?room=<CODE>`: live room, up to 8 riders.
+- `/?room=<CODE>`: a match with friends, up to 8 riders.
 - `/?ghost=<id>&level=2`: the same on another level.
 - Any other address, such as the old `/20th`, leads to `/` and keeps its ghost or room.
 - `?level=2` to `5` opens that level once it is unlocked (always with `?debug`). `?news=winter`, `rush`, `ai` or `down` picks the headline, empty for none.
@@ -143,7 +161,7 @@ Bins, cones, boxes and barriers work the same way: the whole tumble is worked ou
 
 ## Style
 
-Tricks, near misses, fast clean bends and car hops score points and give a short sprint, so riding with style is also faster. A trick from a plain jump earns almost nothing unless you clear something. Different moves in a row build a chain (up to ×5); a repeat earns less. Goals live in `src/goals.ts` and are stored on the device.
+Tricks, near misses, fast clean bends and car hops score points and give a short sprint, so riding with style is also faster. A trick from a plain jump earns almost nothing unless you clear something. Different moves in a row build a chain (up to ×5); a repeat earns less. Each ride has three optional goals, all tricks that nobody has to do (`src/goals.ts`), at the side of the screen and again in the email. One counts and pays its bonus the moment it is done, even if you fall later; the next ride brings a new one in its place. Once all are done they come round again. They are kept on the device. Matches have none, as they would pay everybody differently.
 
 ## Quality levels
 

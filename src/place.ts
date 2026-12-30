@@ -1,6 +1,7 @@
 // Every word on the page that belongs to 20th Street: names, prices, and the emails.
 import type { HillId, Level, News } from '../shared/course.ts';
 import { board } from '../shared/course.ts';
+import { money } from '../shared/money.ts';
 import type { Why } from '../shared/physics.ts';
 import type { Tally } from './goals.ts';
 
@@ -55,11 +56,7 @@ export const listing = (v: number) => {
           : `${Math.max(1, Math.round(n / 1e3))},000`,
   };
 };
-export const money = (v: number) => {
-  const [d, u] = v >= 1e12 ? [1e12, 'T'] : v >= 1e9 ? [1e9, 'B'] : v >= 1e6 ? [1e6, 'M'] : [1e3, 'K'],
-    n = v / d;
-  return `$${n >= 100 ? Math.round(n) : n >= 10 ? n.toFixed(n % 1 < 0.05 ? 0 : 1) : n.toFixed(u === 'K' ? 0 : 1)}${u}`;
-};
+export { money };
 export const stage = (v: number) =>
   v >= 1e10 ? 'Decacorn' : v >= 1e9 ? 'Unicorn' : v >= 1e7 ? 'Ramen Profitable' : '';
 const next = (v: number) =>

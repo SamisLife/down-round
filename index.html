@@ -22,6 +22,7 @@
   <div id="limit"><b id="mph">0</b><small>mph</small></div>
   <div id="line"><i id="dots"></i></div>
   <div id="own"></div>
+  <div id="tasks" hidden></div>
   <div id="score"><b id="pts"></b><span id="mult"></span></div>
   <div id="trick"><b id="trickName"></b><span id="trickPts"></span><i><s></s></i></div>
   <svg id="jump" viewBox="-15 -22 30 44"><path d="M-10 18 0 9 10 18"/><path d="M-10 5 0-4 10 5"/><path d="M-10-8 0-17 10-8"/></svg>
@@ -158,30 +159,48 @@
 </script>
 
 <nav id="bar">
-  <button id="live" type="button">Race a batch</button>
+  <button id="live" type="button">Race your friends</button>
   <button id="boardBtn" type="button">Leaderboard</button>
   <button id="mute" type="button" aria-pressed="false">Sound on</button>
 </nav>
 
-<section id="lobby" class="plate" hidden aria-label="Live room">
-  <h2><span id="roomKind">Batch</span> <b id="roomCode"></b></h2>
-  <div id="roomLevels" class="levels" role="group" aria-label="Level"></div>
+<section id="lobby" class="plate" hidden aria-labelledby="roomTitle">
+  <h2 id="roomTitle">Race your friends</h2>
+  <p id="roomLine"></p>
+  <label id="roomNick">Riding as<input id="roomName" maxlength="18" autocomplete="nickname" spellcheck="false" enterkeyhint="done"></label>
   <ol id="peers"></ol>
-  <button id="roomGo" class="main" type="button">Start the race</button>
-  <div class="row"><button id="roomCopy" type="button">Copy invite link</button><button id="roomLeave" type="button">Leave</button></div>
+  <button id="roomGo" class="main" type="button">Copy invite link</button>
+  <div class="row"><button id="roomWarm" type="button">Warm up</button><button id="roomWatch" type="button" hidden>Watch</button><button id="roomCopy" type="button">Invite</button><button id="roomLeave" type="button">Leave</button></div>
+</section>
+<button id="call" type="button" hidden></button>
+<div id="watch" hidden><button id="watchBack" type="button" aria-label="The friend before">‹</button><p><i id="watchDot"></i><b id="watchName"></b><span id="watchLine"></span></p><button id="watchNext" type="button" aria-label="The next friend">›</button><button id="watchReady" type="button"></button><button id="watchTable" type="button">Standings</button></div>
+
+<!-- What you did, over the replay: the email beside it stays a letter. -->
+<section id="mark" hidden aria-label="Your score">
+  <p><b id="markTime"></b><em id="markFast" hidden>New best</em><span id="markTimeNote"></span></p>
+  <p><b id="markWorth"></b><em id="markRich" hidden>New best</em><span id="markWorthNote"></span></p>
+  <p id="stats"></p>
 </section>
 
 <section id="done" class="plate" hidden aria-label="Your result">
   <h2 id="verdict"></h2>
   <p id="final"></p>
   <button id="cta" type="button" hidden></button>
-  <p id="stats"></p>
   <ul id="goals"></ul>
   <label for="name">Riding as</label><input id="name" maxlength="18" autocomplete="nickname" spellcheck="false" enterkeyhint="done">
   <button id="share" class="main" type="button">Challenge a friend</button>
   <div class="row"><button id="clip" type="button" disabled>Filming your clip</button><button id="again" type="button">Ride again</button></div>
 </section>
 
+<dialog id="duel" aria-labelledby="duelTitle">
+  <h2 id="duelTitle" tabindex="-1" autofocus>Challenge a friend</h2>
+  <p id="duelLine"></p>
+  <div id="record"><img id="duelPic" width="1200" height="630" alt="The picture that comes with your link"><b id="duelTime"></b><b id="duelWorth"></b></div>
+  <label>From<input id="duelName" maxlength="18" autocomplete="nickname" spellcheck="false" enterkeyhint="done"></label>
+  <label>Your link<span><input id="duelLink" readonly aria-label="Challenge link"><button id="duelCopy" class="main" type="button">Copy</button></span></label>
+  <p id="duelSaid" role="status"></p>
+  <form method="dialog" class="row"><button id="duelShare" type="button" hidden>Share</button><button>Close</button></form>
+</dialog>
 <dialog id="board" aria-labelledby="boardTitle"><h2 id="boardTitle">20th St leaderboard</h2><ol id="rows"></ol><p id="boardNote"></p><form method="dialog"><button class="main">Close</button></form></dialog>
 <p id="credit">Map © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap contributors</a>. Elevation: USGS<span id="fine">A fan-made parody. Not affiliated with Y Combinator or the companies shown; their logos belong to them.</span></p>
 <div id="ping" role="status"></div>

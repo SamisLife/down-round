@@ -201,6 +201,7 @@ export class World {
     w.rotateX(-Math.PI / 2);
     const water = new THREE.Mesh(w, waterMat());
     water.position.y = 0.2;
+    water.renderOrder = 90; // nearly all of the bay is behind the street: drawn after it, the hidden part costs nothing
     this.root.add(water);
   }
 
@@ -268,6 +269,7 @@ export class World {
       g.boundingSphere = b.getBoundingSphere(new THREE.Sphere());
       const o = new THREE.Mesh(g, m);
       o.name = `ground-${key}`;
+      o.renderOrder = 80; // it runs on under the road and the houses
       this.root.add(o);
     }
   }

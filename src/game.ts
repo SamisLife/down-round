@@ -3,7 +3,7 @@ import { parseHill } from '../shared/hill.ts';
 import { Track, type Loc } from '../shared/track.ts';
 import { JUMP_REST, Sim, TICK, type Input } from '../shared/physics.ts';
 import { drive } from '../shared/bot.ts';
-import { goals, type Tally } from './goals.ts';
+import { BONUS, goals, type Tally, type Task } from './goals.ts';
 import {
   F_TUCK,
   GHOST_HZ,
@@ -34,11 +34,22 @@ import { Quality } from './quality.ts';
 import { Tracks } from './tracks.ts';
 import { planReplay, type Shot } from './replay.ts';
 import { ClipRecorder } from './clip.ts';
-import { shareLink, shareVideo } from './sharing.ts';
-import { Room, challengeFromUrl, challengeLink, me, net, type Challenge, type Posted } from './net.ts';
-import { $, clock, ui, type State } from './ui.ts';
-import { LEVEL, PAPER, PLACE, email, fall, rejection, worth, type Crash, type Letter } from './place.ts';
+import { canShare, copyField, shareLink, shareSheet, shareVideo } from './sharing.ts';
+import {
+  Room,
+  challengeFromUrl,
+  cardOf,
+  challengeLink,
+  me,
+  net,
+  type Challenge,
+  type Posted,
+  type RoomState,
+} from './net.ts';
+import { $, clock, ui, type Feat, type State } from './ui.ts';
+import { LEVEL, PAPER, PLACE, email, fall, money, rejection, worth, type Crash, type Letter } from './place.ts';
 import { LEVELS, board, newsOf, popAt, type Level, type News } from '../shared/course.ts';
+import { LEVEL_WITH, MIN_PLAYERS, SPREAD, Splits, nextLevel, slot } from '../shared/match.ts';
 import { Guidance } from './guidance.ts';
 import { build, fetchBlob, fetchBytes, progress } from './loading.ts';
 import { Snow } from './world/snow.ts';
@@ -107,6 +118,8 @@ export class Game {
   private challenge: Challenge | null = null;
   private chosen: Challenge | null = null;
   private posted: Posted | null = null;
+  /** On its way to the leaderboard. */
+  private posting: Promise<unknown> | null = null;
   private run: Ghost | null = null;
   private coast = 0;
   private shots: Shot[] = [];
@@ -116,8 +129,23 @@ export class Game {
   private replayLoc = loc0(0);
   private room: Room | null = null;
   private peers = new Map<number, Peer>();
+  /** When the level began, on the wall clock (`Date.now`): in a match time does not stop for anybody. */
   private goAt = 0;
+  private hiddenAt = 0;
+  private pulse = 0;
+  private cuts = new Splits(0);
+  /** Whose ride you are watching, how long that has been over, and whether you would rather see the standings. */
+  private watching = 0;
+  private lull = 0;
+  private aside = false;
+  private seen = { score: 0, falls: 0 };
+  /** Where you line up with your friends, in metres from the middle of the road. */
   private lane = 0;
+  /** Riding about while the friends come in: nothing counts. */
+  private warming = false;
+  /** How your ride in this level ended, until the server has it. */
+  private done: { k: 'fin'; t: number; p: number; f: number; at: number } | null = null;
+  private rows = 0;
   private lastBeep = 9;
   /** Which level you are on, today's headline, and the number that settles everything random in the run. */
   private level: Level = 1;
@@ -407,7 +435,7 @@ export class Game {
     this.chase?.lift(s === 'ready' || s === 'lobby' || s === 'replay', this.panel(s));
   }
   private panel(s: State) {
-    return s === 'replay' ? Math.min(0.62, $('done').offsetWidth / innerWidth) : 0;
+    return s === 'replay' ? Math.min(0.62, $(this.room ? 'lobby' : 'done').offsetWidth / innerWidth) : 0;
   }
 
   // ---------- levels and headlines ----------
@@ -518,9 +546,12 @@ export class Game {
   }
   /** Bins, cones and boxes for this level. They only move for the eye: a ride goes the same with or without them. */
   private litter() {
+    const seen = [this.world.visibility, this.sun.loose];
+    for (const o of this.props?.batches ?? []) for (const v of seen) v.remove(o);
     this.props?.remove();
     this.propsFor = this.level;
     const p = (this.props = new Props(this.track));
+    for (const o of p.batches) for (const v of seen) v.add(o, true);
     this.scene.add(p.root);
     p.onKnock = (kind, k, q) => {
       const at = this.you.down ? this.you.spot : this.sim,
@@ -681,6 +712,7 @@ export class Game {
       }
     }
     this.you.clear();
+    this.you.visible = true;
     this.props?.clear();
     this.chat.reset();
     this.guidance.gradedUntil = 0;
@@ -688,19 +720,27 @@ export class Game {
     this.pace = 1;
     ui.quiz(null);
     this.slow = 0;
-    this.sim = new Sim(this.track, this.room ? (this.lane - 3.5) * 1.15 : 0);
-    this.sim.final = true;
+    this.sim = new Sim(this.track, this.room ? this.lane : 0);
+    this.sim.final = !this.room;
+    this.sim.match = !!this.room;
     this.rec = new Recorder();
     this.near = [];
+    this.cuts = new Splits(this.track.start);
     this.best = { t: 0, pts: 0 };
     this.tally = { time: 0, score: 0, value: 0, bumps: 0, chain: 0, top: 0, got: new Map() };
+    // Not in a match: everybody has other goals there, and what they pay would decide it.
+    this.tasks = ride && !this.auto && !this.room ? goals.open(this.level) : [];
+    ui.tasks(this.tasks, true);
     this.acc = 0;
     this.hop = false;
     ui.chain(0, 0, 0);
     ui.hint('');
     ui.own(null);
     this.posted = null;
+    this.posting = null;
     this.run = null;
+    ui.mark(null);
+    ui.text('stats', '');
     this.lost = null;
     this.mail = null;
     ui.crew([]);
@@ -743,10 +783,7 @@ export class Game {
   start = () => {
     if (this.state === 'loading' || this.state === 'lobby' || this.state === 'count') return;
     this.sound.unlock();
-    if (this.state === 'replay' && this.room) {
-      this.lobby();
-      return;
-    }
+    if (this.room) return this.press();
     const fromTitle = this.state === 'ready';
     this.reset(true);
     this.chase.snap(this.target());
@@ -789,11 +826,14 @@ export class Game {
     $('go').addEventListener('click', this.start);
     $('esc').addEventListener('click', () => {
       $('esc').blur();
-      if (!this.room) this.toTitle();
+      this.back();
     });
     $('again').addEventListener('click', this.start);
     $('cta').addEventListener('click', this.onward);
+    let tabbed = false; // going from button to button with the keyboard
+    addEventListener('pointerdown', () => (tabbed = false), true);
     this.ctl.onKey = (k) => {
+      if (k === 'Tab') tabbed = true;
       if (k === 'KeyF') {
         $('fps').hidden = !$('fps').hidden;
         return;
@@ -802,24 +842,39 @@ export class Game {
         this.mute();
         return;
       }
-      if ($<HTMLDialogElement>('board').open) return;
+      if (document.querySelector('dialog[open]')) return;
       if (k === 'Tab' || k === 'Escape' || /^(Shift|Alt|Control|Meta)/.test(k)) {
-        if (k === 'Escape' && !this.room && this.state !== 'loading') this.toTitle();
+        if (k === 'Escape' && this.state !== 'loading') this.back();
+        return;
+      }
+      if (this.room) {
+        const on = document.activeElement instanceof HTMLButtonElement && tabbed;
+        if (this.state === 'watch' && /^(Key[AD]|Arrow(Left|Right))$/.test(k)) this.turn(/A|Left/.test(k) ? -1 : 1);
+        else if (this.state === 'lobby' && /^(Key[WASD]|Arrow(Up|Down|Left|Right)|Space)$/.test(k) && !on)
+          this.warmUp();
+        else if (k === 'Enter' && !on && (this.warming || /^(lobby|replay|watch)$/.test(this.state))) this.press();
+        else if (k === 'Space' && !on && this.state === 'replay' && performance.now() - this.mailed > 700) this.press();
         return;
       }
       if (this.state === 'ready') {
-        // The keys you ride with, and Enter for the button. Any other key may well be meant for the browser.
+        // The keys you ride with, space among them, and Enter for the button. Any other key may well be meant for the browser.
         const at = document.activeElement,
           busy = at instanceof HTMLButtonElement || at instanceof HTMLAnchorElement;
-        if (/^(Key[WASD]|Arrow(Up|Down|Left|Right))$/.test(k) || (k === 'Enter' && !busy)) this.start();
-      } else if (k === 'KeyR' && !this.room && this.state !== 'loading') this.start();
+        if (k === 'Space') {
+          // A button reached with Tab is pressed by space. One that was only clicked before lets go of it.
+          if (tabbed && at instanceof HTMLButtonElement) return;
+          if (at instanceof HTMLElement) at.blur();
+          this.ctl.takeHop(); // it starts the ride, it is not a jump as well
+          this.start();
+        } else if (/^(Key[WASD]|Arrow(Up|Down|Left|Right))$/.test(k) || (k === 'Enter' && !busy)) this.start();
+      } else if (k === 'KeyR' && this.state !== 'loading') this.start();
       else if (
         // Space too, as that is where your thumb is. Not at once: you may still be asking for a jump.
         (k === 'Enter' || (k === 'Space' && performance.now() - this.mailed > 700)) &&
         this.state === 'replay' &&
         !(document.activeElement instanceof HTMLButtonElement)
       ) {
-        if ($('cta').hidden || this.room) this.start();
+        if ($('cta').hidden) this.start();
         else this.onward();
       }
     };
@@ -835,35 +890,83 @@ export class Game {
     });
     $('roomGo').addEventListener('click', () => {
       this.sound.unlock();
-      this.room?.send({ k: 'go' });
+      $('roomGo').blur();
+      this.press();
+    });
+    $('roomWarm').addEventListener('click', () => {
+      this.sound.unlock();
+      $('roomWarm').blur();
+      this.warmUp();
+    });
+    $('call').addEventListener('click', () => {
+      $('call').blur();
+      if (this.hosting) this.press();
+      else this.back();
     });
     $('roomLeave').addEventListener('click', () => this.leave());
-    $('roomCopy').addEventListener(
-      'click',
-      () =>
-        void shareLink(
-          this.ctl.touch,
-          `${location.origin}/?room=${this.room?.state?.code ?? ''}`,
-          PLACE.race,
-          'Invite link copied',
-        ),
-    );
-    $('share').addEventListener('click', () => void this.shareRun());
+    $('roomWatch').addEventListener('click', () => this.watch());
+    $('watchBack').addEventListener('click', () => this.turn(-1));
+    $('watchNext').addEventListener('click', () => this.turn(1));
+    $('watchReady').addEventListener('click', () => {
+      $('watchReady').blur();
+      this.press();
+    });
+    $('watchTable').addEventListener('click', () => this.table());
+    $('roomCopy').addEventListener('click', () => {
+      $('roomCopy').blur();
+      this.invite();
+    });
+    const nick = $<HTMLInputElement>('roomName');
+    nick.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') nick.blur();
+    });
+    nick.addEventListener('change', () => {
+      if (!nick.value.trim()) return;
+      me.name = nick.value;
+      nick.value = me.name;
+      this.room?.send({ k: 'name', name: me.name });
+    });
+    $('share').addEventListener('click', () => this.shareRun());
     $('clip').addEventListener('click', () => void this.shareClip());
     const n = $<HTMLInputElement>('name');
     n.addEventListener('keydown', (e) => {
       if (e.key === 'Enter') n.blur();
     });
     n.addEventListener('change', () => {
-      me.name = n.value;
-      ui.to(me.name);
-      if (this.posted)
-        net.rename(this.posted, me.name).catch(() => ui.toast('Could not update the name on the leaderboard.'));
-      this.room?.send({ k: 'name', name: me.name });
+      this.rename(n.value);
     });
+    const from = $<HTMLInputElement>('duelName'),
+      link = $<HTMLInputElement>('duelLink');
+    from.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') from.blur();
+    });
+    from.addEventListener('change', () => {
+      if (from.value.trim()) this.rename(from.value);
+      from.value = me.name;
+      this.link();
+      this.said('');
+    });
+    link.addEventListener('focus', () => link.select());
+    $('duelPic').addEventListener('load', () => $('duelPic').classList.add('on'));
+    $('duelCopy').addEventListener('click', () => {
+      void copyField(link).then((ok) =>
+        ok
+          ? this.said('Now send it to somebody who thinks they are faster.')
+          : ui.toast('Press Ctrl or Cmd and C to copy'),
+      );
+    });
+    $('duelShare').addEventListener('click', () => void shareSheet(link.value, this.invitation));
     document.addEventListener('visibilitychange', () => {
       this.last = performance.now();
       if (this.sound.ctx) void (document.hidden ? this.sound.ctx.suspend() : this.sound.ctx.resume());
+      clearInterval(this.pulse);
+      if (document.hidden) {
+        this.hiddenAt = Date.now();
+        this.pulse = window.setInterval(() => this.unseen(), 100);
+      } else {
+        this.unseen();
+        if (this.matched && Date.now() - this.hiddenAt > 1500) ui.toast('You kept rolling while you were away', 2600);
+      }
     });
     $('view').addEventListener('webglcontextlost', (e) => {
       e.preventDefault();
@@ -944,7 +1047,7 @@ export class Game {
     } else {
       this.quality.calm = this.state === 'ready' || this.state === 'replay' || this.state === 'lobby';
       if (!this.resting) this.quality.frame(raw);
-      if (this.state === 'replay' || this.state === 'ready') {
+      if (this.state === 'replay' || this.state === 'ready' || this.state === 'lobby') {
         if (this.later.length) this.later.shift()!();
         else if (this.more.length) {
           share.ms = 2.5;
@@ -960,8 +1063,16 @@ export class Game {
       const pace =
         this.state === 'race' && !this.auto ? this.guidance.coach(this.sim, this.ctl.state, dt, !this.room) : 1;
       this.pace += (pace - this.pace) * Math.min(1, dt * (pace < this.pace ? 14 : 7));
-      this.ride(dt * k * (this.slow > 0 ? 1 : this.pace));
+      let step = dt * k * (this.slow > 0 ? 1 : this.pace);
+      if (this.matched) {
+        // In a match everybody is on the same clock, also a page that stood still for a while or cannot keep up.
+        const late = this.late - step;
+        if (late > 1) this.unattended(late);
+        else if (late > 0.1) step += late;
+      }
+      if (this.state === 'race' || this.state === 'coast') this.ride(step);
     } else if (this.state === 'replay') this.replay(dt);
+    else if (this.state === 'watch') this.look(dt);
     else if (this.state === 'count') this.counting(dt);
     else this.idle(dt, now);
     if (this.free) {
@@ -974,19 +1085,21 @@ export class Game {
       const at = this.track.locateGlobal(this.free[0], this.free[2]).s;
       if (this.state !== 'race' || Math.abs(at - this.sim.loc.s) > 30) this.world.update(at, this.sim.t);
     }
+    if (this.room && (this.state === 'replay' || this.state === 'lobby') && now - this.rows > 250) this.standings();
     this.snow.update(now / 1000, dt, this.cam, this.renderer.domElement.height);
     this.tracks.show(this.state === 'replay' ? this.filmT : Infinity, this.renderer.domElement.height);
     this.lens.carts = this.world.yc?.carts ?? [];
+    const star = this.state === 'watch' ? this.peers.get(this.watching) : undefined; // who the light is for
     const near = this.free
         ? this.track.locateGlobal(this.free[0], this.free[2]).s
         : this.state === 'replay'
           ? this.replayLoc.s
-          : this.sim.loc.s,
-      y = this.you.group.position;
+          : (star?.s ?? this.sim.loc.s),
+      y = (star?.rider ?? this.you).group.position;
     this.sun.near(near);
     {
       const h = shared.uHead.value,
-        a = this.state === 'replay' ? this.filmYaw : this.sim.yaw,
+        a = this.state === 'replay' ? this.filmYaw : (star?.view?.travel ?? this.sim.yaw),
         c = Math.cos(a),
         z = Math.sin(a),
         g = this.track.grade(near);
@@ -1090,11 +1203,14 @@ export class Game {
   }
   private sit = { v: 0 };
   private idle(dt: number, now: number) {
+    // Not in this level yourself: ride along with somebody as soon as the street is up.
+    if (this.state === 'lobby' && !this.aside && !this.more.length && this.watch()) return this.look(dt);
     const t = this.target();
     Rider.felled = this.world.yc?.down ?? null;
     this.poseYou(dt, t);
     for (const r of this.rivals) r.rider.visible = false;
-    for (const p of this.peers.values()) p.rider.visible = false;
+    if (this.room) this.riders.movePeers(this.peers, this.state, 0, dt);
+    else for (const p of this.peers.values()) p.rider.visible = false;
     if (this.world.yc) this.world.yc.thin = 0.42;
     this.chase.title(t, (now - this.t0) / 1000);
     this.world.update(t.s, 0);
@@ -1106,6 +1222,7 @@ export class Game {
     const s = this.sim;
     this.was = { v: s.v, score: s.score, airTime: s.airTime };
     s.step(i);
+    if (this.matched) this.rank();
     this.pack?.step(s);
     this.rec.capture(s);
     for (const m of this.mates) {
@@ -1211,6 +1328,61 @@ export class Game {
       m.rider.visible = Math.hypot(x - this.cam.position.x, z - this.cam.position.z) > 1.15;
     }
   }
+  /** One tick of your ride, and word of it to your friends. Without input: past the finish, rolling to a stop. */
+  private advance(inp: Input | null) {
+    const s = this.sim;
+    this.keep();
+    if (inp) {
+      inp.hop ||= this.hop;
+      this.hop = false;
+      this.tick(inp);
+      inp.hop = false;
+      this.chat4(s);
+    } else {
+      const d = drive(s);
+      d.tuck = false;
+      d.brake = s.loc.s > this.track.finish + 6;
+      this.tick(d);
+    }
+    if (s.events.length) this.events();
+    this.reddit();
+    if (this.room && s.tick % 4 === 0 && this.state !== 'replay') {
+      const f = snapshot(s);
+      this.room.send({
+        k: 's',
+        a: [s.t, f.x, f.z, f.h, f.yaw, f.lean, f.flags, s.v, f.flip ?? 0, s.score, s.crashes].map(
+          (v) => Math.round(v * 1000) / 1000,
+        ),
+      });
+    }
+  }
+  /** Riding in a match, where it counts. */
+  private get matched() {
+    return !!this.room && !this.warming && (this.state === 'race' || this.state === 'coast');
+  }
+  /** Seconds your ride is behind the clock of the match. */
+  private get late() {
+    return (Date.now() - this.goAt) / 1000 - this.sim.t - this.acc;
+  }
+  /** The tab is hidden, so nothing is drawn, but the match goes on: hands off the bars, and whatever is in the way is in the way. */
+  private unseen() {
+    if (!this.room || this.warming) return;
+    if (this.state === 'count' && Date.now() >= this.goAt) this.set('race');
+    if (this.matched && this.late > 0.05) this.unattended(this.late);
+  }
+  private unattended(sec: number) {
+    this.sound.unheard(() => {
+      for (let n = Math.floor(sec / TICK); n > 0 && this.matched; n--) {
+        this.advance(this.state === 'race' ? { steer: 0, tuck: false, brake: false } : null);
+        if (this.state === 'coast' && (this.coast -= TICK) <= 0) this.beginReplay();
+      }
+    });
+    this.acc = 0;
+    if (sec < 1) return;
+    this.you.clear();
+    if (this.matched) this.chase.snap(this.target());
+    this.lens.cut();
+  }
   private ride(dt: number) {
     const yc = this.world.yc;
     if (yc && yc.thin < 1) yc.thin = Math.min(1, yc.thin + dt * 0.4); // the fog rolls in as you drop in
@@ -1220,32 +1392,19 @@ export class Game {
     if (this.ctl.takeHop()) this.hop = true;
     while (this.acc >= TICK) {
       this.acc -= TICK;
-      this.keep();
-      if (inp) {
-        inp.hop ||= this.hop;
-        this.hop = false;
-        this.tick(inp);
-        inp.hop = false;
-        this.chat4(s);
-      } else {
-        const d = drive(s);
-        d.tuck = false;
-        d.brake = s.loc.s > this.track.finish + 6;
-        this.tick(d);
-      }
-      if (s.events.length) this.events();
-      this.reddit();
-      if (this.room && s.tick % 4 === 0 && this.state !== 'replay') {
-        const f = snapshot(s);
-        this.room.send({
-          k: 's',
-          a: [s.t, f.x, f.z, f.h, f.yaw, f.lean, f.flags, s.v, f.flip ?? 0].map((v) => Math.round(v * 1000) / 1000),
-        });
-      }
+      this.advance(inp);
     }
     if (s.loc.s > this.bubble && this.state === 'race') this.burst();
-    this.guidance.quiz(s, this.state, this.seed, this.renderer, this.mates);
+    // With friends there are no partners on the road, but somebody has to ask the questions.
+    this.guidance.quiz(
+      s,
+      this.state,
+      this.seed,
+      this.renderer,
+      this.room && this.pair ? this.pair.map((who) => ({ who })) : this.mates,
+    );
     const S = this.track.course.startups;
+    if (this.room && s.papers.length && !s.crash && this.state === 'race') ui.own(s.own);
     if (this.state === 'race') this.chat.update(s.t, !!S?.chat && s.loc.s > S.chat[0] && s.loc.s < S.chat[1]);
     if (S && s.air && !s.judged && !s.crash && s.loc.s > S.judges.s - 3 && s.loc.s < S.judges.s + 9)
       this.world.yc?.judge(
@@ -1270,7 +1429,7 @@ export class Game {
     for (const r of [this.you, ...this.mates.map((m) => m.rider)]) r.duck(this.cam.position);
     const time = s.t + this.acc;
     for (const r of this.rivals) this.riders.poseGhost(r, time, dt, t);
-    this.riders.movePeers(this.peers, this.state, this.lane, time, dt);
+    this.riders.movePeers(this.peers, this.state, time, dt);
     this.strike(time);
     this.verdict();
     this.world.yc!.tossed = this.you.tossed;
@@ -1300,7 +1459,8 @@ export class Game {
       L = this.track.finish - this.track.start,
       at = (x: number) => Math.max(0, (x - this.track.start) / L);
     if (this.state === 'race') {
-      ui.hud(time, s.v * MPH, gap);
+      ui.hud(time, s.v * MPH, this.matched ? undefined : gap);
+      if (this.matched && s.tick % 12 < 2) this.rivalry();
       ui.chain(Math.max(0, s.chainT / 4.5), s.score, s.chain);
       this.guidance.hint(s, this.pack);
     }
@@ -1312,7 +1472,7 @@ export class Game {
         ...[...this.peers.values()].map((p) => ({ color: p.color, at: at(p.s) })),
         { color: this.myColor, at: at(s.loc.s) },
       ]);
-    if (this.mail && this.state === 'coast' && this.mail.at > 0 && (this.mail.at -= dt) <= 0) {
+    if (this.mail && (this.state === 'coast' || this.room) && this.mail.at > 0 && (this.mail.at -= dt) <= 0) {
       this.sound.mail();
       ui.ping(this.mail.who.name, this.mail.letter, portrait(this.renderer, this.mail.who, this.mail.letter.mood));
     }
@@ -1321,6 +1481,12 @@ export class Game {
   private get myColor() {
     const st = this.room?.state;
     return st?.players.find((p) => p.id === st.you)?.color ?? YOU;
+  }
+  private get hosting() {
+    const st = this.room?.state;
+    return (
+      !!st && st.phase === 'lobby' && st.host === st.you && st.players.filter((p) => !p.away).length >= MIN_PLAYERS
+    );
   }
   private trail = [0, 0, 0];
   private rear: Loc = { s: 0, d: 0, tx: 1, tz: 0, hw: 0 };
@@ -1387,6 +1553,19 @@ export class Game {
   private demo = 0;
   private best = { t: 0, pts: 0 };
   private tally!: Tally;
+  private tasks: Task[] = [];
+  /** Tick off what the ride has just done, and pay for it. */
+  private award() {
+    const s = this.sim,
+      now = goals.check(this.level, this.tasks, this.tally);
+    for (const q of now) {
+      const had = ui.value(s.score);
+      s.score += BONUS;
+      q.paid = ui.value(s.score) - had;
+    }
+    if (now.length) this.sound.cash();
+    ui.tasks(this.tasks);
+  }
   /** Level 1: clear the screen for your post, then count the vote. The downvote casts itself, as the 'down' event. */
   private reddit() {
     const s = this.sim,
@@ -1403,9 +1582,14 @@ export class Game {
       vx = Math.cos(s.travel) * s.v,
       vz = Math.sin(s.travel) * s.v,
       l0 = s.loc.s;
+    let told = false;
     for (const e of s.events) {
-      if (e === 'crash' && !this.lost && this.state === 'race') this.lose(this.mates[s.felledBy] ?? null);
+      if (e === 'crash' && !this.lost && this.state === 'race') {
+        if (this.room) this.stumble();
+        else this.lose(this.mates[s.felledBy] ?? null);
+      }
       if (e === 'crash') {
+        const why = this.lost?.why ?? this.blame(null);
         if (!this.room) this.slow = this.lost?.rider ? 1.5 : 1;
         this.airborne = true;
         const impact = s.impact,
@@ -1424,12 +1608,13 @@ export class Game {
             impact.vz * 0.27,
           );
         if (this.track.isCrooked(s.loc.s)) this.fx.burst('leaves', s.x, s.y + 0.5, s.z, 18, vx, vz);
-        if (this.lost) ui.pop(this.lost.rider ? `You ran over ${first(this.lost.who)}!` : fall(this.lost.why).pop);
-        if (this.lost?.why === 'dasher') {
+        if (this.lost || this.state === 'race')
+          ui.pop(this.lost?.rider ? `You ran over ${first(this.lost.who)}!` : fall(why).pop);
+        if (why === 'dasher') {
           this.fx.burst('lunch', s.x + Math.cos(s.travel), s.y + 1, s.z + Math.sin(s.travel), 34, vx * 0.6, vz * 0.6);
           this.world.yc?.knock(s.hitId - 1000, s.t);
-        } else if (this.lost?.why === 'bear' || this.lost?.why === 'bull') this.world.yc?.knock(s.hitId - 1000, s.t);
-        else if (this.lost?.why === 'cart') {
+        } else if (why === 'bear' || why === 'bull') this.world.yc?.knock(s.hitId - 1000, s.t);
+        else if (why === 'cart') {
           this.fx.burst('lunch', s.x + Math.cos(s.travel), s.y + 0.9, s.z + Math.sin(s.travel), 34, vx * 0.6, vz * 0.6);
           this.world.yc?.knock(s.hitId - 1000, s.t);
         } else if (s.why === 'whale' || s.why === 'desk' || s.why === 'candle')
@@ -1451,8 +1636,7 @@ export class Game {
               );
         } else if (s.why === 'car' && s.hitId < 1000) {
           this.world.rock(s.hitId, Math.min(1.3, speed / 11), s.t, -Math.sign(s.loc.d) || 1, true);
-        } else if (this.lost?.why === 'answer' || this.lost?.why === 'terms')
-          this.fx.burst('paper', s.x, s.y + 1.2, s.z, 40, vx, vz);
+        } else if (why === 'answer' || why === 'terms') this.fx.burst('paper', s.x, s.y + 1.2, s.z, 40, vx, vz);
         navigator.vibrate?.(120);
       } else if (e === 'scrape') {
         if (s.tick - this.live > 9) {
@@ -1505,7 +1689,9 @@ export class Game {
         this.you.jolt(s.t, 0.75);
         this.sound.scrape();
         this.chase.bump(0.4);
-      } else if (e === 'style')
+      } else if (e === 'style') {
+        if (told) continue; // two in one tick are both in the list already
+        told = true;
         for (const q of s.styles) {
           this.tally.got.set(q.name, (this.tally.got.get(q.name) ?? 0) + 1);
           this.tally.chain = Math.max(this.tally.chain, q.chain);
@@ -1529,10 +1715,12 @@ export class Game {
             q.pts,
             q.chain,
             s.score,
+            !this.matched || !this.peers.size ? '' : s.behind > LEVEL_WITH ? `${s.behind.toFixed(1)} s late` : 'first',
           );
           this.sound.style(q.chain, q.pts >= 400);
         }
-      else if (e === 'land') {
+        if (this.tasks.length) this.award();
+      } else if (e === 'land') {
         this.sound.land(s.events.includes('soft') ? 0.23 : Math.min(1, 0.32 + this.was.airTime * 0.68));
         this.chase.bump(0.6);
         this.fx.puff(s.x, s.y, s.z, 6, vx, vz, 1.15);
@@ -1733,21 +1921,42 @@ export class Game {
     const f = portrait(this.renderer, who, letter.mood);
     ui.letter(letter, who, f, !!this.lost, !this.room);
   }
+  /** What you hit, in the words of the letters. */
+  private blame(m: Mate | null): Crash {
+    const s = this.sim,
+      T = this.track.course,
+      l = s.loc.s;
+    if (m) return 'partner';
+    if (s.why !== 'wall') return s.why || 'landing';
+    if (l > T.startups!.hall[0]) return 'office';
+    return T.tight.some((q) => l > q.a && l < q.b) ? 'railing' : 'wall';
+  }
+  /** You fell off among friends: it costs money and about three seconds, and a partner writes to you on the way. */
+  private stumble() {
+    const s = this.sim,
+      why = this.blame(null),
+      before = ui.value(this.was.score);
+    this.sound.sad();
+    this.you.stay = false;
+    ui.quiz(null);
+    if (this.warming) return;
+    const cost = before - ui.value(s.score);
+    if (cost > 0) ui.loss(cost);
+    const who = (this.pair ??= draw())[s.crashes % 2],
+      f = fall(why);
+    // A portrait takes a moment to draw, which is not to be had in the middle of a ride.
+    if (pictured(who, f.mood))
+      this.mail = {
+        at: 1.2, // once you have seen what it cost
+        letter: rejection(me.name, why, { value: before, mph: Math.max(5, Math.round(this.was.v * MPH)) }),
+        who,
+      };
+  }
   /** You fell off: no time, no leaderboard, and an email from a partner who saw it, or from the one you hit. */
   private lose(m: Mate | null) {
     const s = this.sim,
-      T = this.track.course,
-      S = T.startups!,
       l = s.loc.s,
-      why: Crash = m
-        ? 'partner'
-        : s.why === 'wall'
-          ? l > S.hall[0]
-            ? 'office'
-            : T.tight.some((q) => l > q.a && l < q.b)
-              ? 'railing'
-              : 'wall'
-          : s.why || 'landing';
+      why = this.blame(m);
     const saw =
         this.level === 4
           ? undefined
@@ -1760,7 +1969,6 @@ export class Game {
       m.rider.setName(m.who.name, '');
       m.rider.stay = true;
     }
-    this.room?.send({ k: 'quit' });
     this.state = 'coast';
     ui.state('coast');
     ui.hint('');
@@ -1784,12 +1992,12 @@ export class Game {
       }),
       who,
     );
-    ui.goals(this.auto ? [] : goals.finish(this.level, this.tally, false).list);
+    ui.goals(this.tasks);
     ui.text('stats', '');
     ui.to(me.name);
     $('share').hidden = true;
     this.prepare();
-    $('again').textContent = this.room ? 'Back to the room' : 'Reapply now';
+    $('again').textContent = 'Reapply now';
     this.filming();
   }
   private was = { v: 0, score: 0, airTime: 0 };
@@ -1800,7 +2008,7 @@ export class Game {
   }
   private finish() {
     const s = this.sim,
-      time = s.finished;
+      time = Math.round(s.finished * 1000) / 1000; // as ghosts keep it, so that every place shows the same hundredth
     this.state = 'coast';
     ui.state('coast');
     ui.hud(time, s.v * MPH, null);
@@ -1809,28 +2017,34 @@ export class Game {
     this.sound.cheer();
     this.fx.burst('confetti', s.x, s.y + 2.5, s.z, 60, 0, 0);
     this.chase.bump(0.4);
+    if (this.room) return this.arrive(time);
     const g: Ghost = (this.run = { time, frames: this.rec.frames.slice(0, Math.max(2, Math.round(time * GHOST_HZ))) }),
       old = me.best(board(this.level)),
       pb = !old || time < old.time,
       main = this.rivals.find((r) => r.main),
       beat = main && time < main.ghost.time;
     if (pb) me.saveBest(board(this.level), g);
-    this.room?.send({ k: 'fin', t: time });
-    ui.pop(beat ? `You beat ${main!.name.replace(' (bot)', '')}!` : pb && old ? 'New best!' : 'Finish!');
-    const line = main
-      ? Math.abs(main.ghost.time - time) < 0.005
-        ? `Dead heat with ${main.name}`
-        : beat
-          ? `You beat ${main.name} by ${(main.ghost.time - time).toFixed(2)} s`
-          : `${main.name} got you by ${(time - main.ghost.time).toFixed(2)} s`
-      : 'Down in one piece';
-    $('verdict').textContent = line;
-    ui.text('final', clock(time));
-    Object.assign(this.tally, { time, score: s.score, value: worth(s.score) * ui.rate, top: s.topSpeed, own: s.own });
+    const value = worth(s.score) * ui.rate,
+      top = goals.top(this.level),
+      rich = goals.worth(this.level, value, top ? worth(top) : 0);
+    ui.mark({
+      time: this.fast(time, old?.time ?? 0, this.lead),
+      worth: this.rich(value, rich),
+    });
+    ui.pop(
+      beat
+        ? `You beat ${main!.name.replace(' (bot)', '')}!`
+        : pb && old
+          ? 'New best!'
+          : rich && value > rich
+            ? 'Best valuation yet!'
+            : 'Finish!',
+    );
+    Object.assign(this.tally, { time, score: s.score, value, top: s.topSpeed, own: s.own });
     goals.score(this.level, s.score);
     if (!this.auto) me.unlock(this.level + 1);
-    const base = `${clock(time)}. Top speed ${Math.round(s.topSpeed * MPH)} mph`;
-    if (!this.auto) ui.goals(goals.finish(this.level, this.tally).list);
+    const base = `Top speed ${Math.round(s.topSpeed * MPH)} mph`;
+    ui.goals(this.tasks);
     ui.text('stats', base);
     {
       const kind = [...this.mates].sort((a, b) => a.knocks - b.knocks)[0];
@@ -1854,19 +2068,26 @@ export class Game {
     ui.to(me.name);
     this.filming();
     $('share').hidden = false;
-    $('again').textContent = this.room ? 'Back to the room' : 'Ride again';
+    $('again').textContent = 'Ride again';
     this.prepare();
-    net
-      .post(board(this.level), g)
+    this.posting = net
+      .post(board(this.level), g, value)
       .then((p) => {
         if (this.run !== g) return;
         this.posted = p;
-        ui.text('stats', `${base}. Rank\u00a0${p.rank}\u00a0of\u00a0${p.total}`);
-        if (!this.challenge && !this.chosen && beat)
+        const rank = `Rank\u00a0${p.rank}\u00a0of\u00a0${p.total}`;
+        ui.text('stats', `${rank}. ${base}`);
+        if (p.rank > 1)
           void net
-            .board(board(this.level), time * 1000)
+            .board(board(this.level), p.best)
             .then(async (b) => {
-              if (b.next) this.chosen = await net.ghost(b.next.id);
+              if (this.run !== g || !b.next) return;
+              // Somebody just out of reach is the best reason to go again.
+              ui.text(
+                'stats',
+                `${rank}, ${p.best - b.next.ms < 10 ? 'a hair' : `${((p.best - b.next.ms) / 1000).toFixed(2)} s`} behind ${b.next.name}`,
+              );
+              if (!this.challenge && !this.chosen && beat) this.chosen = await net.ghost(b.next.id);
             })
             .catch(() => {});
       })
@@ -1874,14 +2095,88 @@ export class Game {
         if (this.run === g) ui.text('stats', `${base}. Leaderboard offline`);
       });
   }
-  private async shareRun() {
-    if (this.run && !this.lost)
-      await shareLink(
-        this.ctl.touch,
-        challengeLink(this.level, this.posted, this.run),
-        `Beat ${me.name}’s ${clock(this.run.time, false)} ${LEVEL[this.level].where}`,
-        'Challenge link copied. Send it to a friend.',
-      );
+  /** How this time compares: with the friend whose ghost you raced, else with your own best before it (0: none). */
+  private fast(time: number, old: number, lead: Challenge | null): Feat {
+    const d = lead ? time - lead.ghost.time : 0;
+    return {
+      v: time,
+      best: !!old && time < old,
+      note: lead
+        ? Math.abs(d) < 0.005
+          ? `Dead heat with ${lead.name}`
+          : d < 0
+            ? `You beat ${lead.name} by ${(-d).toFixed(2)} s`
+            : `${lead.name} got you by ${d.toFixed(2)} s`
+        : !old
+          ? 'Your time to beat'
+          : time < old
+            ? `${Math.max(0.01, old - time).toFixed(2)} s faster than before`
+            : `${(time - old).toFixed(2)} s off your best`,
+    };
+  }
+  private rich(v: number, old: number): Feat {
+    return {
+      v,
+      best: !!old && v > old,
+      note: !old ? 'Your valuation to beat' : v > old ? `Up from ${money(old)}` : `Your best is ${money(old)}`,
+    };
+  }
+  private get invitation() {
+    return `Beat ${me.name}’s ${clock(this.run!.time, false)} ${LEVEL[this.level].where}`;
+  }
+  /** The menu for sending your ghost to a friend. */
+  private shareRun() {
+    if (!this.run || this.lost) return;
+    const run = this.run;
+    ui.text(
+      'duelLine',
+      `They ride against your ghost ${this.level === 1 ? 'down 20th Street' : `on level ${this.level}, ${LEVEL[this.level].name}`}. Can they beat this?`,
+    );
+    ui.text('duelTime', clock(run.time));
+    ui.text('duelWorth', money(this.tally.value));
+    $<HTMLInputElement>('duelName').value = me.name;
+    $('duelShare').hidden = !canShare();
+    this.said('');
+    this.picture();
+    $<HTMLInputElement>('duelLink').value = '';
+    $<HTMLInputElement>('duelLink').placeholder = 'Making your link';
+    $<HTMLButtonElement>('duelCopy').disabled = true;
+    $<HTMLDialogElement>('duel').showModal();
+    // The short link needs the leaderboard. Without it the link carries the whole ride.
+    void Promise.race([this.posting, new Promise((r) => setTimeout(r, 3000))]).then(() => {
+      if (this.run !== run) return;
+      this.link();
+      this.picture();
+      $<HTMLButtonElement>('duelCopy').disabled = false;
+      if ($<HTMLDialogElement>('duel').open && document.activeElement?.id !== 'duelName') $('duelCopy').focus();
+    });
+  }
+  private link() {
+    if (this.run) $<HTMLInputElement>('duelLink').value = challengeLink(this.level, this.posted, this.run);
+  }
+  /** What the friend will see in their chat. Until it is there, or without the leaderboard, the bare numbers. */
+  private picture() {
+    const e = $<HTMLImageElement>('duelPic'),
+      src = this.posted ? cardOf(this.posted, me.name) : '';
+    if (src && e.getAttribute('src') === src) return;
+    e.classList.remove('on');
+    if (src) e.src = src;
+    else e.removeAttribute('src');
+  }
+  /** What the copy button has to say for itself. */
+  private said(line: string) {
+    ui.text('duelSaid', line);
+    ui.text('duelCopy', line ? 'Copied' : 'Copy');
+    $('duelCopy').classList.toggle('ok', !!line);
+  }
+  private rename(name: string) {
+    me.name = name;
+    ui.to(me.name);
+    if (this.posted)
+      net
+        .rename(this.posted, me.name)
+        .then(() => this.picture()) // it is drawn with the name the server knows
+        .catch(() => ui.toast('Could not update the name on the leaderboard.'));
   }
   private async shareClip() {
     const f = this.clip.file;
@@ -1892,7 +2187,66 @@ export class Game {
         : `${clock(this.run.time)} ${LEVEL[this.level].where}. Beat my ghost: ${url}`;
     await shareVideo(this.ctl.touch, f, text);
   }
+  /** Over the line, with friends. A ride without a fall also counts as your own best, and for the leaderboard. */
+  private arrive(time: number) {
+    const s = this.sim,
+      g: Ghost = (this.run = { time, frames: this.rec.frames.slice(0, Math.max(2, Math.round(time * GHOST_HZ))) });
+    Object.assign(this.tally, { time, score: s.score, value: ui.value(s.score), top: s.topSpeed, own: s.own });
+    if (this.warming) return ui.pop('Nicely warmed up');
+    this.done = { k: 'fin', t: time, p: s.score, f: s.crashes, at: performance.now() };
+    this.report();
+    const ahead = this.room!.state!.players.filter((p) => p.fin && p.id !== this.room!.state!.you).length;
+    ui.pop(['First one down!', 'Second down', 'Third down'][ahead] ?? 'You made it');
+    this.pb = s.crashes ? 0 : (me.best(board(this.level))?.time ?? 0);
+    if (s.crashes || this.auto) return;
+    if (!this.pb || time < this.pb) me.saveBest(board(this.level), g);
+    me.unlock(this.level + 1);
+    void net.post(board(this.level), g).catch(() => {});
+  }
+  /** Your best time before this ride, or 0. */
+  private pb = 0;
+  private before = 0;
+  /** Your own numbers in a match: how far behind the first one, and what the level has brought in. */
+  private feat(s: RoomState) {
+    const you = s.players.find((p) => p.id === s.you),
+      first = s.players.find((p) => p.place === 0);
+    if (!you || !this.run || this.state !== 'replay') return ui.mark(null);
+    const last = s.phase === 'final',
+      total = worth(you.total / SPREAD),
+      t = this.done ? this.fast(this.run.time, this.pb, null) : null;
+    if (last && !this.before) this.before = goals.worth('match', total) || -1;
+    const w = last ? this.rich(total, Math.max(0, this.before)) : null;
+    if (!t || !this.done) return ui.mark(null); // ran out of time
+    ui.mark({
+      time: {
+        ...t,
+        note:
+          first && first.id !== s.you && you.fin
+            ? `${Math.max(0.01, you.fin - first.fin).toFixed(2)} s behind ${first.name}`
+            : t.best
+              ? t.note
+              : 'First down',
+      },
+      worth: {
+        v: total,
+        best: !!w?.best,
+        note: w
+          ? this.before > 0
+            ? w.note
+            : 'Your IPO to beat'
+          : `Up ${money(total - worth(you.base / SPREAD))} on this level`,
+      },
+    });
+  }
+  /** Tell the server how it went, again if the line was down the first time. */
+  private report() {
+    if (!this.done) return;
+    const { at, ...m } = this.done;
+    this.room?.send({ ...m, w: Math.round((performance.now() - at) / 1000) });
+  }
   private beginReplay() {
+    if (this.warming) return this.lobby();
+    if (this.room && !this.aside && this.watch()) return;
     this.shots = planReplay(this.track, this.rec.frames, {
       duration: this.run!.time,
       lost: !!this.lost,
@@ -1928,7 +2282,8 @@ export class Game {
         main: false,
       };
     for (const r of this.rivals) r.rider.fade(0.42);
-    if (!this.clip.start(this.sound.tap()?.stream ?? null, innerWidth < innerHeight)) {
+    if (this.room) this.standings();
+    else if (!this.clip.start(this.sound.tap()?.stream ?? null, innerWidth < innerHeight)) {
       $('clip').textContent = 'Clips not supported here';
     }
   }
@@ -2001,7 +2356,7 @@ export class Game {
         if (Math.hypot(m.tape.frame.x - this.cam.position.x, m.tape.frame.z - this.cam.position.z) < 1.3)
           m.rider.visible = false;
       }
-    this.riders.movePeers(this.peers, this.state, this.lane, t, sd);
+    this.riders.movePeers(this.peers, this.state, t, sd);
     const s0 = this.shotS(sh),
       wheel = sh.kind === 'wheel' ? this.you.runaway : null;
     if (wheel) this.chase.follow(wheel, this.shotT);
@@ -2028,7 +2383,7 @@ export class Game {
     return this.track.locateGlobal(f.x, f.z).s;
   }
 
-  // ---------- live rooms ----------
+  // ---------- a match with friends ----------
   private join(code: string) {
     this.room?.leave();
     const r = (this.room = new Room(code));
@@ -2039,72 +2394,382 @@ export class Game {
       this.leave();
       ui.toast(why, 4000);
     };
+    r.onLine = (up) => ui.toast(up ? 'You are back' : 'Connection lost. Getting you back in', up ? 1600 : 25_000);
+    let was: RoomState | null = null;
     r.onState = (s) => {
-      for (const p of s.players)
-        if (p.id !== s.you && !this.peers.has(p.id))
-          this.peers.set(p.id, {
-            rider: new Rider(p.color, { name: p.name }).addTo(this.scene),
-            name: p.name,
-            color: p.color,
-            buf: [],
-            loc: loc0(this.track.start),
-            s: this.track.start,
-          });
-      for (const [id, p] of this.peers) {
-        const q = s.players.find((x) => x.id === id);
-        if (!q) {
-          p.rider.remove();
-          this.peers.delete(id);
-        } else if (q.name !== p.name) {
-          p.name = q.name;
-          p.rider.setName(q.name, q.color);
-        }
-      }
+      const old = was;
+      was = s;
+      this.seats(s, old);
       this.paintYou();
-      if (
-        s.level &&
-        s.level !== this.level &&
-        s.phase === 'lobby' &&
-        (this.state === 'lobby' || this.state === 'ready' || this.state === 'loading')
-      ) {
-        this.level = s.level;
-        this.label();
-        void this.pacer(s.level);
-        const yc = this.world?.yc,
-          l = s.level;
-        if (yc && !yc.ready(l)) this.todo.unshift(() => (this.level === l ? yc.raise(l) : false));
-      }
-      ui.room(s);
-      ui.levels('roomLevels', this.level, me.level, (l) => r.send({ k: 'level', level: l }));
-      if (this.state === 'ready' || this.state === 'loading') this.lobby();
+      this.follow(s, old);
+      this.standings();
     };
-    r.onCount = (ms, lane, level, seed) => {
-      this.lane = lane;
+    r.onCount = ({ ms, lane, of, level, seed, base }) => {
+      this.warming = this.aside = false;
+      this.before = 0;
+      this.done = null;
+      this.lane = slot(lane, of);
       this.level = level;
-      this.lay(newsOf(seed), seed);
+      this.street(seed);
+      ui.stake(base, level);
       this.reset();
       this.brief();
-      for (const p of this.peers.values()) {
-        p.buf = [];
-        p.loc = loc0(this.track.start);
-        p.s = this.track.start;
-      }
-      this.goAt = performance.now() + ms;
+      for (const p of this.peers.values()) this.line(p);
+      this.goAt = Date.now() + ms;
       this.lastBeep = 9;
       this.chase.snap(this.target());
       this.set('count');
+      this.standings();
     };
     r.onPos = (m) => {
+      const now = performance.now() / 1000;
       for (const [id, a] of Object.entries(m)) {
         const p = this.peers.get(Number(id));
-        if (p && a[0] !== p.buf.at(-1)?.[0]) {
-          if (a[0] < (p.buf.at(-1)?.[0] ?? 0)) p.buf = [];
-          p.buf.push(a);
-          if (p.buf.length > 600) p.buf.shift();
-        }
+        if (!p || a[0] === p.buf.at(-1)?.[0]) continue;
+        if (a[0] < (p.buf.at(-1)?.[0] ?? 0)) this.line(p);
+        // The freshest news sets their clock. It may drift back a little, for when the line gets slower.
+        const off = a[0] - now;
+        p.off = p.off === null || Math.abs(off - p.off) > 0.6 ? off : Math.max(off, p.off - 0.003);
+        p.buf.push(a);
+        if (p.buf.length > 2400) p.buf.shift();
+        p.heard = now;
+        this.track.locate(a[1], a[2], p.at.s, p.at);
+        const on = this.track.at(p.at.s);
+        if (Math.hypot(on.x - a[1], on.z - a[2]) > 14) p.at = this.track.locateGlobal(a[1], a[2]);
+        p.cuts.add(p.at.s, a[0]);
       }
+      if (document.hidden) this.unseen(); // a hidden page gets few turns of its own; the news of the others wakes it more often
     };
     this.lobby();
+  }
+  /** Back to the start line, as far as we know. */
+  private line(p: Peer) {
+    p.buf = [];
+    p.off = null;
+    Object.assign(p, this.fromLine());
+  }
+  private fromLine() {
+    const s = this.track.start;
+    return {
+      loc: loc0(s),
+      at: loc0(s),
+      s,
+      cuts: new Splits(s),
+      heard: 0,
+      led: false,
+      passed: false,
+      view: null,
+      time: 0,
+      now: null,
+    };
+  }
+  /** Lay out the street of a match. Bubbles and down rounds change what a dollar is worth, which would decide it. Weather and traffic may. */
+  private street(seed: number) {
+    const n = newsOf(seed);
+    this.lay(n === 'ai' || n === 'down' ? '' : n, seed);
+  }
+  /** Who was here first, and how long ago: that is what everything on the road pays by. */
+  private rank() {
+    const s = this.sim,
+      l = s.loc.s,
+      now = performance.now() / 1000;
+    this.cuts.add(l, s.t);
+    let first = Infinity;
+    for (const p of this.peers.values()) {
+      const at = p.cuts.when(l);
+      if (at !== null) {
+        first = Math.min(first, at);
+        if (s.t - at > 0.7) p.led = true;
+      } else if (
+        p.led &&
+        !p.passed &&
+        !s.crash &&
+        now - p.heard < 1 && // not just silent
+        l > p.cuts.s + s.v * 0.25 // their news is a moment old
+      ) {
+        p.passed = true;
+        s.overtook(p.name);
+      }
+    }
+    s.behind = Math.max(0, s.t - first);
+  }
+  /** Under the clock: the friend right ahead of you, or if there is none the one on your heels. */
+  private rivalry() {
+    const s = this.sim;
+    let gap = Infinity,
+      ahead = false,
+      who = '';
+    for (const p of this.peers.values()) {
+      if (!p.heard) continue;
+      const at = p.cuts.when(s.loc.s),
+        mine = at === null ? this.cuts.when(p.cuts.s) : null,
+        d = at !== null ? s.t - at : mine !== null ? s.t - mine : Infinity;
+      if (d === Infinity || (ahead && at === null) || (ahead === (at !== null) && d >= gap)) continue;
+      gap = Math.max(0, d);
+      ahead = at !== null;
+      who = p.name;
+    }
+    ui.rival(s.t > 2 && who ? { who, gap, ahead } : null);
+  }
+  /** Who has come, who has gone, and who is called what. */
+  private seats(s: RoomState, old: RoomState | null) {
+    const on = s.players.filter((p) => s.phase !== 'race' || p.racing);
+    on.forEach((p, i) => {
+      if (p.id === s.you && this.state === 'lobby') this.lane = slot(i, on.length);
+    });
+    for (const p of s.players) {
+      if (p.id === s.you) continue;
+      const at = slot(Math.max(0, on.indexOf(p)), on.length);
+      let q = this.peers.get(p.id);
+      if (!q) {
+        q = {
+          rider: new Rider(p.color, { name: p.name, friend: true }).addTo(this.scene),
+          name: p.name,
+          color: p.color,
+          buf: [],
+          off: null,
+          slot: at,
+          ...this.fromLine(),
+        };
+        this.peers.set(p.id, q);
+        if (old) {
+          if (s.phase !== 'lobby') ui.toast(`${p.name} joined`); // in the room, the list says so
+          this.sound.bell();
+        }
+      }
+      q.slot = at;
+      if (q.name !== p.name) {
+        q.name = p.name;
+        q.rider.setName(p.name, p.color);
+      }
+    }
+    for (const [id, p] of this.peers)
+      if (!s.players.some((x) => x.id === id)) {
+        p.rider.remove();
+        this.peers.delete(id);
+        ui.toast(`${p.name} left`);
+      }
+  }
+  /** Do what the match does next. */
+  private follow(s: RoomState, old: RoomState | null) {
+    const mine = s.players.find((p) => p.id === s.you),
+      riding = !this.warming && (this.state === 'race' || this.state === 'count');
+    if (s.phase === 'race') {
+      if (mine?.racing && !mine.fin && !mine.out) {
+        if (this.done)
+          this.report(); // it got lost on the way
+        else if (!riding) this.room?.send({ k: 'quit' }); // the page was loaded again: this level is gone, the match is not
+      }
+      const first = s.players.find((p) => p.place === 0);
+      if (riding && first && first.id !== s.you && !old?.players.some((p) => p.fin))
+        ui.toast(`${first.name} is down. You have a minute`, 3400);
+      if (this.warming) this.lobby(); // started without you: you were off the line
+    } else if (s.phase === 'lobby') {
+      if (this.state !== 'lobby' && !this.warming) this.lobby();
+    } else if (riding && !this.done) {
+      ui.pop('Time’s up');
+      this.run = { time: Math.max(1, this.sim.t), frames: this.rec.frames };
+      this.coast = 0.9;
+      this.state = 'coast';
+      ui.state('coast');
+    }
+    if (this.state === 'ready' || this.state === 'loading') this.lobby();
+    // Come in half-way, or back after a reload: get this street ready and look on.
+    if (s.phase === 'race' && this.state === 'lobby' && this.level !== s.level && old?.level !== s.level)
+      this.ahead(s.level);
+    // Build the next street while everybody looks at the standings.
+    if (s.phase !== old?.phase && (s.phase === 'break' || s.phase === 'final')) this.ahead(nextLevel(s.level) ?? 1);
+  }
+  /** Get a level ready, and two partners to write to whoever falls in it. */
+  private ahead(l: Level) {
+    const yc = this.world.yc!,
+      up = (t: THREE.Texture) => {
+        this.renderer.initTexture(t);
+      };
+    this.more = [
+      () => yc.raise(l),
+      () => {
+        if (l === 5) this.expose(true);
+      },
+      () => {
+        this.more.push(...yc.pictures(l).map((t) => () => up(t)));
+      },
+    ];
+    const p = (this.pair = draw(Math.random, this.pair ?? []));
+    this.later = p.flatMap((w) =>
+      (['happy', 'angry', 'meh'] as const).map((m) => () => {
+        void portrait(this.renderer, w, m);
+      }),
+    );
+  }
+  /** The big button, whatever it says right now. */
+  private press() {
+    const s = this.room?.state;
+    if (!s) return;
+    if (s.phase === 'lobby') {
+      if (this.hosting) this.room!.send({ k: 'go' });
+      else if (s.players.length < MIN_PLAYERS && this.state === 'lobby') this.invite();
+    } else if (s.phase === 'final' && s.players.length < MIN_PLAYERS) this.invite();
+    else this.room!.send({ k: 'ready' });
+  }
+  private invite() {
+    void shareLink(
+      this.ctl.touch,
+      `${location.origin}/?room=${this.room?.state?.code ?? ''}`,
+      PLACE.race,
+      'Invite link copied. Send it to your friends',
+    );
+  }
+  /** Ride about until the others are here. */
+  private warmUp() {
+    if (this.room?.state?.phase !== 'lobby') return;
+    this.warming = true;
+    this.reset();
+    this.chase.snap(this.target());
+    this.sound.bell();
+    this.set('race');
+    this.standings();
+  }
+  private leaving = 0;
+  /** Escape, or the button for it. */
+  private back() {
+    if (!this.room) return this.toTitle();
+    if (this.warming) return this.lobby();
+    if (this.state === 'watch') return this.table();
+    if (this.state === 'lobby') return this.leave();
+    // Nobody should walk out on their friends by accident.
+    if (performance.now() - this.leaving < 3000) return this.leave();
+    this.leaving = performance.now();
+    ui.toast(this.ctl.touch ? 'Tap again to leave the match' : 'Press Esc again to leave the match', 3000);
+  }
+  /** Friends still on the road, the one furthest down first. */
+  private get out() {
+    const s = this.room?.state;
+    if (s?.phase !== 'race') return [];
+    return s.players
+      .filter((p) => p.id !== s.you && p.racing && !p.fin && !p.out && !p.away && this.peers.get(p.id)?.buf.length)
+      .sort((a, b) => this.peers.get(b.id)!.at.s - this.peers.get(a.id)!.at.s);
+  }
+  /** Ride along behind a friend. False if there is nobody to watch. */
+  private watch(id = 0) {
+    const s = this.room?.state,
+      out = this.out,
+      who = out.find((p) => p.id === id) ?? out[0];
+    if (!s || !who || this.state === 'count' || (this.state === 'race' && !this.done)) return false;
+    if (this.state === 'lobby') {
+      // You were not on this street yourself.
+      this.level = s.level;
+      this.street(s.seed);
+      this.reset();
+      this.you.visible = false;
+    }
+    const p = this.peers.get(who.id)!;
+    this.watching = who.id;
+    this.lull = 0;
+    this.aside = false;
+    this.seen = { score: p.buf.at(-1)![9] ?? 0, falls: p.buf.at(-1)![10] ?? 0 };
+    ui.stake(who.base, s.level);
+    ui.chain(0, this.seen.score, 0);
+    ui.quiz(null);
+    ui.hint('');
+    ui.own(null);
+    ui.rival(null);
+    ui.jump(null);
+    if (this.state !== 'watch') this.set('watch');
+    this.riders.movePeers(this.peers, this.state, 0, 0.001);
+    if (p.view) this.chase.snap(p.view);
+    this.lens.cut();
+    this.caption();
+    return true;
+  }
+  /** The next friend along. */
+  private turn(by: number) {
+    const out = this.out,
+      i = out.findIndex((p) => p.id === this.watching);
+    if (out.length > 1 || i < 0) this.watch(out.at((i + by) % out.length)?.id);
+  }
+  /** From watching to the standings, and your own replay if you have one. */
+  private table() {
+    this.aside = true;
+    if (this.run && this.done) this.beginReplay();
+    else this.lobby();
+  }
+  /** Behind a friend, live. */
+  private look(dt: number) {
+    const p = this.peers.get(this.watching),
+      v = p?.view;
+    this.riders.movePeers(this.peers, this.state, 0, dt);
+    // Stay a moment after they are down, then go on to the next one or to the standings.
+    if (!p || !v || !this.out.some((q) => q.id === this.watching)) this.lull += dt;
+    if (!p || !v || this.lull > 1.8) {
+      if (!this.watch()) this.table();
+      return;
+    }
+    const t = p.time,
+      a = p.now!;
+    this.keep();
+    if (this.done) this.poseYou(dt, this.target());
+    for (const r of [this.you, ...[...this.peers.values()].map((q) => q.rider)]) r.duck(this.cam.position);
+    this.props?.update(t, [], false);
+    this.chase.update(v, dt);
+    this.flyer(p.loc, a[3], v.speed);
+    this.world.update(v.s, t);
+    this.fx.update(dt, this.cam, v.travel, v.speed, 0, true);
+    this.sound.update(v.speed, {
+      brick: this.track.isCrooked(v.s),
+      air: v.air,
+      scrub: v.braking && v.speed > 3 ? 0.25 : 0,
+      tuck: !!(a[6] & F_TUCK),
+    });
+    ui.hud(Math.max(0, t), v.speed * MPH);
+    const score = a[9] ?? 0,
+      falls = a[10] ?? 0;
+    if (falls > this.seen.falls) {
+      if (this.seen.score > score) ui.loss(ui.value(this.seen.score) - ui.value(score));
+      this.sound.sad();
+    } else if (score > this.seen.score) ui.gain(ui.value(score) - ui.value(this.seen.score));
+    this.seen = { score, falls };
+    ui.money(score);
+    if (performance.now() - this.rows > 250) this.caption();
+    const L = this.track.finish - this.track.start;
+    ui.dots(
+      [...this.peers.values()].map((q) => ({
+        color: q.color,
+        at: Math.max(0, Math.min(1, (q.s - this.track.start) / L)),
+      })),
+    );
+  }
+  private caption() {
+    const s = this.room?.state;
+    if (!s) return;
+    this.rows = performance.now();
+    ui.watch(s, this.watching, this.out.length);
+  }
+  /** The panel with everybody on it, and the line at the top of a warm-up. */
+  private standings() {
+    const s = this.room?.state;
+    if (!s) return;
+    this.rows = performance.now();
+    this.feat(s);
+    const L = this.track.finish - this.track.start;
+    ui.room(s, (id) => {
+      const p = this.peers.get(id),
+        a = p?.buf.at(-1);
+      if (!p || !a) return null;
+      // Not where the picture has them: behind the panel runs your own replay.
+      const at = this.track.locateGlobal(a[1], a[2]).s;
+      return { score: a[9] ?? 0, down: Math.max(0, Math.min(0.99, (at - this.track.start) / L)) };
+    });
+    const mates = s.players.filter((p) => p.id !== s.you && !p.away);
+    ui.call(
+      !this.warming || this.state !== 'race'
+        ? null
+        : !mates.length
+          ? 'Warming up. Your friends show up here'
+          : this.hosting
+            ? `${mates.length > 1 ? `${mates.length} friends are` : `${mates[0].name} is`} here. ${this.ctl.touch ? 'Tap' : 'Press Enter'} to start`
+            : `Warming up. ${s.players.find((p) => p.id === s.host)?.name ?? 'The host'} starts the match`,
+    );
   }
   private painted = YOU;
   private paintYou() {
@@ -2115,17 +2780,26 @@ export class Game {
     this.you = new Rider(c, { hero: true }).addTo(this.scene);
   }
   private lobby() {
+    const s = this.room?.state;
+    this.warming = false;
+    this.level = s?.level ?? 1;
+    if (s?.phase === 'race' && !this.world.yc!.ready(this.level)) this.level = 1; // looking on while the others ride
     this.lay('', 1);
+    ui.stake(0, 1);
     this.reset();
-    this.room?.state && ui.levels('roomLevels', this.level, me.level, (l) => this.room?.send({ k: 'level', level: l }));
     this.t0 = performance.now();
     this.set('lobby');
-    if (this.room?.state) ui.room(this.room.state);
-    else ui.text('roomCode', 'joining');
+    ui.nick(me.nameless ? '' : me.name, me.name, me.nameless && !this.ctl.touch);
+    if (s) this.standings();
+    if (!s || s.phase === 'lobby') this.ahead(1);
   }
   private leave() {
     this.room?.leave();
     this.room = null;
+    this.warming = false;
+    this.done = null;
+    ui.stake(null);
+    ui.call(null);
     document.body.classList.remove('live');
     for (const p of this.peers.values()) p.rider.remove();
     this.peers.clear();
@@ -2135,7 +2809,7 @@ export class Game {
     this.toTitle();
   }
   private counting(dt: number) {
-    const left = (this.goAt - performance.now()) / 1000,
+    const left = (this.goAt - Date.now()) / 1000,
       n = Math.ceil(left);
     if (left <= 0) {
       this.sound.beep(true);
@@ -2154,7 +2828,7 @@ export class Game {
     this.world.update(t.s, 0);
     this.fx.update(dt, this.cam, t.travel, 0, 0, false);
     ui.hud(0, 0, null);
-    this.riders.movePeers(this.peers, this.state, this.lane, 0, dt);
+    this.riders.movePeers(this.peers, this.state, 0, dt);
   }
   /** Debug: ride ahead to time t with the autopilot, without waiting. */
   warp(t: number) {

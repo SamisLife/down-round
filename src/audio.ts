@@ -171,6 +171,16 @@ export class Sound {
     this.hubO.connect(this.hub).connect(this.out);
     this.hubO.start();
   }
+  /** Do something without a sound: what happened in a hidden tab must not all be heard at once later. */
+  unheard(f: () => void) {
+    const c = this.ctx;
+    this.ctx = null;
+    try {
+      f();
+    } finally {
+      this.ctx = c;
+    }
+  }
   mute(m = !this.muted) {
     this.muted = m;
     localStorage.setItem('hb-mute', m ? '1' : '0');

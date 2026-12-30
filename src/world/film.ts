@@ -142,7 +142,7 @@ export class Film {
     // Shutter blur in two rounds: the second fills the gaps the first one left, so there is no pattern to see. The rider, whom the camera follows, stays sharp.
     this.mBlur = mk(
       `uniform sampler2D t, d; uniform mat4 M; uniform float shut, asp, step_; uniform int taps;
-      void main(){ float z = texture2D(d, u).r; vec4 q = M * vec4(vec3(u, z) * 2.0 - 1.0, 1.0); vec2 v = (u - (q.xy / q.w * 0.5 + 0.5)) * shut; float L = length(v * vec2(asp, 1.0)), cap = 0.085; if (L > cap) v *= cap / L; float N = float(taps), st = step_ > 0.5 ? 1.0 / (N * N) : 1.0 / N, at = step_ > 0.5 ? -0.5 * (N - 1.0) * st : -0.35 + 0.5 * st;
+      void main(){ float z = texture2D(d, u).r; vec4 q = M * vec4(vec3(u, z) * 2.0 - 1.0, 1.0); vec2 v = (u - (q.xy / q.w * 0.5 + 0.5)) * shut; float L = length(v * vec2(asp, 1.0)), cap = 0.085; if (L > cap) v *= cap / L; if (step_ > 0.5 && L < 0.0015) { gl_FragColor = texture2D(t, u); return; } /* hardly moving: the final picture does not use this */ float N = float(taps), st = step_ > 0.5 ? 1.0 / (N * N) : 1.0 / N, at = step_ > 0.5 ? -0.5 * (N - 1.0) * st : -0.35 + 0.5 * st;
         vec3 a = vec3(0.0); float s = 0.0; for (int i = 0; i < taps; i++) { vec4 k = texture2D(t, u - v * (at + float(i) * st)); float o = smoothstep(0.72, 0.97, k.a) + 0.0001; a += (step_ > 0.5 ? k.rgb : min(lin(k.rgb), vec3(14.0))) * o; s += o; } gl_FragColor = vec4(a / s, min(1.0, s * 2.0 / N)); }`,
       { t: tex(), d: tex(), M: { value: new THREE.Matrix4() }, shut: num(), asp: num(1), step_: num(), taps: num(6) },
     );

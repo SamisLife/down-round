@@ -1,15 +1,13 @@
+import type { Task } from './goals.ts';
+import { clock } from '../shared/money.ts';
 import type { BoardRow, RoomState } from './net.ts';
 import { LEVEL, money, worth, type Letter } from './place.ts';
 import { LEVELS, type Level } from '../shared/course.ts';
+import { MIN_PLAYERS, SPREAD, nextLevel, points, weight } from '../shared/match.ts';
 export const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
-export const clock = (s: number, cents = true) => {
-  const c = Math.floor(s * 100 + 1e-6),
-    m = Math.floor(c / 6000),
-    r = c % 6000;
-  return `${m}:${String(Math.floor(r / 100)).padStart(2, '0')}${cents ? '.' + String(r % 100).padStart(2, '0') : ''}`;
-};
+export { clock };
 export type Skill = 'steer' | 'jump' | 'fast' | 'brake' | 'flip' | 'spin';
-export type State = 'loading' | 'ready' | 'race' | 'coast' | 'replay' | 'lobby' | 'count';
+export type State = 'loading' | 'ready' | 'race' | 'coast' | 'replay' | 'lobby' | 'count' | 'watch';
 const last = new Map<string, string>();
 const text = (id: string, v: string) => {
   if (last.get(id) !== v) {
@@ -19,7 +17,23 @@ const text = (id: string, v: string) => {
 }; // skip DOM writes that change nothing
 let toastT = 0,
   pingT = 0,
-  crewT = 0;
+  crewT = 0,
+  lossT = 0,
+  rowsKey = '';
+
+/** One of the two numbers of a ride. `best`: better than ever before. `note`: how it compares. */
+export interface Feat {
+  v: number;
+  best: boolean;
+  note: string;
+}
+/** How a ride went: what stands over the replay. */
+export interface Mark {
+  time: Feat;
+  worth: Feat;
+}
+let mark: Mark | null = null,
+  rise = 0;
 
 /** A question from the partners, as the panel shows it. `right`: which door was right, once you are through; -1 before. */
 export interface Quiz {
@@ -53,6 +67,114 @@ const el = (html: string) => {
 export const ui = {
   /** What the headline does to every dollar on screen. */
   rate: 1,
+  /** In a match: the points you came into this level with, and how much this level counts. */
+  held: null as { base: number; level: Level } | null,
+  stake(base: number | null, level: Level = 1) {
+    ui.held = base === null ? null : { base, level };
+  },
+  /** Your time and your valuation, for the replay. Null: nothing to be proud of. */
+  mark(m: Mark | null) {
+    const fresh = !mark;
+    mark = m;
+    if (!m) {
+      cancelAnimationFrame(rise);
+      rise = 0;
+      $('mark').classList.remove('in');
+    }
+    $('mark').hidden = !m;
+    if (!m) return;
+    $('markFast').hidden = !m.time.best;
+    $('markRich').hidden = !m.worth.best;
+    text('markTimeNote', m.time.note);
+    text('markWorthNote', m.worth.note);
+    if (fresh && document.body.dataset.state === 'replay') ui.count();
+    else if (!rise) ui.numbers(1);
+  },
+  numbers(k: number) {
+    if (!mark) return;
+    text('markTime', clock(mark.time.v * k));
+    // From the $500K everybody starts with, by the same factor in each moment, as money does here.
+    text('markWorth', money(5e5 * (mark.worth.v / 5e5) ** k));
+  },
+  /** The numbers run up to what they are, and then the badges land. */
+  count() {
+    cancelAnimationFrame(rise);
+    rise = 0;
+    const e = $('mark');
+    e.classList.remove('in');
+    if (!mark) return;
+    if (matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      ui.numbers(1);
+      e.classList.add('in');
+      return;
+    }
+    const from = performance.now(),
+      step = (now: number) => {
+        const k = Math.max(0, Math.min(1, (now - from) / 900));
+        ui.numbers(1 - (1 - k) ** 3);
+        if (k < 1) rise = requestAnimationFrame(step);
+        else {
+          rise = 0;
+          e.classList.add('in');
+        }
+      };
+    ui.numbers(0);
+    rise = requestAnimationFrame(step);
+  },
+  /** What a score is worth on screen. */
+  value(score: number) {
+    return ui.held ? worth((ui.held.base + score * weight(ui.held.level)) / SPREAD) : worth(score) * ui.rate;
+  },
+  /** The valuation of the friend you are watching. */
+  money(score: number) {
+    text('pts', money(ui.value(score)));
+    text('mult', '');
+  },
+  /** What they have just made. */
+  gain(v: number) {
+    text('trickName', '');
+    text('trickPts', `+${money(v)}`);
+    const e = $('trick');
+    e.classList.remove('go', 'bad');
+    void e.offsetWidth;
+    e.classList.add('go', 'on');
+    clearTimeout(lossT);
+    lossT = window.setTimeout(() => e.classList.remove('on'), 1600);
+  },
+  /** The bar under a friend you are watching. `n`: how many there are to choose from. */
+  watch(s: RoomState, id: number, n: number) {
+    const p = s.players.find((q) => q.id === id),
+      mine = s.players.find((q) => q.id === s.you),
+      next = nextLevel(s.level);
+    if (!p) return;
+    $('watchDot').style.background = p.color;
+    text('watchName', `Watching ${p.name}`);
+    text(
+      'watchLine',
+      p.fin
+        ? `Down in ${clock(p.fin)}`
+        : p.out
+          ? 'Ran out of time'
+          : s.left === null
+            ? ''
+            : `${clock(Math.max(0, s.left - (performance.now() - s.at)) / 1000, false)} left`,
+    );
+    $('watchBack').hidden = $('watchNext').hidden = n < 2;
+    $('watchReady').hidden = !next;
+    $<HTMLButtonElement>('watchReady').disabled = !!mine?.ready;
+    if (next) text('watchReady', mine?.ready ? 'Ready' : `Ready for level ${next}`);
+  },
+  /** What a fall has just cost, where the points for tricks show. */
+  loss(v: number) {
+    text('trickName', 'Down round');
+    text('trickPts', `−${money(v)}`);
+    const e = $('trick');
+    e.classList.remove('go');
+    void e.offsetWidth;
+    e.classList.add('go', 'on', 'bad');
+    clearTimeout(lossT);
+    lossT = window.setTimeout(() => e.classList.remove('on', 'bad'), 2000);
+  },
   /** The result is an email in Gmail: the same buttons and fields, put where Gmail has them. */
   inbox() {
     const box = $('done'),
@@ -70,7 +192,6 @@ export const ui = {
       from,
       el('<div id="mail"></div>'),
       $('cta'),
-      $('stats'),
       $('goals'),
       el('<p id="sign"></p>'),
       $('clip'),
@@ -281,7 +402,7 @@ export const ui = {
     } else e.classList.add('on');
   },
   /** The level buttons, on the title and in the lobby. */
-  levels(id: 'levels' | 'roomLevels', now: Level, open: Level, pick: (l: Level) => void) {
+  levels(id: 'levels', now: Level, open: Level, pick: (l: Level) => void) {
     $(id).hidden = false;
     $(id).replaceChildren(
       ...LEVELS.map((l) => {
@@ -296,24 +417,18 @@ export const ui = {
           const first = `Finish level ${l - 1} first`;
           b.title = first;
           b.setAttribute('aria-label', `Level ${l}, locked. ${first}`);
-          if (id === 'levels') {
-            // Locked, and a click says how to open it.
-            b.classList.add('shut');
-            b.insertAdjacentHTML(
-              'beforeend',
-              '<svg class="lock" viewBox="0 0 11 13" aria-hidden="true"><path d="M1.5 5.5h8a1 1 0 0 1 1 1V12a1 1 0 0 1-1 1h-8a1 1 0 0 1-1-1V6.5a1 1 0 0 1 1-1Z"/><path d="M2.7 6V3.7a2.8 2.8 0 0 1 5.6 0V6" fill="none" stroke="currentColor" stroke-width="1.5"/></svg>',
-            );
-            b.onclick = () => {
-              b.blur();
-              ui.toast(`Finish level ${l - 1} to open this one`);
-            };
-            b.setAttribute('aria-pressed', 'false');
-            return b;
-          }
-          b.disabled = true;
-          const s = document.createElement('small');
-          s.textContent = first;
-          b.append(s);
+          // Locked, and a click says how to open it.
+          b.classList.add('shut');
+          b.insertAdjacentHTML(
+            'beforeend',
+            '<svg class="lock" viewBox="0 0 11 13" aria-hidden="true"><path d="M1.5 5.5h8a1 1 0 0 1 1 1V12a1 1 0 0 1-1 1h-8a1 1 0 0 1-1-1V6.5a1 1 0 0 1 1-1Z"/><path d="M2.7 6V3.7a2.8 2.8 0 0 1 5.6 0V6" fill="none" stroke="currentColor" stroke-width="1.5"/></svg>',
+          );
+          b.onclick = () => {
+            b.blur();
+            ui.toast(`Finish level ${l - 1} to open this one`);
+          };
+          b.setAttribute('aria-pressed', 'false');
+          return b;
         }
         b.setAttribute('aria-pressed', String(l === now));
         b.onclick = () => {
@@ -325,11 +440,15 @@ export const ui = {
     );
   },
   state(s: State) {
+    if (s === 'replay' && document.body.dataset.state !== s) ui.count();
     document.body.dataset.state = s;
     if (s !== 'race') ui.press(null); // no keys to press once you are off the bike
-    $('done').hidden = s !== 'replay';
+    const live = document.body.classList.contains('live');
+    $('done').hidden = s !== 'replay' || live;
     if (s !== 'coast') $('ping').classList.remove('on');
-    $('lobby').hidden = s !== 'lobby';
+    $('watch').hidden = s !== 'watch';
+    if (s === 'watch') $('trick').classList.remove('on', 'bad');
+    $('lobby').hidden = s !== 'lobby' && !(s === 'replay' && live);
     if (s !== 'count') text('count', '');
   },
   text,
@@ -348,14 +467,28 @@ export const ui = {
     text('dare', `Beat ${name}’s ${clock(time, false)}`);
     document.title = `Beat ${name}’s ${clock(time, false)}`;
   },
-  hud(t: number, mph: number, gap: number | null) {
+  /** `gap`: seconds behind (+) or ahead of a ghost; leave it out to keep what is there. */
+  hud(t: number, mph: number, gap?: number | null) {
     text('time', clock(t));
     text('mph', String(Math.round(mph)));
+    if (gap === undefined) return;
     if (gap === null) text('gap', '');
     else {
       text('gap', `${gap > 0 ? '+' : '−'}${Math.abs(gap).toFixed(2)}`);
       $('gap').className = gap > 0 ? 'down' : 'up';
     }
+  },
+  /** Under the clock in a match: the friend to catch, or the one to keep behind you. */
+  rival(r: { who: string; gap: number; ahead: boolean } | null) {
+    text(
+      'gap',
+      !r
+        ? ''
+        : r.gap < 0.15
+          ? `Level with ${r.who}`
+          : `${r.gap.toFixed(1)} s ${r.ahead ? 'behind' : 'ahead of'} ${r.who}`,
+    );
+    $('gap').className = r?.ahead ? 'down' : 'up';
   },
   /** How many of the jump's three chevrons are back, drawn at a point on the screen. Null hides them. */
   jump(back: number | null, x = 0, y = 0) {
@@ -384,22 +517,24 @@ export const ui = {
     e.classList.add(how);
   },
   /** The latest move, its points, and how long the chain has left. */
-  trick(name: string, pts: number, chain: number, score = 0) {
+  /** `when`: in a match, whether you got there first or how late you were. */
+  trick(name: string, pts: number, chain: number, score = 0, when = '') {
     text('trickName', name);
     text(
       'trickPts',
-      `+${money((worth(score) - worth(score - pts)) * ui.rate)}${chain > 1 ? `  ×${Math.min(5, chain)}` : ''}`,
+      `+${money(ui.value(score) - ui.value(score - pts))}${chain > 1 ? `  ×${Math.min(5, chain)}` : ''}${when ? `, ${when}` : ''}`,
     );
     const e = $('trick');
-    e.classList.remove('go');
+    e.classList.remove('go', 'bad');
+    clearTimeout(lossT);
     void e.offsetWidth;
     e.classList.add('go', 'on');
   },
   chain(left: number, score: number, chain: number) {
-    $('trick').classList.toggle('on', left > 0);
+    if (left > 0 || !$('trick').classList.contains('bad')) $('trick').classList.toggle('on', left > 0);
     if (left > 0)
       ($('trick').lastElementChild!.firstElementChild as HTMLElement).style.transform = `scaleX(${left.toFixed(2)})`;
-    text('pts', money(worth(score) * ui.rate));
+    text('pts', money(ui.value(score)));
     text('mult', chain > 1 ? `×${Math.min(5, chain)}` : '');
   },
   hint(s: string) {
@@ -420,6 +555,29 @@ export const ui = {
     e.classList.toggle('done', done);
     for (const k of e.querySelectorAll<HTMLElement>('[data-key]'))
       k.classList.toggle('down', down.includes(k.dataset.key!));
+  },
+  /** The goals at the side of the road. Only what changed is touched, so that a tick lands once. */
+  tasks(list: Task[], fresh = false) {
+    const box = $('tasks');
+    box.hidden = !list.length;
+    if (fresh) {
+      // New elements start their fade from the top. Asking for a layout here instead would hold up the start of the ride.
+      const el = (tag: string, s = '') => Object.assign(document.createElement(tag), { textContent: s }),
+        ul = el('ul');
+      for (const q of list) {
+        const li = el('li');
+        li.append(el('span', q.text), el('b'));
+        ul.append(li);
+      }
+      box.replaceChildren(el('p', 'Optional bonuses'), ul);
+    }
+    const all = box.querySelectorAll('li');
+    list.forEach((q, i) => {
+      const say = q.done ? (q.paid ? `+${money(q.paid)}` : '') : q.of > 1 ? `${q.have} of ${q.of}` : '',
+        b = all[i].lastElementChild!;
+      if (b.textContent !== say) b.textContent = say;
+      all[i].classList.toggle('done', q.done);
+    });
   },
   goals(list: { text: string; done: boolean }[]) {
     $('goals').replaceChildren(
@@ -456,32 +614,123 @@ export const ui = {
     clearTimeout(toastT);
     toastT = window.setTimeout(() => t.classList.remove('on'), ms);
   },
-  room(s: RoomState) {
-    text('roomCode', s.code);
-    const ol = $('peers');
-    ol.replaceChildren();
-    const done = s.players.some((p) => p.fin);
-    for (const p of [...s.players].sort((a, b) => (a.fin || 1e9) - (b.fin || 1e9))) {
-      const li = document.createElement('li'),
-        i = document.createElement('i'),
-        n = document.createElement('b'),
-        t = document.createElement('span');
-      i.style.background = p.color;
-      n.textContent = p.name + (p.id === s.you ? ' (you)' : '');
-      t.textContent = p.fin ? clock(p.fin) : p.out ? 'crashed' : p.racing ? 'riding' : '';
-      li.append(i, n, t);
-      ol.append(li);
+  /** The line at the top of a warm-up: who is here, and how to start. */
+  call(s: string | null) {
+    const e = $('call');
+    e.hidden = !s;
+    if (s) text('call', s);
+  },
+  /** The name field in the room. Empty while the game made your name up. */
+  nick(name: string, made: string, ask: boolean) {
+    const e = $<HTMLInputElement>('roomName');
+    if (document.activeElement === e) return;
+    e.value = name;
+    e.placeholder = name ? '' : `Your name, or ${made}`;
+    if (ask) e.focus({ preventScroll: true });
+  },
+  /** Everybody in the match. `live`: how somebody still riding is doing right now. */
+  room(s: RoomState, live: (id: number) => { score: number; down: number } | null) {
+    const mine = s.players.find((p) => p.id === s.you),
+      here = s.players.filter((p) => !p.away),
+      others = here.filter((p) => p.id !== s.you),
+      riding = others.filter((p) => p.racing && !p.fin && !p.out),
+      next = nextLevel(s.level),
+      host = s.players.find((p) => p.id === s.host),
+      lobby = s.phase === 'lobby',
+      few = here.length < MIN_PLAYERS,
+      names = (l: { name: string }[]) => (l.length > 2 ? `${l.length} friends` : l.map((p) => p.name).join(' and ')),
+      worthOf = (pts: number) => worth(pts / SPREAD);
+    const rows = s.players.map((p) => {
+      const on = s.phase === 'race' && p.racing && !p.fin && !p.out,
+        l = on || lobby ? live(p.id) : null,
+        pts = on && l ? p.base + points(l.score, -1, s.level) : p.total,
+        falls = p.falls ? `, ${p.falls} ${p.falls === 1 ? 'fall' : 'falls'}` : '',
+        won = p.wins ? `${p.wins} ${p.wins === 1 ? 'win' : 'wins'}` : '';
+      let what = '';
+      if (p.away) what = 'Getting back in';
+      else if (lobby) what = l && l.down > 0.002 ? 'Warming up' : p.id === s.host ? 'Host' : 'Here';
+      else if (on) what = l ? `${Math.round(l.down * 100)}% down` : 'Riding';
+      else if (p.fin) what = `${p.place === 0 ? 'First down, ' : ''}${clock(p.fin)}${falls}`;
+      else if (p.out) what = `Ran out of time${falls}`;
+      else what = 'In from the next level';
+      return { p, pts, what, right: lobby ? won : money(worthOf(pts)), won: s.phase === 'final' ? won : '' };
+    });
+    if (!lobby) rows.sort((a, b) => b.pts - a.pts || a.p.id - b.p.id);
+    const top = rows[0],
+      second = rows[1],
+      tied = rows.length > 1 && top.pts === second.pts,
+      secs = s.next === null ? '' : ` (${Math.max(0, Math.ceil((s.next - (performance.now() - s.at)) / 1000))})`;
+    let title = 'Race your friends',
+      line = 'Five levels. Getting there first, and fast, pays more. The highest valuation at the IPO wins.',
+      go = 'Copy invite link',
+      off = false;
+    if (lobby) {
+      if (!few) {
+        off = s.host !== s.you;
+        go = off ? `${host?.name ?? 'The host'} starts the match` : 'Start the match';
+      }
+    } else if (s.phase === 'final') {
+      title = tied ? 'A tie at the top' : top.p.id === s.you ? 'You win the match' : `${top.p.name} wins the match`;
+      line = tied
+        ? 'The bankers have never seen this.'
+        : second
+          ? `${money(worthOf(top.pts))} at the IPO, ahead of ${second.p.id === s.you ? 'your' : `${second.p.name}’s`} ${money(worthOf(second.pts))}.`
+          : `${money(worthOf(top.pts))} at the IPO.`;
+      if (!few) {
+        off = !!mine?.ready;
+        go = `${off ? `Waiting for ${names(others.filter((p) => !p.ready))}` : 'Rematch'}${secs}`;
+      }
+    } else {
+      title = `Level ${s.level} of ${LEVELS.length}`;
+      const late = !mine?.racing && s.phase === 'race';
+      line = late
+        ? 'You are in from the next level.'
+        : riding.length && s.phase === 'race'
+          ? `${names(riding)} ${riding.length > 1 ? 'are' : 'is'} still riding.`
+          : next && weight(next) > 1
+            ? 'The IPO counts double. Anyone can still win this.'
+            : tied
+              ? 'Neck and neck.'
+              : `${top.p.id === s.you ? 'You lead' : `${top.p.name} leads`} by ${money(worthOf(top.pts) - worthOf(second?.pts ?? 0))}.`;
+      off = !!mine?.ready || !next;
+      go = !next
+        ? `Waiting for ${names(riding) || 'the last one'}`
+        : off
+          ? `Ready${secs}`
+          : `Ready for level ${next}${secs}`;
     }
+    text('roomTitle', title);
+    text('roomLine', line);
     const b = $<HTMLButtonElement>('roomGo');
-    b.disabled = s.phase !== 'lobby';
-    b.textContent =
-      s.phase !== 'lobby'
-        ? 'Race in progress'
-        : done
-          ? 'Race again'
-          : s.players.length < 2
-            ? 'Start alone, or wait'
-            : 'Start the race';
+    text('roomGo', go);
+    b.disabled = off;
+    $('roomNick').hidden = !lobby;
+    $('roomWarm').hidden = !lobby;
+    $('roomWatch').hidden = s.phase !== 'race' || !riding.length;
+    $('roomCopy').hidden = (lobby || s.phase === 'final') && few;
+    // The list is only drawn again when something in it has changed.
+    const key = JSON.stringify([
+      s.phase,
+      s.you,
+      rows.map((r) => [r.p.id, r.p.name, r.p.ready, r.what, r.right, r.won]),
+    ]);
+    if (key === rowsKey) return;
+    rowsKey = key;
+    $('peers').replaceChildren(
+      ...rows.map((r, i) => {
+        const li = el('<li><em></em><i></i><p><b></b><small></small></p><span></span></li>'),
+          put = (q: string, v: string) => (li.querySelector(q)!.textContent = v);
+        li.classList.toggle('you', r.p.id === s.you);
+        li.classList.toggle('ready', r.p.ready);
+        li.classList.toggle('away', r.p.away);
+        li.querySelector('i')!.style.background = r.p.color;
+        put('em', lobby ? '' : String(i + 1));
+        put('b', r.p.name + (r.p.id === s.you ? ' (you)' : ''));
+        put('small', [r.what, r.p.ready ? 'ready' : '', r.won].filter(Boolean).join(', '));
+        put('span', r.right);
+        return li;
+      }),
+    );
   },
   board(rows: BoardRow[], riders: number, pick: (r: BoardRow) => void) {
     const ol = $('rows');

@@ -50,6 +50,7 @@ const store = {
     }
   },
 };
+const seatKey = [...crypto.getRandomValues(new Uint8Array(12))].map((v) => v.toString(16).padStart(2, '0')).join('');
 export const me = {
   get name() {
     let n = store.get('hb-name');
@@ -62,6 +63,22 @@ export const me = {
   },
   set name(v: string) {
     store.set('hb-name', v.trim().slice(0, 18) || 'Rider');
+  },
+  /** Still the name the game made up. */
+  get nameless() {
+    const [a, ...b] = me.name.split(' ');
+    return ADJ.includes(a) && NOUN.includes(b.join(' '));
+  },
+  /** Your place in a match, for this tab only: a dropped line or a reload does not lose it. */
+  get seat() {
+    let s = seatKey;
+    try {
+      s = sessionStorage.getItem('hb-seat') ?? '';
+      if (!s) sessionStorage.setItem('hb-seat', (s = seatKey));
+    } catch {
+      /* private mode */
+    }
+    return s;
   },
   get pid() {
     let p = store.get('hb-pid');
@@ -127,8 +144,9 @@ export const net = {
       `board/${hill}${ms ? `?ms=${Math.round(ms)}` : ''}`,
     ),
   ghost: async (id: string) => unpack(await call(`runs/${encodeURIComponent(id)}`)),
-  post: (hill: string, g: Ghost) =>
-    call<Posted>('runs', { hill, pid: me.pid, name: me.name, ghost: toB64(encodeGhost(g)) }),
+  /** `worth`: the valuation, for the picture of a challenge link. */
+  post: (hill: string, g: Ghost, worth?: number) =>
+    call<Posted>('runs', { hill, pid: me.pid, name: me.name, ghost: toB64(encodeGhost(g)), worth }),
   rename: (p: Posted, name: string) => call(`runs/${p.id}/name`, { key: p.key, name }),
 };
 /** The rival named by this page's link: inlined by the server, fetched by id, or carried whole in the #hash. */
@@ -154,6 +172,8 @@ export async function challengeFromUrl(): Promise<{ challenge: Challenge | null;
   }
   return { challenge: null, missing: false };
 }
+/** The picture of a challenge link, at the very address that the link gives to chat apps. */
+export const cardOf = (posted: Posted, name: string) => `/card/${posted.id}.jpg?${new URLSearchParams({ by: name })}`;
 export function challengeLink(level: Level, posted: Posted | null, g: Ghost) {
   const at = `${location.origin}/`;
   return posted
@@ -165,52 +185,96 @@ export interface Peer {
   id: number;
   name: string;
   color: string;
+  /** This level: the time at the finish, in which order (-1: not down yet), on the road at all, ran out of time, falls. */
   fin: number;
+  place: number;
   racing: boolean;
-  out?: boolean;
+  out: boolean;
+  falls: number;
+  /** Points before this level, and with it. */
+  base: number;
+  total: number;
+  ready: boolean;
+  wins: number;
+  away: boolean;
 }
 export interface RoomState {
   code: string;
-  level?: Level;
+  level: Level;
+  /** Settles everything random in this level, for somebody who only looks on. */
+  seed: number;
   you: number;
-  phase: 'lobby' | 'race';
-  racing: boolean;
+  host: number;
+  phase: 'lobby' | 'race' | 'break' | 'final';
+  /** Milliseconds until the next level starts by itself, and until time is up for those still riding. */
+  next: number | null;
+  left: number | null;
   players: Peer[];
+  /** When this arrived, on this page's clock. */
+  at: number;
 }
 export class Room {
   state: RoomState | null = null;
   onState: (s: RoomState) => void = () => {};
-  onCount: (ms: number, lane: number, level: Level, seed: number) => void = () => {};
+  onCount: (start: { ms: number; lane: number; of: number; level: Level; seed: number; base: number }) => void =
+    () => {};
+  /** The line dropped, and is back. */
+  onLine: (up: boolean) => void = () => {};
   onPos: (p: Record<string, number[]>) => void = () => {};
   onGone: (why: string) => void = () => {};
-  private ws: WebSocket;
+  private ws!: WebSocket;
   private rtt = 60;
   private left = false;
+  private full = false;
+  /** When the line dropped, or 0. */
+  private down = 0;
+  private readonly code: string;
   constructor(code: string) {
-    this.ws = new WebSocket(
-      `${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/ws?room=${code}&name=${encodeURIComponent(me.name)}`,
-    );
-    let full = false;
-    this.ws.onopen = () => this.send({ k: 't', c: performance.now() });
-    this.ws.onmessage = (e) => {
+    this.code = code;
+    this.open();
+  }
+  private open() {
+    const ws = (this.ws = new WebSocket(
+      `${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/ws?room=${this.code}&name=${encodeURIComponent(me.name)}&seat=${me.seat}`,
+    ));
+    ws.onopen = () => {
+      if (this.down) this.onLine(true);
+      this.down = 0;
+      this.send({ k: 't', c: performance.now() });
+    };
+    ws.onmessage = (e) => {
       const m = JSON.parse(e.data);
       if (m.k === 'room') {
+        m.at = performance.now();
         this.state = m;
         this.onState(m);
-      } else if (m.k === 'count') this.onCount(m.in - this.rtt / 2, m.lane, isLevel(m.level), Number(m.seed) || 1);
+      } else if (m.k === 'count')
+        this.onCount({
+          ms: m.in - this.rtt / 2,
+          lane: m.lane,
+          of: Number(m.of) || 1,
+          level: isLevel(m.level),
+          seed: Number(m.seed) || 1,
+          base: Number(m.base) || 0,
+        });
       else if (m.k === 'p') this.onPos(m.p);
       else if (m.k === 't') this.rtt = performance.now() - m.c;
-      else if (m.k === 'full') full = true;
+      else if (m.k === 'full') this.full = true;
     };
-    this.ws.onclose = () => {
-      if (!this.left)
-        this.onGone(
-          full
-            ? 'That room already has 8 riders.'
-            : this.state
-              ? 'Lost the connection to the room.'
-              : 'Live rooms are not available right now.',
-        );
+    ws.onclose = (e) => {
+      if (this.left || ws !== this.ws) return;
+      if (this.full) return this.onGone('That match already has 8 riders.');
+      if (e.code === 4003) return this.onGone('This match is open in another tab.');
+      if (!this.state) return this.onGone('Matches are not available right now.');
+      // Your seat is kept for a while: keep knocking.
+      if (!this.down) {
+        this.down = performance.now();
+        this.onLine(false);
+      }
+      if (performance.now() - this.down > 25_000) return this.onGone('Lost the connection to the match.');
+      setTimeout(() => {
+        if (!this.left) this.open();
+      }, 900);
     };
   }
   send(m: unknown) {
@@ -218,7 +282,7 @@ export class Room {
   }
   leave() {
     this.left = true;
-    this.ws.close();
+    this.ws.close(4000, 'left');
   }
   static code() {
     const a = 'BCDFGHJKLMNPQRSTVWXZ';

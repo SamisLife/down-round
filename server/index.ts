@@ -1,4 +1,4 @@
-// One small Node server: the game files, the ghost/leaderboard API, and live rooms. Only dependency: ws.
+// One small Node server: the game files, the ghost/leaderboard API, pictures for shared links, and live rooms. Dependencies: ws, and sharp for the pictures.
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import { readFileSync, readdirSync, existsSync, statSync } from 'node:fs';
 import { extname, join } from 'node:path';
@@ -10,7 +10,9 @@ import { Track } from '../shared/track.ts';
 import { decodeGhost, fromB64, toB64, VERSION } from '../shared/ghost.ts';
 import { COURSE } from '../shared/physics.ts';
 import { HILLS as NAMES, LEVELS, board, levelOf, type HillId } from '../shared/course.ts';
+import { clock as exact, money } from '../shared/money.ts';
 import { checkRun, cleanName } from '../shared/validate.ts';
+import { Cards } from './card.ts';
 import { Store } from './db.ts';
 import { Rooms } from './rooms.ts';
 
@@ -40,13 +42,16 @@ const TYPES: Record<string, string> = {
   '.woff2': 'font/woff2',
   '.webmanifest': 'application/manifest+json',
 };
+/** The valuation is for show and comes from the page. It has to be a sum that somebody could reach. */
+const valued = (v: unknown) => (typeof v === 'number' && v >= 5e4 && v <= 1e16 ? v : null);
 const esc = (s: string) => s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 export const clock = (ms: number) => `${Math.floor(ms / 60000)}:${String(Math.floor(ms / 1000) % 60).padStart(2, '0')}`;
 
-export function start(o: { port?: number; data?: string | null; dist?: string } = {}) {
+export function start(o: { port?: number; data?: string | null; dist?: string; hurry?: boolean } = {}) {
   const dist = o.dist ?? join(ROOT, 'dist'),
     store = new Store(o.data === undefined ? (process.env.DATA_DIR ?? join(ROOT, 'data')) : o.data),
-    rooms = new Rooms();
+    rooms = new Rooms(o.hurry),
+    cards = new Cards();
   const tracks: Record<string, Track> = Object.fromEntries(
     LEVELS.map((level) => {
       const b = readFileSync(join(ROOT, `public/data/${NAMES[0]}.bin`));
@@ -147,6 +152,35 @@ export function start(o: { port?: number; data?: string | null; dist?: string } 
         }
       : null;
   };
+  /** What the picture of a challenge shows. */
+  const dare = (id: string) => {
+    const r = store.get(id);
+    return r
+      ? {
+          name: r.name,
+          time: decodeGhost(new Uint8Array(r.ghost)).time,
+          worth: r.worth,
+          level: levelOf(r.hill.split('.')[0]),
+        }
+      : null;
+  };
+  /** /card/ID.jpg. Without the ride, or if it cannot be drawn, the picture of the game itself. */
+  async function card(q: IncomingMessage, r: ServerResponse, id: string) {
+    try {
+      const d = dare(id);
+      if (!d || limited('card' + ip(q), 60)) throw null;
+      const pic = await cards.get(d);
+      r.writeHead(200, {
+        'Content-Type': 'image/jpeg',
+        'Content-Length': pic.length,
+        'Cache-Control': 'public, max-age=86400',
+        'X-Content-Type-Options': 'nosniff',
+      }).end(q.method === 'HEAD' ? undefined : pic);
+    } catch (e) {
+      if (e) console.error('No picture for a challenge:', e);
+      r.writeHead(302, { Location: `/${ABOUT[NAMES[0]].image}`, 'Cache-Control': 'no-store' }).end();
+    }
+  }
 
   async function api(q: IncomingMessage, r: ServerResponse, u: URL) {
     const p = u.pathname.split('/').slice(2);
@@ -184,7 +218,7 @@ export function start(o: { port?: number; data?: string | null; dist?: string } 
       return json(
         r,
         201,
-        store.add(course(String(m.hill)), m.pid, cleanName(m.name), Math.round(g.time * 1000), bytes),
+        store.add(course(String(m.hill)), m.pid, cleanName(m.name), Math.round(g.time * 1000), bytes, valued(m.worth)),
       );
     }
     if (q.method === 'POST' && p[0] === 'runs' && p[2] === 'name') {
@@ -208,16 +242,25 @@ export function start(o: { port?: number; data?: string | null; dist?: string } 
     // Challenge links carry the ghost in the page itself, so the race is ready without a second request.
     const id = u.searchParams.get('ghost'),
       g = id ? run(id) : null,
-      room = u.searchParams.get('room');
+      room = u.searchParams.get('room'),
+      host = room ? rooms.host(room.toUpperCase()) : null;
     const origin =
       process.env.PUBLIC_URL ??
       `${process.env.TRUST_PROXY && q.headers['x-forwarded-proto'] === 'https' ? 'https' : 'http'}://${/^[\w.:[\]-]+$/.test(q.headers.host ?? '') ? q.headers.host : 'localhost'}`;
     const title = g
       ? `Beat ${g.name}'s ${clock(g.ms)} down ${street}${g.level > 1 ? `, level ${g.level}` : ''}`
       : room
-        ? `Race me down ${street}, live`
+        ? host
+          ? `${host} wants to race you down ${street}`
+          : `Race me down ${street}, live`
         : `Down Round: ${street}`;
-    const meta = `<meta property="og:title" content="${esc(title)}"><meta property="og:description" content="${esc(text)}"><meta property="og:type" content="website"><meta property="og:image" content="${esc(origin)}/${image}"><meta name="twitter:card" content="summary_large_image"><meta name="description" content="${esc(text)}">`;
+    // The name is in the address of the picture: apps remember pictures, and a rider may still change their name.
+    const d = g ? dare(g.id) : null,
+      pic = g ? `card/${g.id}.jpg?${new URLSearchParams({ by: g.name })}` : image,
+      about = d
+        ? `${exact(d.time)}${d.worth ? `, at a valuation of ${money(d.worth)}` : ''}. Race ${d.name}'s ghost in your browser. No install, no sign-up. A fan-made parody.`
+        : text;
+    const meta = `<meta property="og:title" content="${esc(title)}"><meta property="og:description" content="${esc(about)}"><meta property="og:type" content="website"><meta property="og:image" content="${esc(`${origin}/${pic}`)}"><meta property="og:image:type" content="image/jpeg"><meta property="og:image:width" content="1200"><meta property="og:image:height" content="630"><meta property="og:image:alt" content="${esc(d ? `${title}: ${exact(d.time)}${d.worth ? ` and ${money(d.worth)}` : ''}` : title)}"><meta name="twitter:card" content="summary_large_image"><meta name="description" content="${esc(about)}">`;
     const html = f.raw
       .toString()
       .replace(
@@ -257,6 +300,8 @@ export function start(o: { port?: number; data?: string | null; dist?: string } 
       r.writeHead(405).end();
       return;
     }
+    const of = /^\/card\/([\w-]{1,16})\.jpg$/.exec(u.pathname);
+    if (of) return void card(q, r, of[1]);
     const f = files.get(u.pathname);
     if (f && u.pathname !== '/index.html') {
       const ae = String(q.headers['accept-encoding']),
@@ -303,7 +348,9 @@ export function start(o: { port?: number; data?: string | null; dist?: string } 
       sock.destroy();
       return;
     }
-    wss.handleUpgrade(q, sock, head, (ws) => rooms.join(code, ws, u.searchParams.get('name') ?? ''));
+    wss.handleUpgrade(q, sock, head, (ws) =>
+      rooms.join(code, ws, u.searchParams.get('name') ?? '', u.searchParams.get('seat') ?? ''),
+    );
   });
   return new Promise<{ port: number; close: () => Promise<void> }>((ok) =>
     server.listen(o.port ?? Number(process.env.PORT ?? 8787), () => {

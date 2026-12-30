@@ -50,3 +50,22 @@ test('a moving batch outside the camera returns immediately and keeps its full s
   assert.equal(mesh.instanceMatrix.array[12], -20);
   assert.equal(mesh.count, 2);
 });
+
+test('only the instances in view are sent to the GPU, and the whole list again afterwards', () => {
+  const view = new Visibility();
+  const mesh = batch([-20, 1, 20, 0]);
+  view.add(mesh);
+  view.clip(camera);
+  assert.deepEqual(mesh.instanceMatrix.updateRanges, [{ start: 0, count: 32 }]);
+  view.restore();
+  assert.deepEqual(mesh.instanceMatrix.updateRanges, []);
+});
+
+test('a batch that was taken away is left alone', () => {
+  const view = new Visibility();
+  const mesh = batch([-20, 0]);
+  view.add(mesh, true);
+  view.remove(mesh);
+  view.clip(camera);
+  assert.equal(mesh.count, 2);
+});
