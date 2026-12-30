@@ -1,4 +1,5 @@
 // Tricks to try on the way, for the fun of it. Three are open on each ride. Each pays a bonus the moment it is done, and makes room for the next one on the ride after.
+// Say what a rider can see coming: the sign beside the ramp or what is painted on it. The names of the moves ("Hockey stick growth") only come up after landing.
 // Nothing goes in here that happens by itself: the big ramps are all on the natural line, and whoever finishes has been through the bell. tests/levels.test.ts rides every level to make sure.
 import { board, type Level } from '../shared/course.ts';
 /** `value`: what the run is worth in dollars, after the headline has had its way with it. */
@@ -74,12 +75,12 @@ const ALL: Record<Level, Goal[]> = {
       double,
     ],
     2: [
-      goal('stickflip', 'Backflip off the hockey stick', [FLIP, /^Hockey stick/]),
+      goal('stickflip', 'Backflip off the chart ramp', [FLIP, /^Hockey stick/]),
       leap,
       roof,
-      goal('demospin', '360 at the live demo', [SPIN, /^Live demo/]),
+      goal('demospin', '360 off the first ramp', [SPIN, /^Live demo/]),
       over,
-      goal('sticksuper', 'Superman off the hockey stick', [SUPER, /^Hockey stick/]),
+      goal('sticksuper', 'Superman off the chart ramp', [SUPER, /^Hockey stick/]),
       leapflip,
       both,
       goal('all', 'Get all 7 questions right', /^Good answer/, 7),
@@ -87,11 +88,11 @@ const ALL: Record<Level, Goal[]> = {
       double,
     ],
     3: [
-      goal('cart', 'Jump over a runaway cart', CART),
-      goal('clipflip', 'Backflip for the Twitch clip', [FLIP, /^Clip that/]),
-      goal('mute', 'Mute the chat', /^Muted the chat/),
+      goal('cart', 'Jump over a shopping cart', CART),
+      goal('clipflip', 'Backflip off the Twitch ramp', [FLIP, /^Clip that/]),
+      goal('mute', 'Ride over MUTE CHAT', /^Muted the chat/),
       roof,
-      goal('carrotsuper', 'Superman off the carrot', [SUPER, /^Carrot/]),
+      goal('carrotsuper', 'Superman off the Instacart ramp', [SUPER, /^Carrot/]),
       goal('cartflip', 'Backflip over a cart', [FLIP, CART]),
       leap,
       both,
@@ -100,12 +101,12 @@ const ALL: Record<Level, Goal[]> = {
       double,
     ],
     4: [
-      goal('cardflip', 'Backflip off the payment card', [FLIP, /^Payment/]),
+      goal('cardflip', 'Backflip off the Stripe ramp', [FLIP, /^Payment/]),
       leap,
       roof,
-      goal('mergespin', '360 while merging without review', [SPIN, /^Merged/]),
+      goal('mergespin', '360 off the GitLab ramp', [SPIN, /^Merged/]),
       over,
-      goal('closesuper', 'Superman at the closing', [SUPER, /^The closing/]),
+      goal('closesuper', 'Superman off the last ramp', [SUPER, /^The closing/]),
       leapflip,
       both,
       carflip,
@@ -114,15 +115,15 @@ const ALL: Record<Level, Goal[]> = {
     ],
     5: [
       goal('bear', 'Jump over a bear', BEAR),
-      goal('rallyflip', 'Backflip off a green candle', [FLIP, /^Rode the rally/]),
+      goal('rallyflip', 'Backflip off a green ramp', [FLIP, /^Rode the rally/]),
       goal('bull', 'Squeeze past a bull', /^Bull run/),
-      goal('bellspin', '360 through the opening bell', [SPIN, /^Went public/]),
+      goal('bellspin', '360 through the big bell', [SPIN, /^Went public/]),
       roof,
       leap,
       goal('bearflip', 'Backflip over a bear', [FLIP, BEAR]),
-      goal('s1super', 'Superman while filing the S-1', [SUPER, /^Filed/]),
+      goal('s1super', 'Superman off the first ramp', [SUPER, /^Filed/]),
       both,
-      goal('bellflip', 'Backflip through the opening bell', [FLIP, /^Went public/]),
+      goal('bellflip', 'Backflip through the big bell', [FLIP, /^Went public/]),
       goal('bulljump', 'Jump over a bull', /^Over .*bull/),
       double,
     ],

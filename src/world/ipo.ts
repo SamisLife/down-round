@@ -218,7 +218,7 @@ export class Ipo {
             };
           this.solid(q, r, '#0a8f4e');
           this.edges(e, r);
-          keep(k.add(cast(new THREE.Mesh(q.build(), mat()), 'solid', true), 'green', r.s, r.s + r.len, true));
+          keep(k.add(new THREE.Mesh(q.build(), mat()), 'green', r.s, r.s + r.len, true)); // which side is up to the draw, so not in the street's shadows
           keep(k.add(new THREE.Mesh(e.build(), trim), 'green', r.s, r.s + r.len, true));
           keep(k.decal(r.s, r.len, r.d, r.w, face, 'green', this.up(r)));
         }

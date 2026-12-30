@@ -1956,6 +1956,12 @@ body.asked #pop {
     animation: none;
   }
 }
+/* On a narrow screen the keys to press go above it. */
+@media (max-width: 640px) {
+  #own.on ~ #press {
+    translate: 0 -34px;
+  }
+}
 .cap p {
   display: flex;
   align-items: center;

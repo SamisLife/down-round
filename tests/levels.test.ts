@@ -252,7 +252,7 @@ test('levels open one at a time, and an old best time on the first one counts', 
   assert.deepEqual(goals.check(2, goals.open(2), y), []);
   assert.equal(goals.open(1)[0].text, 'Jump over a Dasher', 'each level has its own list');
   assert.equal(goals.open(3).length, 3);
-  assert.equal(goals.open(4)[0].text, 'Backflip off the payment card');
+  assert.equal(goals.open(4)[0].text, 'Backflip off the Stripe ramp');
 });
 test('three goals on each ride: ticked off as they happen, counted, and never used up', async () => {
   const m = new Map<string, string>();
