@@ -10,26 +10,6 @@ export async function shareLink(touch: boolean, url: string, text: string, ok: s
   }
   await copy(`${url}`, ok);
 }
-/** The system's own share sheet, where there is one. */
-export const canShare = () => typeof navigator.share === 'function';
-export async function shareSheet(url: string, text: string) {
-  try {
-    await navigator.share({ title: 'Down Round', text, url });
-  } catch {
-    /* closed again */
-  }
-}
-/** Copy what is in a field. False if the browser will not: then it is selected, ready to be copied by hand. */
-export async function copyField(field: HTMLInputElement) {
-  try {
-    await navigator.clipboard.writeText(field.value);
-    return true;
-  } catch {
-    field.focus();
-    field.select();
-    return document.execCommand('copy');
-  }
-}
 async function copy(text: string, ok: string) {
   try {
     await navigator.clipboard.writeText(text);

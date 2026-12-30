@@ -33,11 +33,11 @@ Finish level 5 and you get to pick your difficulty. Hard is a down market: rain,
 | ![An asteroid falls towards a red ring on the road](docs/hard-asteroid.jpg) | ![Riding through a flood with rubber ducks](docs/hard-flood.jpg) |
 | --------------------------------------------------------------------------- | ---------------------------------------------------------------- |
 
-## Race your friends
+## Race a friend
 
-"Race your friends" gives you a link for up to 8 riders. A match is all five levels in a row, and the highest valuation at the IPO wins and rings the bell. Friends are solid, so yes, you can push them into things. A fall costs money, but you get up and ride on.
+Press "Race a friend", on the title or after a ride, and send the link. It takes up to 8 riders. A match is all five levels in a row, and the highest valuation at the IPO wins and rings the bell. Friends are solid, so yes, you can push them into things. A fall costs money, but you get up and ride on.
 
-No friends online? "Challenge a friend" sends a link to your ghost, with your time and valuation on the picture.
+No friends online? The clip of your ride comes with a link to your ghost, with your time and valuation on the picture.
 
 ## Controls
 

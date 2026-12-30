@@ -17,13 +17,12 @@ const rideOut = async (g) => {
   await g.until(() => window.game.debug.state === 'replay');
   await g.until(() => window.game.debug.posted, 5000);
 };
-/** Open the challenge menu and press Copy. */
+/** Save the clip: the link to race the ghost comes with it. */
 const challenge = async (g) => {
-  await g.page.click('#share');
-  await g.until(() => document.querySelector('#duel').open && !document.querySelector('#duelCopy').disabled, 5000);
-  await g.page.click('#duelCopy');
+  await g.until(() => window.game.debug.clip, 20000);
+  await g.page.$eval('#clip', (e) => e.click());
   await g.until(() => window.copied, 2000);
-  return g.page.evaluate(() => window.copied);
+  return (await g.page.evaluate(() => window.copied)).match(/http\S+$/)[0];
 };
 async function solo() {
   const a = await open({ url: `${base}/?debug&autopilot&news=` });
@@ -46,21 +45,14 @@ async function solo() {
   ok('the time and the valuation stand over the replay');
   const link = await challenge(a);
   assert.match(link, /:\d+\/\?ghost=[\w-]{8}$/);
-  assert.match(await a.page.$eval('#record', (e) => e.innerText), /0:4\d\.\d\d\s+\$[\d.]+[KMB]/);
-  assert.equal(await text(a, 'duelCopy'), 'Copied');
-  await a.until(() => document.querySelector('#duelPic').classList.contains('on'), 5000);
-  const pic = () => a.page.$eval('#duelPic', (e) => [new URL(e.src).search, e.naturalWidth]);
-  assert.deepEqual(await pic(), ['?by=Casey', 1200]);
-  await a.page.keyboard.press('Escape');
-  assert.equal((await a.dbg()).state, 'replay', 'Esc closes the menu, not the replay');
-  ok('the challenge menu, with a link to copy');
+  ok('the clip comes with a link to the ghost');
   const b = await open({ url: link + '&debug' });
   assert.match(await text(b, 'dare'), /^Beat Casey’s 0:4\d$/);
   assert.match(await b.page.title(), /Beat Casey/);
   const [image, about] = await b.page.$$eval('meta[property="og:image"], meta[property="og:description"]', (e) =>
     e.sort((p, q) => (p.getAttribute('property') < q.getAttribute('property') ? 1 : -1)).map((q) => q.content),
   );
-  const [time, worth] = await Promise.all([text(a, 'duelTime'), text(a, 'duelWorth')]);
+  const [time, worth] = await Promise.all([text(a, 'markTime'), text(a, 'markWorth')]);
   assert.ok(about.startsWith(`${time}, at a valuation of ${worth}. Race Casey's ghost`), `${about} (${time} ${worth})`);
   const card = await fetch(image);
   assert.deepEqual([card.status, card.headers.get('content-type')], [200, 'image/jpeg']);
@@ -74,7 +66,6 @@ async function solo() {
   ok('friend is rolling on the first key');
   assert.deepEqual(b.errors, []);
   await b.browser.close();
-  await a.until(() => window.game.debug.clip, 20000);
   const clip = (await a.dbg()).clip;
   assert.ok(clip.size > 200_000);
   ok(`clip filmed: ${clip.type}, ${(clip.size / 1e6).toFixed(1)} MB`);
@@ -125,6 +116,56 @@ const nearly = (g, clean = false) =>
       delete w.sim.wipeout;
     }, clean),
   panel = (g) => g.page.$eval('#lobby', (e) => e.innerText.replace(/\s+/g, ' '));
+/** From the email after a ride straight to the start line with a friend, and home again. */
+async function race() {
+  const s = await serve({ port: 0, data: null, hurry: true }),
+    a = await open({ url: `http://localhost:${s.port}/?debug&autopilot&news=`, width: 402, height: 690, touch: true });
+  await a.page.evaluate(() => localStorage.setItem('hb-name', 'Casey'));
+  // One wide button and a round one. A tap on the round one swaps them, a tap on the street swaps them back, and neither starts anything.
+  const wide = async () => {
+      await sleep(600);
+      return a.page.$$eval('#go, #live', (e) => e.map((q) => Math.round(q.getBoundingClientRect().width)));
+    },
+    [go, live] = await wide();
+  assert.ok(live >= 50 && live < 70 && go > 250, `${go} ${live}`);
+  await a.page.click('#live');
+  assert.deepEqual(await wide(), [live, go]);
+  await a.page.mouse.click(200, 220);
+  assert.deepEqual(await wide(), [go, live]);
+  await a.page.click('#live');
+  await wide();
+  await a.page.click('#go');
+  assert.deepEqual(await wide(), [go, live]);
+  assert.equal((await a.dbg()).state, 'ready');
+  await a.page.click('#live');
+  await wide();
+  await a.page.click('#live');
+  await a.until(() => window.game.debug.state === 'lobby' && window.game.room?.state);
+  await a.page.evaluate(() => window.game.leave());
+  assert.deepEqual(await wide(), [go, live]);
+  ok('on a phone the round button grows first, and the second tap opens the race');
+  await rideOut(a);
+  await a.page.click('#race');
+  await a.until(() => /[?]room=[A-Z]{5}$/.test(location.href) && window.game.debug.state === 'lobby');
+  await a.until(() => /Send them the link/.test(document.querySelector('#roomLine').textContent));
+  assert.equal(await a.page.$eval('#done', (e) => getComputedStyle(e).display === 'none' || e.hidden), true);
+  assert.equal(await text(a, 'roomTitle'), 'Race a friend');
+  const b = await open({ url: `${a.page.url()}&debug&autopilot` });
+  await a.until(() => /Five levels/.test(document.querySelector('#roomLine').textContent));
+  assert.equal(await text(a, 'roomGo'), 'Start the match');
+  await a.page.click('#roomGo');
+  for (const g of [a, b]) await g.until(() => window.game.debug.state === 'race', 15000);
+  assert.equal(await a.page.evaluate(() => window.game.matched), true);
+  ok('race a friend after a ride: the link, and both are off');
+  await a.page.evaluate(() => window.game.leave());
+  await a.until(() => window.game.debug.state === 'ready');
+  assert.ok(await a.page.$eval('#live', (e) => e.checkVisibility()));
+  assert.deepEqual([...a.errors, ...b.errors], []);
+  ok('and home again');
+  await a.browser.close();
+  await b.browser.close();
+  await s.close();
+}
 /** Two friends: the link, a warm-up, a fall, the standings, the next level, a lost page. */
 async function live() {
   const s = await serve({ port: 0, data: null, hurry: true }),
@@ -217,10 +258,12 @@ async function live() {
   await a.page.keyboard.press('Enter');
   await nearly(b);
   await b.until(() => window.game.debug.state === 'replay', 12000);
-  assert.match(
-    await panel(b),
-    /Level 1 of 5.*Sami W First down.*ready.*Maya \(you\) \d:.*fall.*Ready for level 2 \(1\d\)|Level 1 of 5.*Maya \(you\) \d:.*fall.*Sami W First down.*ready.*Ready for level 2 \(1\d\)/,
-  );
+  // The rides are skipped ahead, each by itself, and a meeting with a Dasher costs seconds: either of them may have the better time.
+  const table = await panel(b);
+  assert.match(table, /^Level 1 of 5.*Ready for level 2 \(1\d\)/);
+  assert.match(table, /Sami W (First down, )?\d:\d\d\.\d\d.*?, ready/);
+  assert.match(table, /Maya \(you\) (First down, )?\d:\d\d\.\d\d, \d falls?/);
+  assert.equal(table.match(/First down/g).length, 1);
   ok('the standings, with what everybody is worth');
   await b.page.keyboard.press('Enter');
   await Promise.all(
@@ -692,7 +735,7 @@ async function lose() {
   );
   ok('20th: both riders stay down in the replay');
   assert.equal(await g.page.$('#letter dl'), null); // a letter, not a report
-  assert.equal(await g.page.$eval('#share', (e) => e.hidden), true);
+  assert.equal(await text(g, 'race'), 'Race a friend');
   await sleep(600);
   assert.equal((await g.dbg()).posted, null);
   assert.equal(await g.page.evaluate(() => localStorage.getItem('hb-best-20th.2')), null);
@@ -1420,7 +1463,7 @@ const only = process.argv.slice(2),
 if (!only.length || only.includes('cold')) await cold();
 let bad = 0;
 for (const r of [
-  ...(await group(solo, live, phone, offline)),
+  ...(await group(solo, live, race, phone, offline)),
   ...(await group(startups, letters, tasks, finale)),
   ...(await group(levels, rejects, hard)),
   ...(await group(onward, lessons, fresh)),

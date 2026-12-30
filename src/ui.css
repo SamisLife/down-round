@@ -1357,21 +1357,31 @@ body.yc #clip::before {
 #acts button::before {
   content: '';
 }
-#acts #share,
+#acts #race,
 .no #acts #again {
   background: #0b57d0;
   border-color: #0b57d0;
   color: #fff;
 }
-#acts #share:hover,
+#acts #race:hover,
 .no #acts #again:hover {
   background: #0842a0;
 }
 #again {
   --i: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M10 6 4 12l6 6M4 12h9a7 7 0 0 1 7 7'/%3E%3C/svg%3E");
 }
-#share {
-  --i: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m14 6 6 6-6 6m6-6h-9a7 7 0 0 0-7 7'/%3E%3C/svg%3E");
+/* After a fall, trying again is the blue one. */
+.no #acts #race {
+  background: #fff;
+  border-color: #747775;
+  color: #444746;
+}
+.no #acts #race:hover {
+  background: #eef1f5;
+}
+#race,
+#live {
+  --i: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='9' cy='8' r='3.6'/%3E%3Cpath d='M2.5 19.5c.4-3.9 3-5.8 6.5-5.8s6.1 1.9 6.5 5.8M15.5 4.7a3.6 3.6 0 0 1 0 6.6M18 14.3c2 .8 3.3 2.5 3.5 5.2'/%3E%3C/svg%3E");
 }
 #ping {
   position: fixed;
@@ -1497,14 +1507,6 @@ body.yc #clip::before {
 body.yc #cta:hover {
   background: #c94a00;
   color: #fff;
-}
-#done.on #acts #share {
-  background: #fff;
-  border-color: #747775;
-  color: #444746;
-}
-#done.on #acts #share:hover {
-  background: #eef1f5;
 }
 /* The interview: who asks, what they ask, and the answers in the order of the lanes. */
 #quiz {
@@ -1739,7 +1741,7 @@ body.asked #pop {
     white-space: nowrap;
     gap: 7px;
   }
-  #acts #share {
+  #acts #race {
     flex: 1.4;
   }
   /* One row for the logo and the tools, as there is little height. */
@@ -2202,12 +2204,52 @@ body.dared #motto {
 body.dared #dare {
   display: block;
 }
+/* Two ways down: alone, or with a friend. A tap between the two buttons is neither. */
+#ways {
+  --tall: 62px;
+  display: flex;
+  font-size: 23px;
+  gap: 12px;
+  margin-top: clamp(18px, 3vh, 30px);
+  pointer-events: auto;
+}
+#live {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 11px;
+  width: 260px;
+  min-height: 62px;
+  padding: 0.3em 0 0;
+  border: 0;
+  border-radius: 31px;
+  background: #fff;
+  color: #1d1510;
+  font-size: 23px;
+  font-weight: 900;
+  text-shadow: none;
+}
+#live::before {
+  content: '';
+  width: 25px;
+  height: 25px;
+  margin-top: -0.24em;
+  background: var(--orange);
+  -webkit-mask: var(--i) center / contain no-repeat;
+  mask: var(--i) center / contain no-repeat;
+}
+@media (hover: hover) {
+  #live:hover {
+    background: #ffeadb;
+  }
+}
+body[data-state='loading'] #live {
+  visibility: hidden;
+}
 /* While loading, the button is the bar. Full, it is the way in. */
 #go {
   position: relative;
   overflow: hidden;
-  pointer-events: auto;
-  margin-top: clamp(18px, 3vh, 30px);
   width: 260px;
   min-height: 62px;
   padding: 0.3em 0 0;
@@ -2589,13 +2631,11 @@ body:not([data-state='ready']):not([data-state='loading']) #film {
     font-size: min(16.2vw, 84px);
     white-space: nowrap;
   }
-  #go {
-    width: 100%;
+  #ways {
+    align-self: stretch;
   }
   #bar {
-    left: 6px;
     right: 6px;
-    justify-content: space-between;
   }
   #credit {
     left: 20px;
@@ -2620,6 +2660,86 @@ body:not([data-state='ready']):not([data-state='loading']) #film {
     font-size: 14px;
   }
 }
+/* Phones: one wide button and one round one. Tapping the round one swaps them (`mate` in game.ts). */
+@media (max-width: 640px), (max-height: 460px) {
+  #ways {
+    gap: 9px;
+  }
+  #ways button {
+    flex: 0 1 var(--tall);
+    width: auto;
+    min-width: var(--tall);
+    min-height: var(--tall);
+    gap: 0;
+    font-size: inherit;
+    white-space: nowrap;
+    overflow: hidden;
+    transition:
+      flex-grow 0.32s cubic-bezier(0.3, 0.9, 0.3, 1),
+      background 0.15s;
+  }
+  #ways:not(.mate) #go,
+  #ways.mate #live {
+    flex-grow: 1;
+  }
+  #ways span {
+    max-width: 210px;
+    transition:
+      max-width 0.32s cubic-bezier(0.3, 0.9, 0.3, 1),
+      opacity 0.2s 0.08s;
+  }
+  #ways:not(.mate) #live span,
+  #ways.mate #go span {
+    max-width: 0;
+    opacity: 0;
+    transition-delay: 0s;
+  }
+  #ways.mate #live span {
+    margin-left: 11px;
+  }
+  #go {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+  /* small: on your own again */
+  #go::after {
+    content: '';
+    width: 0;
+    height: 22px;
+    margin-top: -0.24em;
+    background: #fff;
+    clip-path: polygon(12% 0, 100% 50%, 12% 100%);
+    transition: width 0.32s cubic-bezier(0.3, 0.9, 0.3, 1);
+  }
+  #ways.mate #go::after {
+    width: 21px;
+  }
+  body[data-state='loading'] #live {
+    display: none;
+  }
+}
+@media (max-width: 640px) and (max-height: 620px) {
+  #teach .cap small {
+    display: none;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  #ways :is(button, span),
+  #go::after {
+    transition: none;
+  }
+}
+/* Tablets: the hints up in the sky, the fine print below everything else. */
+@media (min-width: 641px) and (max-width: 960px) and (min-height: 461px) {
+  #title {
+    bottom: calc(var(--bot) + 76px);
+  }
+  #teach {
+    top: calc(var(--top) + 64px);
+    bottom: auto;
+  }
+}
 @media (max-height: 460px) {
   #title {
     bottom: calc(var(--bot) + 4px);
@@ -2631,9 +2751,10 @@ body:not([data-state='ready']):not([data-state='loading']) #film {
     margin-top: 6px;
     font-size: 17px;
   }
-  #go {
+  #ways {
+    --tall: 50px;
+    width: 290px;
     margin-top: 12px;
-    min-height: 50px;
     font-size: 20px;
   }
   #pick {
@@ -2648,11 +2769,16 @@ body:not([data-state='ready']):not([data-state='loading']) #film {
     max-width: 300px;
     font-size: 10.5px;
   }
+  /* up in the sky, as the buttons need the width below */
   #teach {
-    bottom: calc(var(--bot) + 58px);
+    top: calc(var(--top) + 40px);
+    bottom: auto;
   }
   #teach .cap p {
-    font-size: 19px;
+    font-size: 18px;
+  }
+  #teach .cap small {
+    display: none;
   }
 }
 @media (prefers-reduced-motion: reduce) {
@@ -2676,20 +2802,19 @@ body:not([data-state='ready']):not([data-state='loading']) #film {
   transition: none;
 }
 #lobby,
-#board,
-#duel {
+#board {
   border-radius: 20px;
   box-shadow: 0 18px 60px rgb(22 14 9 / 0.4);
 }
-:is(#lobby, #board, #duel) button {
+:is(#lobby, #board) button {
   border: 1.5px solid rgb(22 24 26 / 0.16);
   border-radius: 13px;
 }
-:is(#lobby, #board, #duel) .main {
+:is(#lobby, #board) .main {
   border: 0;
   border-radius: 27px;
 }
-:is(#lobby, #board, #duel) .main:hover:not(:disabled) {
+:is(#lobby, #board) .main:hover:not(:disabled) {
   background: #ff6a14;
 }
 
@@ -2830,141 +2955,6 @@ body[data-state='replay'] #mark:not([hidden]) {
     animation: none;
   }
 }
-/* Sending your ghost to a friend. */
-#duel {
-  width: min(480px, calc(100vw - 32px));
-  max-height: calc(100dvh - 24px);
-  padding: 24px;
-}
-#duel[open] {
-  display: grid;
-  gap: 14px;
-}
-#duel > p {
-  line-height: 1.35;
-}
-/* The picture that comes with the link. The numbers hold its place until it is there. */
-#record {
-  position: relative;
-  display: flex;
-  justify-content: center;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 4px 26px;
-  align-content: center;
-  aspect-ratio: 1200 / 630;
-  border-radius: 14px;
-  overflow: hidden;
-  background: #1c1613;
-  color: #fff;
-  line-height: 1;
-  font-variant-numeric: tabular-nums;
-}
-#record b {
-  font-weight: 900;
-  font-size: 40px;
-  letter-spacing: -0.03em;
-}
-#duelPic {
-  position: absolute;
-  inset: 0;
-  width: 100%;
-  height: 100%;
-  opacity: 0;
-}
-#duelPic.on {
-  opacity: 1;
-  transition: opacity 0.25s;
-}
-#duelWorth {
-  color: #ffb27d;
-}
-#duel label {
-  display: grid;
-  gap: 5px;
-  font-size: 14px;
-}
-#duel label span {
-  display: flex;
-  gap: 8px;
-}
-#duel input {
-  width: 100%;
-  min-width: 0;
-  min-height: 46px;
-  padding: 9px 13px 6px;
-  border: 1.5px solid rgb(22 24 26 / 0.22);
-  border-radius: 13px;
-  background: #fff;
-  color: var(--ink);
-  font-size: 17px;
-  text-overflow: ellipsis;
-  -webkit-user-select: text;
-  user-select: text;
-}
-#duel input:focus {
-  outline: 2px solid #e85500;
-  outline-offset: -1px;
-}
-#duelLink {
-  font-size: 15px;
-}
-#duel .main {
-  flex: none;
-  width: 108px;
-  margin: 0;
-}
-#duel .main.ok {
-  background: #16703c;
-}
-#duelSaid:empty {
-  display: none;
-}
-#duelSaid {
-  color: #16703c;
-}
-#duel form {
-  margin: 0;
-}
-#duelTitle:focus {
-  outline: none;
-}
-/* Phones on their side: the record on the left, the link on the right. */
-@media (max-height: 460px) and (min-width: 600px) {
-  #duel {
-    width: min(720px, calc(100vw - 32px));
-    max-height: calc(100dvh - 16px);
-    padding: 18px;
-  }
-  #duel[open] {
-    grid-template-columns: 1fr 1fr;
-    gap: 10px 20px;
-    align-content: start;
-  }
-  #duel > :is(h2, p:not(#duelSaid), #record) {
-    grid-column: 1;
-  }
-  #duel > :is(label, #duelSaid, form) {
-    grid-column: 2;
-  }
-  #duelTitle {
-    grid-row: 1;
-  }
-  #duelLine {
-    grid-row: 2;
-  }
-  #record {
-    grid-row: 3 / span 2;
-    align-self: start;
-  }
-  #duel label:first-of-type {
-    grid-row: 1 / span 2;
-  }
-  #duel label:last-of-type {
-    grid-row: 3;
-  }
-}
-
 /* Three things to try on the way, under the clock. Clear for the first seconds, then faint; one that is done lights up and pays. */
 #tasks {
   position: absolute;

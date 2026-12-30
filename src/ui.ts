@@ -198,7 +198,7 @@ export const ui = {
       $('clip'),
       el('<p id="legal"></p>'),
     );
-    acts.append($('again'), $('share'));
+    acts.append($('again'), $('race'));
     $('final').hidden = true;
     card.append(
       el(
@@ -726,8 +726,10 @@ export const ui = {
       second = rows[1],
       tied = rows.length > 1 && top.pts === second.pts,
       secs = s.next === null ? '' : ` (${Math.max(0, Math.ceil((s.next - (performance.now() - s.at)) / 1000))})`;
-    let title = 'Race your friends',
-      line = 'Five levels. Getting there first, and fast, pays more. The highest valuation at the IPO wins.',
+    let title = others.length > 1 ? 'Race your friends' : 'Race a friend',
+      line = few
+        ? 'Send them the link. As soon as they open it, you are on the same street, and you race down it together.'
+        : 'Five levels. Getting there first, and fast, pays more. The highest valuation at the IPO wins.',
       go = 'Copy invite link',
       off = false;
     if (lobby) {

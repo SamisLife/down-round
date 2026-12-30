@@ -43,7 +43,10 @@
   <h1>Down Round</h1>
   <p id="motto">Do things that don’t brake</p>
   <p id="dare"></p>
-  <button id="go" type="button"><i id="fill"></i><span id="goText">Loading the hill</span></button>
+  <div id="ways">
+    <button id="go" type="button"><i id="fill"></i><span id="goText">Loading the hill</span></button>
+    <button id="live" type="button" aria-label="Race a friend"><span>Race a friend</span></button>
+  </div>
   <p id="keys" aria-label="or press W, A, S, D or an arrow key"><span>or</span><span class="pad"><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd></span><span class="pad"><kbd>↑</kbd><kbd>←</kbd><kbd>↓</kbd><kbd>→</kbd></span></p>
   <div id="pick"><div><p id="levelName"></p><div id="levels" hidden role="group" aria-label="Level"></div></div><div id="hard" class="modes" hidden></div></div>
 </main>
@@ -159,13 +162,12 @@
 </script>
 
 <nav id="bar">
-  <button id="live" type="button">Race your friends</button>
   <button id="boardBtn" type="button">Leaderboard</button>
   <button id="mute" type="button" aria-pressed="false">Sound on</button>
 </nav>
 
 <section id="lobby" class="plate" hidden aria-labelledby="roomTitle">
-  <h2 id="roomTitle">Race your friends</h2>
+  <h2 id="roomTitle">Race a friend</h2>
   <p id="roomLine"></p>
   <label id="roomNick">Riding as<input id="roomName" maxlength="18" autocomplete="nickname" spellcheck="false" enterkeyhint="done"></label>
   <ol id="peers"></ol>
@@ -190,19 +192,10 @@
   <div id="onward"><div id="harder" class="modes" hidden></div><button id="cta" type="button" hidden></button></div>
   <ul id="goals"></ul>
   <label for="name">Riding as</label><input id="name" maxlength="18" autocomplete="nickname" spellcheck="false" enterkeyhint="done">
-  <button id="share" class="main" type="button">Challenge a friend</button>
+  <button id="race" class="main" type="button">Race a friend</button>
   <div class="row"><button id="clip" type="button" disabled>Filming your clip</button><button id="again" type="button">Ride again</button></div>
 </section>
 
-<dialog id="duel" aria-labelledby="duelTitle">
-  <h2 id="duelTitle" tabindex="-1" autofocus>Challenge a friend</h2>
-  <p id="duelLine"></p>
-  <div id="record"><img id="duelPic" width="1200" height="630" alt="The picture that comes with your link"><b id="duelTime"></b><b id="duelWorth"></b></div>
-  <label>From<input id="duelName" maxlength="18" autocomplete="nickname" spellcheck="false" enterkeyhint="done"></label>
-  <label>Your link<span><input id="duelLink" readonly aria-label="Challenge link"><button id="duelCopy" class="main" type="button">Copy</button></span></label>
-  <p id="duelSaid" role="status"></p>
-  <form method="dialog" class="row"><button id="duelShare" type="button" hidden>Share</button><button>Close</button></form>
-</dialog>
 <dialog id="board" aria-labelledby="boardTitle"><h2 id="boardTitle">20th St leaderboard</h2><ol id="rows"></ol><p id="boardNote"></p><form method="dialog"><button class="main">Close</button></form></dialog>
 <p id="credit">Map © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap contributors</a>. Elevation: USGS<span id="fine">A fan-made parody. Not affiliated with Y Combinator or the companies shown; their logos belong to them.</span></p>
 <div id="ping" role="status"></div>

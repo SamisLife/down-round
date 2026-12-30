@@ -34,18 +34,8 @@ import { Quality } from './quality.ts';
 import { Tracks } from './tracks.ts';
 import { planReplay, type Shot } from './replay.ts';
 import { ClipRecorder } from './clip.ts';
-import { canShare, copyField, shareLink, shareSheet, shareVideo } from './sharing.ts';
-import {
-  Room,
-  challengeFromUrl,
-  cardOf,
-  challengeLink,
-  me,
-  net,
-  type Challenge,
-  type Posted,
-  type RoomState,
-} from './net.ts';
+import { shareLink, shareVideo } from './sharing.ts';
+import { Room, challengeFromUrl, challengeLink, me, net, type Challenge, type Posted, type RoomState } from './net.ts';
 import { $, clock, ui, type Feat, type State } from './ui.ts';
 import {
   LEVEL,
@@ -108,6 +98,8 @@ interface Lost {
   why: Crash;
   rider: Rider | null;
 }
+/** Phones, either way up. The same as in ui.css, where the two buttons on the title take turns being wide. */
+const SMALL = matchMedia('(max-width: 640px), (max-height: 460px)');
 const loc0 = (s: number): Loc => ({ s, d: 0, tx: 1, tz: 0, hw: 0 });
 const blank = (): GhostFrame => ({ x: 0, z: 0, h: 0, yaw: 0, lean: 0, flags: 0 });
 const lerp = (a: number, b: number, t: number) => a + (b - a) * t;
@@ -147,7 +139,6 @@ export class Game {
   private chosen: Challenge | null = null;
   private posted: Posted | null = null;
   /** On its way to the leaderboard. */
-  private posting: Promise<unknown> | null = null;
   private run: Ghost | null = null;
   private coast = 0;
   private shots: Shot[] = [];
@@ -839,7 +830,6 @@ export class Game {
     ui.hint('');
     ui.own(null);
     this.posted = null;
-    this.posting = null;
     this.run = null;
     ui.mark(null);
     ui.text('stats', '');
@@ -927,12 +917,21 @@ export class Game {
     this.prepare();
   }
 
+  /** On a phone only one of the two ways down has room for its name. A tap on the other one swaps them, a second tap goes. False if nothing changed. */
+  private mate(on: boolean) {
+    const c = $('ways').classList;
+    if (c.contains('mate') === on) return false;
+    c.toggle('mate', on);
+    return true;
+  }
   private bind() {
     const canvas = $('view');
     canvas.addEventListener('pointerdown', () => {
-      if (this.state === 'ready') this.start();
+      if (this.state === 'ready' && !this.mate(false)) this.start();
     });
-    $('go').addEventListener('click', this.start);
+    $('go').addEventListener('click', () => {
+      if (!this.mate(false)) this.start();
+    });
     $('esc').addEventListener('click', () => {
       $('esc').blur();
       this.back();
@@ -995,10 +994,14 @@ export class Game {
     });
     this.muteLabel();
     $('boardBtn').addEventListener('click', () => void this.board());
-    $('live').addEventListener('click', () => {
-      this.sound.unlock();
-      this.join(Room.code());
-    });
+    for (const id of ['live', 'race'])
+      $(id).addEventListener('click', () => {
+        if (id === 'live' && SMALL.matches && this.mate(true)) return;
+        this.mate(false);
+        this.sound.unlock();
+        $(id).blur();
+        this.join(Room.code());
+      });
     $('roomGo').addEventListener('click', () => {
       this.sound.unlock();
       $('roomGo').blur();
@@ -1058,7 +1061,6 @@ export class Game {
       nick.value = me.name;
       this.room?.send({ k: 'name', name: me.name });
     });
-    $('share').addEventListener('click', () => this.shareRun());
     $('clip').addEventListener('click', () => void this.shareClip());
     const n = $<HTMLInputElement>('name');
     n.addEventListener('keydown', (e) => {
@@ -1067,27 +1069,6 @@ export class Game {
     n.addEventListener('change', () => {
       this.rename(n.value);
     });
-    const from = $<HTMLInputElement>('duelName'),
-      link = $<HTMLInputElement>('duelLink');
-    from.addEventListener('keydown', (e) => {
-      if (e.key === 'Enter') from.blur();
-    });
-    from.addEventListener('change', () => {
-      if (from.value.trim()) this.rename(from.value);
-      from.value = me.name;
-      this.link();
-      this.said('');
-    });
-    link.addEventListener('focus', () => link.select());
-    $('duelPic').addEventListener('load', () => $('duelPic').classList.add('on'));
-    $('duelCopy').addEventListener('click', () => {
-      void copyField(link).then((ok) =>
-        ok
-          ? this.said('Now send it to somebody who thinks they are faster.')
-          : ui.toast('Press Ctrl or Cmd and C to copy'),
-      );
-    });
-    $('duelShare').addEventListener('click', () => void shareSheet(link.value, this.invitation));
     document.addEventListener('visibilitychange', () => {
       this.last = performance.now();
       if (this.sound.ctx) void (document.hidden ? this.sound.ctx.suspend() : this.sound.ctx.resume());
@@ -2345,7 +2326,6 @@ export class Game {
     ui.goals(this.tasks);
     ui.text('stats', '');
     ui.to(me.name);
-    $('share').hidden = true;
     this.prepare();
     $('again').textContent = 'Reapply now';
     this.filming();
@@ -2428,10 +2408,9 @@ export class Game {
     if (gold) ui.toast('All five levels on Hard. The gold bike is yours', 6000);
     ui.to(me.name);
     this.filming();
-    $('share').hidden = false;
     $('again').textContent = 'Ride again';
     this.prepare();
-    this.posting = net
+    void net
       .post(B, g, value)
       .then((p) => {
         if (this.run !== g) return;
@@ -2482,62 +2461,11 @@ export class Game {
       note: !old ? 'Your valuation to beat' : v > old ? `Up from ${money(old)}` : `Your best is ${money(old)}`,
     };
   }
-  private get invitation() {
-    return `Beat ${me.name}’s ${clock(this.run!.time, false)} ${LEVEL[this.level].where}${this.how}`;
-  }
-  /** The menu for sending your ghost to a friend. */
-  private shareRun() {
-    if (!this.run || this.lost) return;
-    const run = this.run;
-    ui.text(
-      'duelLine',
-      `They ride against your ghost ${this.level === 1 ? 'down 20th Street' : `on level ${this.level}, ${LEVEL[this.level].name}`}${this.how && `,${this.how}`}. Can they beat this?`,
-    );
-    ui.text('duelTime', clock(run.time));
-    ui.text('duelWorth', money(this.tally.value));
-    $<HTMLInputElement>('duelName').value = me.name;
-    $('duelShare').hidden = !canShare();
-    this.said('');
-    this.picture();
-    $<HTMLInputElement>('duelLink').value = '';
-    $<HTMLInputElement>('duelLink').placeholder = 'Making your link';
-    $<HTMLButtonElement>('duelCopy').disabled = true;
-    $<HTMLDialogElement>('duel').showModal();
-    // The short link needs the leaderboard. Without it the link carries the whole ride.
-    void Promise.race([this.posting, new Promise((r) => setTimeout(r, 3000))]).then(() => {
-      if (this.run !== run) return;
-      this.link();
-      this.picture();
-      $<HTMLButtonElement>('duelCopy').disabled = false;
-      if ($<HTMLDialogElement>('duel').open && document.activeElement?.id !== 'duelName') $('duelCopy').focus();
-    });
-  }
-  private link() {
-    if (this.run) $<HTMLInputElement>('duelLink').value = challengeLink(this.level, this.mode, this.posted, this.run);
-  }
-  /** What the friend will see in their chat. Until it is there, or without the leaderboard, the bare numbers. */
-  private picture() {
-    const e = $<HTMLImageElement>('duelPic'),
-      src = this.posted ? cardOf(this.posted, me.name) : '';
-    if (src && e.getAttribute('src') === src) return;
-    e.classList.remove('on');
-    if (src) e.src = src;
-    else e.removeAttribute('src');
-  }
-  /** What the copy button has to say for itself. */
-  private said(line: string) {
-    ui.text('duelSaid', line);
-    ui.text('duelCopy', line ? 'Copied' : 'Copy');
-    $('duelCopy').classList.toggle('ok', !!line);
-  }
   private rename(name: string) {
     me.name = name;
     ui.to(me.name);
     if (this.posted)
-      net
-        .rename(this.posted, me.name)
-        .then(() => this.picture()) // it is drawn with the name the server knows
-        .catch(() => ui.toast('Could not update the name on the leaderboard.'));
+      net.rename(this.posted, me.name).catch(() => ui.toast('Could not update the name on the leaderboard.'));
   }
   private async shareClip() {
     const f = this.clip.file;

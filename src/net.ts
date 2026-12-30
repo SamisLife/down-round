@@ -204,8 +204,7 @@ export async function challengeFromUrl(): Promise<{ challenge: Challenge | null;
   }
   return { challenge: null, missing: false };
 }
-/** The picture of a challenge link, at the very address that the link gives to chat apps. */
-export const cardOf = (posted: Posted, name: string) => `/card/${posted.id}.jpg?${new URLSearchParams({ by: name })}`;
+/** A link to race the ghost of this ride. It goes along with a clip. */
 export function challengeLink(level: Level, mode: Mode, posted: Posted | null, g: Ghost) {
   const at = `${location.origin}/`,
     q = [level > 1 ? `level=${level}` : '', mode === 'medium' ? '' : `mode=${mode}`].filter(Boolean).join('&');
