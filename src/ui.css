@@ -1482,39 +1482,6 @@ body.yc #clip::before {
   text-align: center;
   font-size: clamp(14px, 1.3vw, 16px);
 }
-/* Levels: three small plates under the name of the hill. */
-.levels {
-  display: flex;
-  gap: 6px;
-  margin-top: 10px;
-  pointer-events: auto;
-}
-.levels button {
-  display: grid;
-  grid-template-columns: auto auto;
-  align-items: center;
-  column-gap: 8px;
-  min-height: 44px;
-  padding: 7px 13px 5px 11px;
-  text-align: left;
-  line-height: 1.1;
-}
-.levels button b {
-  font-weight: 900;
-  font-size: 24px;
-  line-height: 1;
-}
-.levels button small {
-  grid-column: 1 / 3;
-  font-size: 12px;
-}
-.levels button[aria-pressed='true'] {
-  background: var(--ink);
-  color: var(--plate);
-}
-.levels button:disabled {
-  opacity: 0.72;
-}
 #cta {
   align-self: flex-start;
   min-height: 48px;
@@ -1907,21 +1874,6 @@ body.asked #pop {
   }
 }
 @media (max-width: 640px) {
-  .levels {
-    width: 100%;
-  }
-  .levels button {
-    flex: 1;
-    font-size: 13px;
-    padding: 7px 8px 5px;
-    column-gap: 6px;
-  }
-  .levels button b {
-    font-size: 21px;
-  }
-  .levels button small {
-    font-size: 10.5px;
-  }
   #crew article {
     margin: 2px 0 0;
     padding: 7px 10px 8px;
@@ -1955,12 +1907,6 @@ body.asked #pop {
   body.asked #trick {
     top: 112px;
   }
-  .levels {
-    margin-top: 6px;
-  }
-  .levels button small {
-    display: none;
-  }
   #crew h2 {
     font-size: 16px;
   }
@@ -1978,17 +1924,6 @@ body.asked #pop {
   #chat p,
   #score.bubble::before {
     animation: none;
-  }
-}
-/* On small screens and in low windows the way to the next level stays in sight while the letter scrolls under it. */
-@media (max-width: 640px), (max-height: 780px) {
-  #cta {
-    position: sticky;
-    bottom: 0;
-    z-index: 1;
-    align-self: stretch;
-    flex: none;
-    box-shadow: 0 0 0 10px #fff;
   }
 }
 
@@ -2127,15 +2062,22 @@ body.touch .cap .t {
   opacity: 1;
   background: var(--orange);
 }
-.cap .phone.up {
+.cap .phone:is(.up, .pull) {
   background: #fff;
 }
-.cap .phone.up i {
+.cap .phone:is(.up, .pull) i {
   left: 27px;
   top: 17px;
 }
+.cap .phone.pull i {
+  top: 5px;
+}
 .cap .phone.up i.down {
   top: 5px;
+  transition: top 0.2s;
+}
+.cap .phone.pull i.down {
+  top: 17px;
   transition: top 0.2s;
 }
 #press {
@@ -2351,56 +2293,205 @@ body[data-state='loading'] #keys {
 body.touch #keys {
   display: none;
 }
-/* Levels: a row of numbers, and the name of the one you are on. Not there until there is a choice. */
+/* The way down: five stops on a line, with the name of the one you are on. Beside it, once you have been all the way, how hard it is. */
+#pick {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 16px 40px;
+  margin-top: 24px;
+}
+#levelName,
+#hard > p:first-child {
+  font-size: 17px;
+  line-height: 1.2;
+}
+#levelName b {
+  margin-right: 0.35em;
+  font-weight: 900;
+}
 #levels {
-  margin: 14px 0 0 -10px;
-  gap: 0;
-  align-items: center;
+  display: flex;
+  margin: 3px 0 0 -4px;
+  pointer-events: auto;
+}
+#levels[hidden] {
+  display: none;
 }
 #levels button {
-  display: flex;
-  flex: none;
-  min-width: 40px;
-  justify-content: center;
-  padding: 7px 10px 3px;
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 56px;
+  height: 46px;
+  padding: 0;
   border: 0;
   background: none;
   color: #fff;
+  text-shadow: none;
+}
+#levels button:first-child,
+#levels button:last-child {
+  width: 46px;
+}
+#levels button:first-child {
+  justify-items: start;
+  padding-left: 4px;
+}
+#levels button:last-child {
+  justify-items: end;
+  padding-right: 4px;
+}
+/* the road from the stop before */
+#levels button + button::before {
+  content: '';
+  position: absolute;
+  right: calc(50% + 19px);
+  top: 50%;
+  width: 18px;
+  height: 3px;
+  margin-top: -1.5px;
+  background: rgb(255 255 255 / 0.85);
+}
+#levels button:last-child::before {
+  right: 42px;
+}
+#levels button.shut::before {
+  background: rgb(255 255 255 / 0.36);
+}
+#levels b {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 38px;
+  height: 38px;
+  padding-top: 2px;
+  border: 2.5px solid #fff;
+  border-radius: 50%;
+  background: rgb(22 14 9 / 0.42);
   font-size: 18px;
-  opacity: 0.72;
+  font-weight: 900;
+  line-height: 1;
+  transition: scale 0.12s;
 }
-#levels button b {
-  font-size: 22px;
+#levels button:hover b {
+  scale: 1.1;
 }
-#levels button :is(span, small) {
-  display: none;
+#levels .did b {
+  background: #fff;
+  color: #1d1510;
 }
-#levels button:hover {
-  opacity: 1;
-}
-#levels button.shut {
-  gap: 5px;
-  align-items: center;
-  opacity: 0.6;
-}
-#levels button.shut:hover {
-  opacity: 0.9;
-}
-#levels .lock {
-  width: 11px;
-  height: 13px;
-  margin-top: -5px;
-  fill: currentColor;
-}
-#levels button[aria-pressed='true'] {
-  opacity: 1;
+#levels .shut b {
+  border-color: rgb(255 255 255 / 0.5);
+  color: rgb(255 255 255 / 0.66);
 }
 #levels button[aria-pressed='true'] b {
-  color: #ffb27d;
+  border-color: #fff;
+  background: var(--orange);
+  color: #fff;
+  box-shadow: 0 0 0 4px rgb(255 255 255 / 0.28);
 }
-#levels button[aria-pressed='true'] span {
-  display: inline;
-  white-space: nowrap;
+#levels svg {
+  position: absolute;
+  right: -7px;
+  top: -7px;
+  width: 17px;
+  height: 17px;
+  border-radius: 50%;
+}
+#levels .tick {
+  background: var(--good);
+  fill: none;
+  stroke: #fff;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+#levels .lock {
+  padding: 3.5px;
+  background: #fff;
+  color: #3a302a;
+  fill: currentColor;
+}
+/* Easy, Medium, Hard */
+.modes[hidden] {
+  display: none;
+}
+.modes > div {
+  display: flex;
+  gap: 3px;
+  padding: 3px;
+  border-radius: 21px;
+}
+.modes button {
+  flex: 1;
+  min-height: 36px;
+  padding: 5px 17px 3px;
+  border: 0;
+  border-radius: 18px;
+  background: none;
+  color: inherit;
+  font: inherit;
+  font-size: 16px;
+  text-shadow: none;
+}
+#hard {
+  pointer-events: auto;
+}
+#hard > p:first-child b {
+  font-weight: 900;
+}
+#hard > div {
+  margin-top: 5px;
+  background: rgb(22 14 9 / 0.5);
+}
+#hard button:hover {
+  background: rgb(255 255 255 / 0.18);
+}
+#hard button[aria-pressed='true'] {
+  background: #fff;
+  color: #1d1510;
+  font-weight: 700;
+}
+#hard .line {
+  display: none;
+}
+/* In the last email, on top of the button that starts the next one */
+#onward {
+  display: grid;
+  gap: 11px;
+  justify-items: start;
+}
+#onward:has(#cta[hidden]) {
+  display: none;
+}
+#harder {
+  width: 100%;
+  max-width: 430px;
+}
+#harder > p:first-child b {
+  font-weight: 600;
+}
+#harder > div {
+  margin: 6px 0 7px;
+  background: #e9eef6;
+}
+#harder button {
+  color: #444746;
+}
+#harder button:hover {
+  background: rgb(255 255 255 / 0.6);
+}
+#harder button[aria-pressed='true'] {
+  background: #fff;
+  color: #1f1f1f;
+  font-weight: 600;
+  box-shadow: 0 1px 3px rgb(22 24 26 / 0.26);
+}
+#harder .line {
+  font-size: 13.5px;
+  line-height: 1.35;
+  color: #5e5e5e;
 }
 #bar {
   position: fixed;
@@ -2545,8 +2636,13 @@ body:not([data-state='ready']):not([data-state='loading']) #film {
     min-height: 50px;
     font-size: 20px;
   }
-  #levels {
-    margin-top: 4px;
+  #pick {
+    margin-top: 12px;
+    gap: 10px 26px;
+  }
+  #levelName,
+  #hard > p:first-child {
+    font-size: 15px;
   }
   #credit {
     max-width: 300px;
@@ -3001,5 +3097,105 @@ body:is([data-state='count'], [data-state='watch']) #tasks {
 @media (prefers-reduced-motion: reduce) {
   #tasks li.done {
     animation: none;
+  }
+}
+/* On small screens and in low windows the way to the next level stays in sight while the letter scrolls under it. */
+@media (max-width: 640px), (max-height: 780px) {
+  #onward {
+    position: sticky;
+    bottom: 0;
+    z-index: 1;
+    justify-items: stretch;
+    background: #fff;
+    box-shadow: 0 0 0 10px #fff;
+  }
+  #harder {
+    max-width: none;
+  }
+}
+/* Low windows: side by side, to leave room for the letter */
+@media (max-height: 780px) and (min-width: 641px) {
+  #onward {
+    display: flex;
+    align-items: flex-start;
+    gap: 12px;
+  }
+  #harder {
+    flex: 1;
+    min-width: 0;
+  }
+  #harder > p:first-child {
+    display: none;
+  }
+  #harder > div {
+    margin-top: 2px;
+  }
+  #cta {
+    margin-top: 2px;
+    padding-inline: 20px;
+  }
+  #harder button {
+    min-height: 38px;
+    padding-inline: 6px;
+  }
+}
+@media (max-height: 460px) {
+  #harder .line {
+    display: none;
+  }
+  /* no room next to the difficulty */
+  body:has(#hard:not([hidden])) #credit {
+    top: calc(var(--top) + 4px);
+    bottom: auto;
+    right: auto;
+    left: calc(var(--pad) + clamp(8px, 2.6vw, 44px));
+    max-width: 210px;
+    text-align: left;
+  }
+}
+/* A phone on its side: today's paper is a strip, with the partners as faces only. The road needs the room. */
+@media (max-height: 460px) {
+  #crew:has(article) {
+    top: 6px;
+    grid-template-columns: auto auto auto;
+    gap: 3px 6px;
+    width: max-content;
+    max-width: calc(100vw - 300px);
+    padding: 6px 7px 6px 9px;
+  }
+  #crew:has(article) h2 {
+    display: none;
+  }
+  #crew:has(article) div b {
+    display: none;
+  }
+  #crew:has(article) canvas {
+    width: 30px;
+    height: 30px;
+  }
+  #crew article {
+    grid-column: auto;
+    margin: 0 0 0 2px;
+    padding: 4px 10px 5px;
+    gap: 1px;
+  }
+  #crew article small {
+    padding-bottom: 1px;
+    font-size: 10px;
+    line-height: 1.1;
+  }
+  #crew article strong {
+    padding-top: 2px;
+    font-size: clamp(12.5px, 1.75vw, 14.5px);
+  }
+  #crew article span {
+    font-size: 12px;
+    line-height: 1.15;
+  }
+}
+/* The longest of the hints has to fit a narrow phone */
+@media (max-width: 640px) {
+  #press .cap[data-skill='brake'] p {
+    font-size: min(20px, 4.5vw);
   }
 }

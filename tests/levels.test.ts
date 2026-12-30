@@ -8,6 +8,8 @@ import {
   course,
   dice,
   levelOf,
+  modeOf,
+  MODES,
   newsOf,
   popAt,
   type Level,
@@ -62,6 +64,8 @@ test('level 1 is the street as it was, under the leaderboard name it had', () =>
     LEVELS,
   );
   assert.equal(levelOf('nonsense'), 1);
+  for (const m of MODES) for (const l of LEVELS) assert.deepEqual([levelOf(board(l, m)), modeOf(board(l, m))], [l, m]);
+  assert.equal(new Set(LEVELS.flatMap((l) => MODES.map((m) => board(l, m)))).size, 15);
   const a = ride(base).ghost,
     t = at(1);
   t.set({ level: 3, news: 'winter', seed: 5 });

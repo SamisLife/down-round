@@ -162,9 +162,11 @@ export const MODES: Mode[] = ['easy', 'medium', 'hard'];
 export const modeFrom = (v: unknown): Mode => MODES.find((m) => m === v) ?? 'medium';
 /** What a dollar is worth on each. */
 export const PAYS: Record<Mode, number> = { easy: 0.6, medium: 1, hard: 1.5 };
-/** Leaderboards, one per level. The first keeps the name it had when it was the only one. */
-export const board = (l: Level) => (l === 1 ? HILLS[0] : `${HILLS[0]}-${l}`);
-export const levelOf = (b: string): Level => LEVELS.find((l) => board(l) === b) ?? 1;
+/** Leaderboards, one per level and difficulty: times only compare on the same street. The first keeps the name it had when it was the only one. */
+export const board = (l: Level, m: Mode = 'medium') =>
+  `${HILLS[0]}${l === 1 ? '' : `-${l}`}${m === 'medium' ? '' : `-${m}`}`;
+export const modeOf = (b: string): Mode => MODES.find((m) => b.endsWith(`-${m}`)) ?? 'medium';
+export const levelOf = (b: string): Level => LEVELS.find((l) => board(l, modeOf(b)) === b) ?? 1;
 /** What is in the paper today. It changes the street for one run. Empty: a slow news day. */
 export type News = '' | 'winter' | 'rush' | 'ai' | 'down';
 export const NEWS: News[] = ['', 'winter', 'rush', 'ai', 'down'];

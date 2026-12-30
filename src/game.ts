@@ -273,6 +273,7 @@ export class Game {
     this.ctl = new Controls(canvas);
     this.you = new Rider(YOU, { hero: true }).addTo(this.scene);
     this.challenge = ch.challenge;
+    this.fit();
     this.label();
     if (ch.missing) ui.toast('That ghost could not be loaded. Racing the pace bot instead.', 4500);
     const steps = this.world.steps(this.quality.tier === 0);
@@ -501,21 +502,46 @@ export class Game {
   private label() {
     const c = this.lead,
       L = LEVEL[this.level];
-    ui.levels('levels', this.level, me.level, (l) => this.pick(l));
-    if (c) ui.dare(c.name, c.ghost.time);
+    ui.levels(this.level, me.level, me.did(this.mode), (l) => this.pick(l));
+    ui.modes('hard', this.mode, me.done, (m) => this.swap(m));
+    if (c) ui.dare(c.name, c.ghost.time, this.how);
     else ui.plain(this.level === 1 ? 'Do things that don’t brake' : L.dare);
-    ui.text('boardTitle', `Level ${this.level}, ${L.name}`);
+    ui.text('boardTitle', `Level ${this.level}, ${L.name}${this.mode === 'medium' ? '' : `, ${MODE[this.mode].name}`}`);
   }
   /** The friend you are racing, if they rode this level. */
   private get lead() {
     const c = this.chosen ?? this.challenge;
-    return c?.level === this.level ? c : null;
+    return c?.level === this.level && c.mode === this.mode ? c : null;
+  }
+  /** The difficulty you picked by hand on this visit: it goes before the one of a friend's ride. */
+  private want: Mode | null = null;
+  /** Alone, how hard this level is: as you or the friend you race had it. */
+  private fit() {
+    const c = this.chosen ?? this.challenge;
+    this.play(this.auto ? 'medium' : (this.want ?? (c?.level === this.level ? c.mode : me.mode)));
+  }
+  /** The switch on the title. */
+  private swap(m: Mode) {
+    if (this.state !== 'ready' || m === this.mode) return;
+    me.mode = this.want = m;
+    this.awake = 0;
+    this.play(m);
+    this.label();
+    this.sound.unlock();
+    if (!this.lit) return; // it is being laid out already
+    this.reset();
+    this.prepare();
+  }
+  /** Said after a time, if it was not on the street everybody knows. */
+  private get how() {
+    return this.mode === 'medium' ? '' : ` on ${MODE[this.mode].name}`;
   }
   private pick(l: Level) {
     if (l === this.level && this.lit) return;
     this.awake = 0;
     this.level = l;
     this.chosen = null;
+    this.fit();
     this.label();
     void this.pacer(l);
     if (this.state !== 'ready') return;
@@ -641,7 +667,7 @@ export class Game {
     this.movers.length = n;
     this.props.update(time, this.movers, true);
   }
-  /** How hard the match is. Alone it is always medium. */
+  /** How hard it is: in a match as the host has it, alone as you picked it once you had been all the way. */
   private mode: Mode = 'medium';
   private play(m: Mode) {
     const same = m === this.mode;
@@ -668,12 +694,18 @@ export class Game {
     if (this.props && this.propsFor !== this.level) this.litter();
     this.bubble = news === 'ai' ? popAt(seed) : Infinity;
     this.peak = 0;
-    ui.rate = news === 'ai' ? 10 : news === 'down' ? 0.5 : 1;
+    ui.rate = (news === 'ai' ? 10 : news === 'down' ? 0.5 : 1) * PAYS[this.mode];
     ui.bubble(news === 'ai');
     this.snow.o.visible = this.tracks.o.visible = this.fx.winter = news === 'winter';
     this.storm.set(this.track);
     this.fx.wet = !!this.track.course.storm?.rain;
     this.told.clear();
+  }
+  /** How hard the next startup will be: the switch in the last email. */
+  private next: Mode | null = null;
+  private choose(m: Mode) {
+    this.next = m;
+    ui.modes('harder', m, true, (q) => this.choose(q));
   }
   /** Going on from the email: the next level, straight away. */
   private onward = () => {
@@ -682,6 +714,9 @@ export class Game {
     this.level = Number(l) as Level;
     this.chosen = null;
     this.soon = null;
+    if (me.done) this.want = this.mode; // go on as you were
+    if (this.next) me.mode = this.want = this.next;
+    this.fit();
     this.label();
     this.start();
   };
@@ -740,6 +775,7 @@ export class Game {
       side = this.room ? () => (this.seed % 2 ? 0.2 : 0.8) : Math.random, // the same deals from the same side for everybody
       pack = (this.pack = A ? new Chasers(this.track, side) : new Pack(this.track));
     pack.quiet = this.auto;
+    if (pack instanceof Chasers) pack.shy = !this.room;
     this.mates = pair.map((who, i) => {
       const sim = pack.riders[i],
         m: Mate = {
@@ -803,6 +839,8 @@ export class Game {
     ui.text('stats', '');
     this.lost = null;
     this.mail = null;
+    this.next = null;
+    if (!this.room) this.paintYou(); // you may have earned the gold one
     ui.crew([]);
     this.world.yc?.reset(me.name);
     this.world.settle();
@@ -823,7 +861,7 @@ export class Game {
     this.rivals = [];
     if (this.room) return;
     const lead = this.lead,
-      pace = this.paces.get(this.level);
+      pace = this.mode === 'medium' ? this.paces.get(this.level) : null;
     if (lead) this.rivals.push(this.rival(lead.name, '#2f7fd6', lead.ghost, true));
     else if (pace) this.rivals.push({ ...this.rival(PLACE.bot, '#5b8fb0', pace, true), hidden: true });
   }
@@ -875,6 +913,7 @@ export class Game {
     );
   }
   private toTitle() {
+    this.fit();
     this.reset();
     this.label();
     this.t0 = performance.now();
@@ -1076,11 +1115,12 @@ export class Game {
     $('boardNote').textContent = 'Loading';
     d.showModal();
     try {
-      const b = await net.board(board(this.level));
+      const b = await net.board(board(this.level, this.mode));
       ui.board(b.top, b.riders, (r) => {
         void net.ghost(r.id).then(
           (c) => {
             this.chosen = c;
+            this.want = null;
             d.close();
             this.toTitle();
           },
@@ -1630,7 +1670,7 @@ export class Game {
     if (yc && yc.thin < 1) yc.thin = Math.min(1, yc.thin + dt * 0.4); // the fog rolls in as you drop in
     const s = this.sim;
     this.acc += dt;
-    const inp = this.state === 'race' ? (this.auto ? this.pilot(s) : this.ctl.read(dt, s.air)) : null;
+    const inp = this.state === 'race' ? (this.auto ? this.pilot(s) : this.ctl.read(dt, s)) : null;
     if (this.ctl.takeHop()) this.hop = true;
     while (this.acc >= TICK) {
       this.acc -= TICK;
@@ -1830,7 +1870,7 @@ export class Game {
     const s = this.sim;
     this.peak = worth(s.score) * ui.rate;
     this.bubble = Infinity;
-    ui.rate = 1;
+    ui.rate = PAYS[this.mode];
     ui.bubble(false);
     ui.pop('The bubble popped');
     this.sound.burst();
@@ -2323,14 +2363,15 @@ export class Game {
     this.chase.bump(0.4);
     if (this.room) return this.arrive(time);
     const g: Ghost = (this.run = { time, frames: this.rec.frames.slice(0, Math.max(2, Math.round(time * GHOST_HZ))) }),
-      old = me.best(board(this.level)),
+      B = board(this.level, this.mode),
+      old = me.best(B),
       pb = !old || time < old.time,
       main = this.rivals.find((r) => r.main),
       beat = main && time < main.ghost.time;
-    if (pb) me.saveBest(board(this.level), g);
+    if (pb) me.saveBest(B, g);
     const value = worth(s.score) * ui.rate,
-      top = goals.top(this.level),
-      rich = goals.worth(this.level, value, top ? worth(top) : 0);
+      top = goals.top(this.level, this.mode),
+      rich = goals.worth(B, value, top ? worth(top) : 0);
     ui.mark({
       time: this.fast(time, old?.time ?? 0, this.lead),
       worth: this.rich(value, rich),
@@ -2345,8 +2386,13 @@ export class Game {
             : 'Finish!',
     );
     Object.assign(this.tally, { time, score: s.score, value, top: s.topSpeed, own: s.own });
-    goals.score(this.level, s.score);
-    if (!this.auto) me.unlock(this.level + 1);
+    goals.score(this.level, this.mode, s.score);
+    let gold = false;
+    if (!this.auto) {
+      me.finish(this.level, this.mode);
+      gold = !me.gold && me.did('hard').length === LEVELS.length;
+      if (gold) me.earn();
+    }
     const base = `Top speed ${Math.round(s.topSpeed * MPH)} mph`;
     ui.goals(this.tasks);
     ui.text('stats', base);
@@ -2363,19 +2409,24 @@ export class Game {
           peak: this.peak,
           own: s.own,
           rang: s.rang,
+          mode: this.mode,
+          gold,
           good: s.papers.filter((q) => q.good).length,
           bad: s.papers.filter((q) => !q.good).length,
         }),
         (this.level === 4 ? undefined : kind?.who) ?? (this.pair ??= draw())[0],
       );
     }
+    // Been all the way: the next one may as well be harder.
+    if (this.level === LEVELS.length && me.done) this.choose('hard');
+    if (gold) ui.toast('All five levels on Hard. The gold bike is yours', 6000);
     ui.to(me.name);
     this.filming();
     $('share').hidden = false;
     $('again').textContent = 'Ride again';
     this.prepare();
     this.posting = net
-      .post(board(this.level), g, value)
+      .post(B, g, value)
       .then((p) => {
         if (this.run !== g) return;
         this.posted = p;
@@ -2383,7 +2434,7 @@ export class Game {
         ui.text('stats', `${rank}. ${base}`);
         if (p.rank > 1)
           void net
-            .board(board(this.level), p.best)
+            .board(B, p.best)
             .then(async (b) => {
               if (this.run !== g || !b.next) return;
               // Somebody just out of reach is the best reason to go again.
@@ -2426,7 +2477,7 @@ export class Game {
     };
   }
   private get invitation() {
-    return `Beat ${me.name}’s ${clock(this.run!.time, false)} ${LEVEL[this.level].where}`;
+    return `Beat ${me.name}’s ${clock(this.run!.time, false)} ${LEVEL[this.level].where}${this.how}`;
   }
   /** The menu for sending your ghost to a friend. */
   private shareRun() {
@@ -2434,7 +2485,7 @@ export class Game {
     const run = this.run;
     ui.text(
       'duelLine',
-      `They ride against your ghost ${this.level === 1 ? 'down 20th Street' : `on level ${this.level}, ${LEVEL[this.level].name}`}. Can they beat this?`,
+      `They ride against your ghost ${this.level === 1 ? 'down 20th Street' : `on level ${this.level}, ${LEVEL[this.level].name}`}${this.how && `,${this.how}`}. Can they beat this?`,
     );
     ui.text('duelTime', clock(run.time));
     ui.text('duelWorth', money(this.tally.value));
@@ -2456,7 +2507,7 @@ export class Game {
     });
   }
   private link() {
-    if (this.run) $<HTMLInputElement>('duelLink').value = challengeLink(this.level, this.posted, this.run);
+    if (this.run) $<HTMLInputElement>('duelLink').value = challengeLink(this.level, this.mode, this.posted, this.run);
   }
   /** What the friend will see in their chat. Until it is there, or without the leaderboard, the bare numbers. */
   private picture() {
@@ -2485,10 +2536,10 @@ export class Game {
   private async shareClip() {
     const f = this.clip.file;
     if (!f || !this.run) return;
-    const url = this.lost ? location.origin : challengeLink(this.level, this.posted, this.run),
+    const url = this.lost ? location.origin : challengeLink(this.level, this.mode, this.posted, this.run),
       text = this.lost
         ? `I ${this.lost.rider ? `ran over a cartoon ${this.lost.who.name}` : fall(this.lost.why).own} on the way to Y Combinator. Your turn: ${url}`
-        : `${clock(this.run.time)} ${LEVEL[this.level].where}. Beat my ghost: ${url}`;
+        : `${clock(this.run.time)} ${LEVEL[this.level].where}${this.how}. Beat my ghost: ${url}`;
     await shareVideo(this.ctl.touch, f, text);
   }
   /** Over the line, with friends. A ride without a fall also counts as your own best, and for the leaderboard. */
@@ -3206,7 +3257,7 @@ export class Game {
   private painted = YOU;
   private paintYou() {
     const c = this.myColor,
-      gold = !!this.room && me.gold,
+      gold = me.gold,
       look = c + (gold ? ' gold' : '');
     if (look === this.painted) return;
     this.painted = look;
@@ -3230,7 +3281,6 @@ export class Game {
   private leave() {
     this.room?.leave();
     this.room = null;
-    this.play('medium');
     this.warming = false;
     this.done = null;
     ui.stake(null);

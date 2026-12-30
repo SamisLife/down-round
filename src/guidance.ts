@@ -7,7 +7,10 @@ import { QUESTIONS, STRIKES } from '../shared/questions.ts';
 import { first, pictured, portrait, type Partner } from './partners.ts';
 import { ui, type Skill, type State } from './ui.ts';
 
-const LOOK = (touch: boolean) => `old ${touch ? 'the eye' : 'Q'} to look behind you`;
+const LOOK = (touch: boolean) => `old ${touch ? 'the eye' : 'Q'} to look behind you`,
+  THUMBS = matchMedia('(pointer: coarse)').matches,
+  /** Brake and backflip were once done with both thumbs. Whoever learnt that is shown the swipe. */
+  own = (k: string) => (THUMBS && (k === 'flip' || k === 'brake') ? `${k}-swipe` : k);
 
 export class Guidance {
   gradedUntil = 0;
@@ -221,12 +224,12 @@ export class Guidance {
   }
   private known = {
     // The first players had one note for all the tricks. Whoever has jumped or flipped has been steering for a while.
-    flip: this.knows('flip') || this.knows('trick'),
+    flip: this.knows(own('flip')) || (!THUMBS && this.knows('trick')),
     spin: this.knows('spin') || this.knows('trick'),
     jump: this.knows('jump'),
     steer: this.knows('steer') || this.knows('trick'),
     fast: this.knows('fast') || this.knows('trick'),
-    brake: this.knows('brake') || this.knows('trick'),
+    brake: this.knows(own('brake')) || (!THUMBS && this.knows('trick')),
     answer: this.knows('answer'),
     mute: this.knows('mute'),
     terms: this.knows('terms'),
@@ -248,6 +251,7 @@ export class Guidance {
   private note(k: string) {
     try {
       localStorage.setItem('hb-known-' + k, '1');
+      localStorage.setItem('hb-known-' + own(k), '1');
     } catch {
       /* private mode */
     }

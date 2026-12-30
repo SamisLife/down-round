@@ -94,7 +94,7 @@ export interface Letter {
   mood: 'happy' | 'meh' | 'angry';
   body: string[];
   /** The button in the email that takes you on. */
-  next?: { level: Level; label: string };
+  next?: { level: Level; label: string; /** And how hard it should be. */ pick?: boolean };
 }
 /** What the letter wants to know about the ride. `peak`: what you were worth just before the bubble popped. */
 export interface Ride {
@@ -112,6 +112,9 @@ export interface Ride {
   bad?: number;
   /** Level 5: went through the opening bell. */
   rang?: boolean;
+  mode?: Mode;
+  /** This was the last of all five on hard. */
+  gold?: boolean;
 }
 export function email(level: Level, name: string, t: Tally, r: Ride): Letter {
   const v = t.value,
@@ -125,8 +128,16 @@ export function email(level: Level, name: string, t: Tally, r: Ride): Letter {
         : '';
   if (level === 5) {
     const { price: p, shares } = listing(v);
-    const last = 'There is no level six. Take a month off, then start another startup.',
-      go = { level: 1 as Level, label: 'Start another startup' };
+    const last = `There is no level six. ${
+        r.gold
+          ? 'You did all five in a down market, so we had your bike dipped in gold. Please don’t scratch it.'
+          : r.mode === 'hard'
+            ? 'You went public in a storm. We watched from indoors.'
+            : r.mode === 'easy'
+              ? 'That was the friends and family round. The real street is still out there.'
+              : 'But second-time founders get to choose how hard it is.'
+      }`,
+      go = { level: 1 as Level, label: 'Start another startup', pick: true };
     if (!r.rang)
       return {
         subject: 'You’re public. Nobody heard',

@@ -14,6 +14,7 @@ export interface Dare {
   /** Null for rides from before this was kept. */
   worth: number | null;
   level: number;
+  mode?: string;
 }
 /** Letters of one size in one picture: where each is [x, y, width, how far to the next]. */
 interface Type {
@@ -96,7 +97,14 @@ async function draw(d: Dare) {
   await write(small, known ? `Can you beat ${d.name}?` : 'Can you beat this?', 54, 112, 660, white);
   await write(big, clock(d.time), 184, d.worth ? 300 : 350, 580, white, -0.035);
   if (d.worth) await write(big, money(d.worth), 184, 480, 580, [255, 150, 82], -0.035);
-  await write(small, 'Down Round', 38, 570, 400, white);
+  await write(
+    small,
+    d.mode === 'hard' ? 'Down Round, on Hard' : d.mode === 'easy' ? 'Down Round, on Easy' : 'Down Round',
+    38,
+    570,
+    400,
+    white,
+  );
   return sharp(join(DIR, `${d.level}.jpg`))
     .composite(layers)
     .jpeg({ quality: 84, mozjpeg: true })
@@ -108,7 +116,7 @@ export class Cards {
   private kept = new Map<string, Promise<Buffer>>();
   private last: Promise<unknown> = Promise.resolve();
   get(d: Dare) {
-    const k = JSON.stringify([d.name, d.time, d.worth, d.level]);
+    const k = JSON.stringify([d.name, d.time, d.worth, d.level, d.mode]);
     let p = this.kept.get(k);
     if (!p) {
       p = this.last.then(() => draw(d));

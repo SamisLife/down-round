@@ -458,14 +458,49 @@ async function phone() {
   assert.deepEqual([(await steer()).steer, (await steer()).brake], [1, false]);
   const l = await g.page.touchscreen.touchStart(60, 600);
   await sleep(250);
-  assert.deepEqual([(await steer()).steer, (await steer()).brake], [0, true]);
+  assert.deepEqual([(await steer()).steer, (await steer()).brake], [-1, false], 'the last thumb counts');
   await r.end();
-  await sleep(250);
-  assert.deepEqual([(await steer()).steer, (await steer()).brake], [-1, false]);
   await l.end();
   await sleep(600);
   assert.deepEqual([(await steer()).steer, (await steer()).tuck], [0, true]);
-  ok('phone: hold a side to steer, both to brake, let go to tuck');
+  ok('phone: hold a side to steer, let go to tuck');
+  const pull = async (x, from, to, t) => {
+    for (let i = 1; i <= 4; i++) await t.move(x, from + ((to - from) * i) / 4);
+  };
+  let t = await g.page.touchscreen.touchStart(300, 500);
+  await sleep(500); // a thumb that has been steering for a while can swipe as well
+  await pull(300, 500, 580, t);
+  await sleep(200);
+  assert.deepEqual([(await steer()).steer, (await steer()).brake], [0, true]);
+  await t.end();
+  await g.until(() => !window.game.ctl.state.brake && !window.game.sim.air, 2500);
+  assert.equal(await g.page.evaluate(() => window.game.sim.flip < 0.1), true);
+  ok('phone: swipe down and hold to brake, let go and it is over');
+  await g.page.evaluate(() => {
+    const G = window.game;
+    G.start(); // the bike is on the sidewalk by now
+    window.flips = [];
+    const st = G.sim.style.bind(G.sim);
+    G.sim.style = (...a) => (window.flips.push(a[3] ?? a[0]), st(...a));
+    G.auto = true;
+    G.pack.quiet = true;
+    G.sim.steady = true;
+    const ramp = G.track.ramps.find((q) => q.name);
+    while (G.sim.loc.s < ramp.s - 14) G.warp(G.sim.t + 0.02);
+    G.auto = false;
+  });
+  await g.until(() => window.game.sim.launching, 5000);
+  t = await g.page.touchscreen.touchStart(200, 450);
+  await pull(200, 450, 520, t);
+  await t.end();
+  await g.until(() => window.game.sim.air && window.game.sim.flip > 0.5, 8000);
+  await g.until(() => !window.game.sim.air, 12000);
+  await sleep(200);
+  const after = await g.page.evaluate(() => ({ got: window.flips.join('|'), crash: window.game.sim.crash }));
+  assert.match(after.got, /(^|\W)Backflip/);
+  assert.ok(!after.crash);
+  assert.equal(await g.page.evaluate(() => localStorage.getItem('hb-known-flip-swipe')), '1');
+  ok('phone: one quick swipe down on a ramp is a whole backflip');
   assert.equal(await g.page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
   assert.deepEqual(g.errors, []);
   await g.browser.close();
@@ -785,11 +820,13 @@ async function levels() {
       G.auto = true;
     };
   });
-  ok('levels: a new rider can only start at level 1');
+  assert.equal(await g.page.$eval('#hard', (e) => e.hidden), true);
+  ok('levels: a new rider can only start at level 1, and has no difficulty to pick');
   await g.page.keyboard.press('w');
   await down();
   assert.equal(await g.page.$eval('#cta', (e) => e.hidden), false);
   assert.equal(await text(g, 'cta'), 'Start the interview');
+  assert.equal(await g.page.$eval('#harder', (e) => e.hidden), true);
   assert.equal(await g.page.evaluate(() => localStorage.getItem('hb-level')), '2');
   ok('levels: the application is accepted, and the email leads on');
   await sleep(2500);
@@ -919,8 +956,50 @@ async function levels() {
   await g.until(() => window.game.debug.posted, 5000);
   assert.equal((await (await fetch(`${base}/api/board/20th-5`)).json()).top[0].name, 'Casey');
   ok('level 5: public, on its own leaderboard');
-  assert.deepEqual(g.errors, []);
+  const picked = (id) => g.page.$eval(`#${id} button[aria-pressed=true]`, (e) => e.textContent),
+    street = () => g.page.evaluate(() => [window.game.track.draw.mode, !!window.game.track.course.storm]);
+  assert.equal(await g.page.$eval('#harder', (e) => e.checkVisibility()), true);
+  assert.equal(await picked('harder'), 'Hard');
+  await sleep(1500);
+  await g.page.keyboard.press('Enter');
+  await g.until(() => window.game.debug.state === 'race' && window.game.debug.level === 1);
+  assert.deepEqual(await street(), ['hard', true]);
+  assert.match(await text(g, 'crew'), /Level 1, The Application, Hard/);
+  ok('the last email offers Hard, and the next startup has a storm');
+  const medium = await g.page.evaluate(() => localStorage.getItem('hb-worth-20th'));
+  await g.page.evaluate(() => {
+    window.game.sim.steady = true; // the storm is ridden in the unit tests, here it only has to be counted
+  });
+  await down();
+  await g.until(() => window.game.debug.posted, 5000);
+  assert.equal((await (await fetch(`${base}/api/board/20th-hard`)).json()).top[0].name, 'Casey');
+  assert.equal((await (await fetch(`${base}/api/board/20th`)).json()).riders, 1);
+  assert.equal(await g.page.evaluate(() => localStorage.getItem('hb-worth-20th')), medium);
+  assert.equal(await g.page.evaluate(() => localStorage.getItem('hb-did-hard')), '1');
+  ok('level 1 on Hard: its own leaderboard and records');
+  const dare = await g.page.evaluate(() => window.game.posted.id);
+  assert.match(await (await fetch(`${base}/?ghost=${dare}`)).text(), /down 20th St, on Hard"/);
   await g.page.keyboard.press('Escape');
+  await sleep(400);
+  assert.equal(await picked('hard'), 'Hard');
+  assert.equal((await g.page.$$('#levels .did')).length, 1);
+  await (await g.page.$$('#hard button'))[1].click();
+  await sleep(300);
+  assert.deepEqual(await street(), ['medium', false]);
+  assert.equal((await g.page.$$('#levels .did')).length, 5);
+  assert.equal((await g.dbg()).state, 'ready');
+  ok('the title has the switch too, with the finished levels of each');
+  {
+    const f = await open({ url: `${base}/?debug&ghost=${dare}` });
+    await f.until(() => window.game?.debug?.state === 'ready', 30000);
+    assert.match(await text(f, 'dare'), /^Beat Casey’s \d:\d\d on Hard$/);
+    assert.equal(await f.page.evaluate(() => window.game.track.draw.mode), 'hard');
+    assert.equal(await f.page.$eval('#hard', (e) => e.hidden), true);
+    assert.deepEqual(f.errors, []);
+    await f.browser.close();
+    ok('a friend who has not finished yet rides your Hard challenge on Hard');
+  }
+  assert.deepEqual(g.errors, []);
   await sleep(300);
   await (await g.page.$$('#levels button'))[0].click();
   await sleep(600);
@@ -1160,7 +1239,8 @@ async function fresh() {
     assert.equal(a['hb-' + k], undefined, k);
   assert.notEqual(a['hb-name'], '3');
   assert.deepEqual([a['hb-mute'], a['hb-pid'], a['hb-fresh']], ['1', 'p'.repeat(24), '1']);
-  assert.equal(await g.page.$eval('#levels button[aria-pressed=true]', (e) => e.textContent), '1The Application');
+  assert.equal(await g.page.$eval('#levels button[aria-pressed=true]', (e) => e.title), 'Level 1: The Application');
+  assert.equal(await text(g, 'levelName'), 'Level 1 The Application');
   await fill();
   assert.equal((await visit(live))['hb-level'], '3');
   ok('everyone starts afresh once, keeps sound and graphics, and then keeps what they earn');

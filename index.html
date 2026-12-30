@@ -45,7 +45,7 @@
   <p id="dare"></p>
   <button id="go" type="button"><i id="fill"></i><span id="goText">Loading the hill</span></button>
   <p id="keys" aria-label="or press W, A, S, D or an arrow key"><span>or</span><span class="pad"><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd></span><span class="pad"><kbd>↑</kbd><kbd>←</kbd><kbd>↓</kbd><kbd>→</kbd></span></p>
-  <div id="levels" hidden class="levels" role="group" aria-label="Level"></div>
+  <div id="pick"><div><p id="levelName"></p><div id="levels" hidden role="group" aria-label="Level"></div></div><div id="hard" class="modes" hidden></div></div>
 </main>
 
 <!-- What to press, for the title film and for the ride. When each key goes down in the film is in REEL, below. -->
@@ -60,7 +60,7 @@
   </div>
   <div class="cap" data-skill="brake">
     <p class="k"><kbd data-key="S">S<i>↓</i></kbd><b>Brake</b></p>
-    <p class="t"><span class="phone"><i data-key="S"></i><i data-key="S"></i></span><b>Hold both sides to brake</b></p>
+    <p class="t"><span class="phone pull"><i data-key="S"></i></span><b>Swipe down and hold to brake</b></p>
   </div>
   <div class="cap" data-skill="jump">
     <p class="k"><kbd class="wide" data-key="Space">Space</kbd><b>Jump</b></p>
@@ -73,7 +73,7 @@
   <div class="cap" data-skill="flip">
     <small>Off a ramp</small>
     <p class="k"><b>Hold</b><kbd data-key="S">S<i>↓</i></kbd><b>Backflip</b></p>
-    <p class="t"><span class="phone"><i data-key="S"></i><i data-key="S"></i></span><b>Hold both sides to backflip</b></p>
+    <p class="t"><span class="phone pull"><i data-key="S"></i></span><b>Swipe down to backflip</b></p>
   </div>
   <div class="cap" data-skill="spin">
     <small>Off a ramp, in the air</small>
@@ -187,7 +187,7 @@
 <section id="done" class="plate" hidden aria-label="Your result">
   <h2 id="verdict"></h2>
   <p id="final"></p>
-  <button id="cta" type="button" hidden></button>
+  <div id="onward"><div id="harder" class="modes" hidden></div><button id="cta" type="button" hidden></button></div>
   <ul id="goals"></ul>
   <label for="name">Riding as</label><input id="name" maxlength="18" autocomplete="nickname" spellcheck="false" enterkeyhint="done">
   <button id="share" class="main" type="button">Challenge a friend</button>

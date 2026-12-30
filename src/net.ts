@@ -8,6 +8,7 @@ export interface Challenge {
   name: string;
   ghost: Ghost;
   level: Level;
+  mode: Mode;
 }
 export interface BoardRow {
   id: string;
@@ -110,10 +111,32 @@ export const me = {
   },
   unlock(l: number) {
     const was = me.level;
+    if (l > LEVELS.length) store.set('hb-done', '1');
     if (l <= LEVELS.length && l > (Number(store.get('hb-level')) || 1)) store.set('hb-level', String(l));
     return me.level > was;
   },
-  /** Finished all five levels of a match on hard: yours to keep. */
+  /** Down the last level at least once: from then on you may pick how hard it is. */
+  get done() {
+    return !!store.get('hb-done') || !!store.get(`hb-best-${board(5)}.${COURSE}`);
+  },
+  /** How hard you like it, riding alone. Medium until you have been all the way. */
+  get mode(): Mode {
+    return me.done ? modeFrom(store.get('hb-mode')) : 'medium';
+  },
+  set mode(m: Mode) {
+    store.set('hb-mode', m);
+  },
+  /** The levels you have finished on this difficulty. */
+  did(m: Mode): Level[] {
+    if (m === 'medium') return LEVELS.filter((l) => l < me.level || me.done);
+    const v = (store.get(`hb-did-${m}`) ?? '').split(',').map(Number);
+    return LEVELS.filter((l) => v.includes(l));
+  },
+  finish(l: Level, m: Mode) {
+    me.unlock(l + 1);
+    if (m !== 'medium') store.set(`hb-did-${m}`, [...new Set([...me.did(m), l])].join(','));
+  },
+  /** Finished all five levels on hard, in one match or alone: yours to keep. */
   get gold() {
     return !!store.get('hb-gold');
   },
@@ -139,10 +162,11 @@ async function call<T>(path: string, body?: unknown): Promise<T> {
   return v as T;
 }
 const isLevel = (v: unknown): Level => LEVELS.find((l) => l === Number(v)) ?? 1;
-const unpack = (v: { id: string; name: string; ghost: string; level?: number }): Challenge => ({
+const unpack = (v: { id: string; name: string; ghost: string; level?: number; mode?: string }): Challenge => ({
   id: v.id,
   name: v.name,
   level: isLevel(v.level),
+  mode: modeFrom(v.mode),
   ghost: decodeGhost(fromB64(v.ghost)),
 });
 export const net = {
@@ -169,6 +193,7 @@ export async function challengeFromUrl(): Promise<{ challenge: Challenge | null;
           id: null,
           name: decodeURIComponent(h[2]).slice(0, 18) || 'Rider',
           level: isLevel(new URLSearchParams(location.search).get('level')),
+          mode: modeFrom(new URLSearchParams(location.search).get('mode')),
           ghost: decodeGhost(fromB64(h[1])),
         },
         missing: false,
@@ -181,11 +206,12 @@ export async function challengeFromUrl(): Promise<{ challenge: Challenge | null;
 }
 /** The picture of a challenge link, at the very address that the link gives to chat apps. */
 export const cardOf = (posted: Posted, name: string) => `/card/${posted.id}.jpg?${new URLSearchParams({ by: name })}`;
-export function challengeLink(level: Level, posted: Posted | null, g: Ghost) {
-  const at = `${location.origin}/`;
+export function challengeLink(level: Level, mode: Mode, posted: Posted | null, g: Ghost) {
+  const at = `${location.origin}/`,
+    q = [level > 1 ? `level=${level}` : '', mode === 'medium' ? '' : `mode=${mode}`].filter(Boolean).join('&');
   return posted
-    ? `${at}?ghost=${posted.id}${level > 1 ? `&level=${level}` : ''}`
-    : `${at}${level > 1 ? `?level=${level}` : ''}#g=${toB64(encodeGhost(g))}~${encodeURIComponent(me.name)}`;
+    ? `${at}?ghost=${posted.id}${q && `&${q}`}`
+    : `${at}${q && `?${q}`}#g=${toB64(encodeGhost(g))}~${encodeURIComponent(me.name)}`;
 }
 
 export interface Peer {

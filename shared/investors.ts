@@ -39,6 +39,8 @@ const PUSHY: Record<Mode, typeof PUSH> = {
 export class Chasers {
   readonly riders: Sim[];
   quiet = false;
+  /** Alone, where one fall is the end of the ride: they keep out of your way while the storm has something for you. */
+  shy = false;
   readonly suits: Suit[];
   readonly offers: Offer[][] = [[], []];
   /** What just happened, for the eyes and ears. */ news: { i: number; what: 'come' | 'pitch' | 'gone' }[] = [];
@@ -69,8 +71,12 @@ export class Chasers {
       end = S.hall[0] - 34;
     this.news.length = 0;
     // Whoever is free takes the next one. If both are busy it can wait a moment, and then it is somebody else's deal.
-    const p = P[this.next];
-    if (p && y.s > p.s) {
+    const p = P[this.next],
+      W = this.shy && tr.course.storm,
+      rough = !!W && [...W.meteors, ...W.cracks, ...W.floods].some((h) => h.s > y.s - 5 && h.s < y.s + 38);
+    if (rough) {
+      if (p && y.s > p.s + 60) this.next++;
+    } else if (p && y.s > p.s) {
       const i = this.suits.findIndex((q) => q.phase === 'lurk');
       if (i >= 0 && y.s < end && !you.crash) {
         const q = this.suits[i];
@@ -102,6 +108,7 @@ export class Chasers {
         this.go(q, 'leave', t);
         if (!taken) this.news.push({ i, what: 'gone' });
       };
+      if (rough && (q.phase === 'close' || q.phase === 'pitch')) stop(false);
       if (q.phase === 'close') {
         if (Math.abs(y.d + q.side * 2.5) > park && lead < -5) {
           q.side = -q.side;

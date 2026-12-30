@@ -1,6 +1,6 @@
 import type { Task } from './goals.ts';
 import { clock } from '../shared/money.ts';
-import type { BoardRow, RoomState } from './net.ts';
+import { me, type BoardRow, type RoomState } from './net.ts';
 import { LEVEL, money, worth, type Letter, MODE } from './place.ts';
 import { LEVELS, MODES, type Level, type Mode } from '../shared/course.ts';
 import { MIN_PLAYERS, SPREAD, nextLevel, points, weight } from '../shared/match.ts';
@@ -192,7 +192,7 @@ export const ui = {
       $('verdict'),
       from,
       el('<div id="mail"></div>'),
-      $('cta'),
+      $('onward'),
       $('goals'),
       el('<p id="sign"></p>'),
       $('clip'),
@@ -230,6 +230,7 @@ export const ui = {
     go.hidden = !m.next || !solo;
     go.textContent = m.next?.label ?? '';
     go.dataset.level = String(m.next?.level ?? '');
+    $('harder').hidden = go.hidden || !m.next?.pick;
     $('done').classList.toggle('on', !go.hidden);
     const small = document.createElement('canvas');
     small.width = small.height = 160;
@@ -402,44 +403,80 @@ export const ui = {
       }
     } else e.classList.add('on');
   },
-  /** The level buttons, on the title and in the lobby. */
-  levels(id: 'levels', now: Level, open: Level, pick: (l: Level) => void) {
-    $(id).hidden = false;
-    $(id).replaceChildren(
+  /** The way down, on the title: five stops, those behind you ticked off, those still to come locked. */
+  levels(now: Level, open: Level, did: Level[], pick: (l: Level) => void) {
+    $('levels').hidden = false;
+    const b = document.createElement('b');
+    b.textContent = `Level ${now}`;
+    $('levelName').replaceChildren(b, ` ${LEVEL[now].name}`);
+    $('levels').replaceChildren(
       ...LEVELS.map((l) => {
         const b = document.createElement('button'),
           n = document.createElement('b'),
-          t = document.createElement('span');
+          shut = l > open && l !== now,
+          done = did.includes(l),
+          first = `Finish level ${l - 1} first`;
         b.type = 'button';
         n.textContent = String(l);
-        t.textContent = LEVEL[l].name;
-        b.append(n, t);
-        if (l > open && l !== now) {
-          const first = `Finish level ${l - 1} first`;
-          b.title = first;
-          b.setAttribute('aria-label', `Level ${l}, locked. ${first}`);
-          // Locked, and a click says how to open it.
-          b.classList.add('shut');
-          b.insertAdjacentHTML(
+        b.append(n);
+        b.title = shut ? first : `Level ${l}: ${LEVEL[l].name}`;
+        b.setAttribute(
+          'aria-label',
+          shut ? `Level ${l}, locked. ${first}` : `Level ${l}, ${LEVEL[l].name}${done ? ', finished' : ''}`,
+        );
+        b.setAttribute('aria-pressed', String(l === now));
+        b.classList.toggle('did', done);
+        b.classList.toggle('shut', shut);
+        if (shut)
+          n.insertAdjacentHTML(
             'beforeend',
             '<svg class="lock" viewBox="0 0 11 13" aria-hidden="true"><path d="M1.5 5.5h8a1 1 0 0 1 1 1V12a1 1 0 0 1-1 1h-8a1 1 0 0 1-1-1V6.5a1 1 0 0 1 1-1Z"/><path d="M2.7 6V3.7a2.8 2.8 0 0 1 5.6 0V6" fill="none" stroke="currentColor" stroke-width="1.5"/></svg>',
           );
-          b.onclick = () => {
-            b.blur();
-            ui.toast(`Finish level ${l - 1} to open this one`);
-          };
-          b.setAttribute('aria-pressed', 'false');
-          return b;
-        }
-        b.setAttribute('aria-pressed', String(l === now));
+        else if (done)
+          n.insertAdjacentHTML(
+            'beforeend',
+            '<svg class="tick" viewBox="0 0 12 12" aria-hidden="true"><path d="M2.6 6.3 5 8.6l4.4-5"/></svg>',
+          );
         b.onclick = () => {
           b.blur();
-          pick(l);
+          // Locked, and a click says how to open it.
+          if (shut) ui.toast(`Finish level ${l - 1} to open this one`);
+          else pick(l);
         };
         return b;
       }),
     );
   },
+  /** Easy, Medium or Hard, riding alone: on the title, and in the last email. Not there until you have been all the way. */
+  modes(id: 'hard' | 'harder', now: Mode, on: boolean, pick: (m: Mode) => void) {
+    const box = $(id);
+    box.hidden = !on;
+    if (!on) return;
+    const head = document.createElement('p'),
+      row = document.createElement('div'),
+      line = document.createElement('p');
+    head.innerHTML = '<b>Difficulty</b>';
+    row.setAttribute('role', 'group');
+    row.setAttribute('aria-label', 'Difficulty');
+    line.className = 'line';
+    line.textContent = ui.about(now);
+    row.append(
+      ...MODES.map((m) => {
+        const b = document.createElement('button');
+        b.type = 'button';
+        b.textContent = MODE[m].name;
+        b.title = MODE[m].line;
+        b.setAttribute('aria-pressed', String(m === now));
+        b.onclick = () => {
+          b.blur();
+          pick(m);
+        };
+        return b;
+      }),
+    );
+    box.replaceChildren(head, row, line);
+  },
+  about: (m: Mode) => MODE[m].line + (m === 'hard' && !me.gold ? ' Finish all five for a gold bike.' : ''),
   state(s: State) {
     if (s === 'replay' && document.body.dataset.state !== s) ui.count();
     document.body.dataset.state = s;
@@ -464,10 +501,10 @@ export const ui = {
     text('motto', line);
     document.title = 'Down Round';
   },
-  dare(name: string, time: number) {
+  dare(name: string, time: number, how: string) {
     document.body.classList.add('dared');
-    text('dare', `Beat ${name}’s ${clock(time, false)}`);
-    document.title = `Beat ${name}’s ${clock(time, false)}`;
+    text('dare', `Beat ${name}’s ${clock(time, false)}${how}`);
+    document.title = `Beat ${name}’s ${clock(time, false)}${how}`;
   },
   /** `gap`: seconds behind (+) or ahead of a ghost; leave it out to keep what is there. */
   hud(t: number, mph: number, gap?: number | null) {
@@ -635,7 +672,7 @@ export const ui = {
     $('lobby').classList.remove('wait');
   },
   /** How hard the next match is. Everybody sees it, the host picks it. */
-  modes(now: Mode, yours: boolean, on: boolean) {
+  roomModes(now: Mode, yours: boolean, on: boolean) {
     $('roomMode').hidden = !on;
     if (!on) return;
     for (const m of MODES) {
@@ -643,7 +680,7 @@ export const ui = {
       b.disabled = !yours;
       b.setAttribute('aria-pressed', String(m === now));
     }
-    text('modeLine', MODE[now].line + (now === 'hard' ? ' Finish all five for a gold bike.' : ''));
+    text('modeLine', ui.about(now));
   },
   /** Everybody in the match. `live`: how somebody still riding is doing right now. `typed`: the name you are still writing. `best`: no match of yours ended higher. */
   room(
@@ -734,7 +771,7 @@ export const ui = {
     const b = $<HTMLButtonElement>('roomGo');
     text('roomGo', go);
     b.disabled = off;
-    ui.modes(s.want, s.host === s.you, lobby || (s.phase === 'final' && !few));
+    ui.roomModes(s.want, s.host === s.you, lobby || (s.phase === 'final' && !few));
     $('roomNick').hidden = !lobby;
     $('roomWarm').hidden = !lobby;
     $('roomWatch').hidden = s.phase !== 'race' || !riding.length;

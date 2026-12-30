@@ -15,8 +15,6 @@ export interface Tally {
   /** Percent of the company you still own. */
   own?: number;
 }
-/** Matches, each difficulty for itself: a dollar is not worth the same on all of them. */
-type Match = 'match' | `match-${Mode}`;
 /** What a goal adds to the score: a third more valuation. */
 export const BONUS = 250;
 /** `move`: what has to come together in one jump. `of`: how often in one run. */
@@ -132,8 +130,8 @@ const ALL: Record<Level, Goal[]> = {
     ],
   },
   KEY = (l: Level) => `hb-goals-${board(l)}`,
-  TOP = (l: Level) => `hb-score-${board(l)}`,
-  RICH = (k: Level | Match) => `hb-worth-${typeof k === 'string' ? k : board(k)}`;
+  TOP = (l: Level, m?: Mode) => `hb-score-${board(l, m)}`,
+  RICH = (k: string) => `hb-worth-${k}`;
 /** How often it was done. "Over 2 Dashers" are two. */
 const count = (g: Goal, t: Tally) => {
   let n = 0;
@@ -196,11 +194,11 @@ export const goals = {
     return now;
   },
   /** Best style score on this device; returns true if this run set it. */
-  score(l: Level, v: number) {
+  score(l: Level, m: Mode, v: number) {
     try {
-      const b = Number(localStorage.getItem(TOP(l)) ?? 0);
+      const b = Number(localStorage.getItem(TOP(l, m)) ?? 0);
       if (v > b) {
-        localStorage.setItem(TOP(l), String(v));
+        localStorage.setItem(TOP(l, m), String(v));
         return b > 0;
       }
     } catch {
@@ -208,8 +206,8 @@ export const goals = {
     }
     return false;
   },
-  /** The highest valuation on this device, for a level or at the end of a match. Returns the one before this, or 0. */
-  worth(k: Level | Match, v: number, was = 0) {
+  /** The highest valuation on this device, for a leaderboard or for matches. Each difficulty for itself: a dollar is not worth the same on all of them. Returns the one before this, or 0. */
+  worth(k: string, v: number, was = 0) {
     settle();
     try {
       const b = Math.max(was, Number(localStorage.getItem(RICH(k)) ?? 0) || 0);
@@ -220,9 +218,9 @@ export const goals = {
     }
   },
   /** The best style score so far, or 0. */
-  top(l: Level) {
+  top(l: Level, m: Mode) {
     try {
-      return Number(localStorage.getItem(TOP(l)) ?? 0) || 0;
+      return Number(localStorage.getItem(TOP(l, m)) ?? 0) || 0;
     } catch {
       return 0;
     }

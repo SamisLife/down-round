@@ -9,7 +9,7 @@ import { parseHill } from '../shared/hill.ts';
 import { Track } from '../shared/track.ts';
 import { decodeGhost, fromB64, toB64, VERSION } from '../shared/ghost.ts';
 import { COURSE } from '../shared/physics.ts';
-import { HILLS as NAMES, LEVELS, board, levelOf, type HillId } from '../shared/course.ts';
+import { HILLS as NAMES, LEVELS, MODES, board, levelOf, modeOf, type HillId } from '../shared/course.ts';
 import { clock as exact, money } from '../shared/money.ts';
 import { checkRun, cleanName } from '../shared/validate.ts';
 import { Cards } from './card.ts';
@@ -17,7 +17,7 @@ import { Store } from './db.ts';
 import { Rooms } from './rooms.ts';
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url)),
-  BOARDS = new Set<string>(LEVELS.map(board));
+  BOARDS = new Set<string>(LEVELS.flatMap((l) => MODES.map((m) => board(l, m))));
 /** What a shared link says. */
 const ABOUT: Record<HillId, { street: string; text: string; image: string }> = {
   '20th': {
@@ -149,6 +149,7 @@ export function start(o: { port?: number; data?: string | null; dist?: string; h
           name: r.name,
           ms: r.ms,
           level: levelOf(r.hill.split('.')[0]),
+          mode: modeOf(r.hill.split('.')[0]),
           ghost: toB64(new Uint8Array(r.ghost)),
         }
       : null;
@@ -162,6 +163,7 @@ export function start(o: { port?: number; data?: string | null; dist?: string; h
           time: decodeGhost(new Uint8Array(r.ghost)).time,
           worth: r.worth,
           level: levelOf(r.hill.split('.')[0]),
+          mode: modeOf(r.hill.split('.')[0]),
         }
       : null;
   };
@@ -214,7 +216,7 @@ export function start(o: { port?: number; data?: string | null; dist?: string; h
       }
       if (bytes[0] !== VERSION)
         return json(r, 409, { error: 'The course has changed since this page was opened. Reload to post times.' });
-      const bad = checkRun(tracks[String(m.hill)], g);
+      const bad = checkRun(tracks[board(levelOf(String(m.hill)))], g);
       if (bad) return json(r, 422, { error: `Run rejected: ${bad}.` });
       return json(
         r,
@@ -249,7 +251,7 @@ export function start(o: { port?: number; data?: string | null; dist?: string; h
       process.env.PUBLIC_URL ??
       `${process.env.TRUST_PROXY && q.headers['x-forwarded-proto'] === 'https' ? 'https' : 'http'}://${/^[\w.:[\]-]+$/.test(q.headers.host ?? '') ? q.headers.host : 'localhost'}`;
     const title = g
-      ? `Beat ${g.name}'s ${clock(g.ms)} down ${street}${g.level > 1 ? `, level ${g.level}` : ''}`
+      ? `Beat ${g.name}'s ${clock(g.ms)} down ${street}${g.level > 1 ? `, level ${g.level}` : ''}${g.mode === 'medium' ? '' : `, on ${g.mode === 'hard' ? 'Hard' : 'Easy'}`}`
       : room
         ? host
           ? `${host} wants to race you down ${street}`
