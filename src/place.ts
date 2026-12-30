@@ -76,7 +76,6 @@ export interface Letter {
   subject: string;
   mood: 'happy' | 'meh' | 'angry';
   body: string[];
-  deal: [string, string, string?][];
   /** The button in the email that takes you on. */
   next?: { level: Level; label: string };
 }
@@ -97,21 +96,11 @@ export interface Ride {
   /** Level 5: went through the opening bell. */
   rang?: boolean;
 }
-const time = (s: number) => {
-  const c = Math.floor(s * 100 + 1e-6),
-    m = Math.floor(c / 6000),
-    r = c % 6000;
-  return `${m}:${String(Math.floor(r / 100)).padStart(2, '0')}.${String(r % 100).padStart(2, '0')}`;
-};
 export function email(level: Level, name: string, t: Tally, r: Ride): Letter {
   const v = t.value,
     s = stage(v),
     hi = `Hi ${name},`,
-    rank = s === 'Unicorn' ? 'a Unicorn' : s === 'Decacorn' ? 'a Decacorn' : 'Ramen Profitable',
-    deal: Letter['deal'] = [
-      ['Valuation', money(v), ...(r.peak > v * 1.5 ? ([money(r.peak)] as [string]) : ([] as unknown as [string]))],
-      ['Time', time(t.time)],
-    ];
+    rank = s === 'Unicorn' ? 'a Unicorn' : s === 'Decacorn' ? 'a Decacorn' : 'Ramen Profitable';
   const bump = r.knocks ? 'About that bump on the way down: we have decided to call it networking.' : '',
     pop =
       r.peak > v * 1.5
@@ -119,15 +108,12 @@ export function email(level: Level, name: string, t: Tally, r: Ride): Letter {
         : '';
   if (level === 5) {
     const { price: p, shares } = listing(v);
-    deal[0][0] = 'Market cap';
-    deal.push(['Opening bell', r.rang ? 'Rung, by bicycle' : 'Not rung']);
     const last = 'There is no level six. Take a month off, then start another startup.',
       go = { level: 1 as Level, label: 'Start another startup' };
     if (!r.rang)
       return {
         subject: 'You’re public. Nobody heard',
         mood: 'meh',
-        deal,
         next: go,
         body: [
           hi,
@@ -139,7 +125,6 @@ export function email(level: Level, name: string, t: Tally, r: Ride): Letter {
     return {
       subject: 'Congratulations, you’re public',
       mood: 'happy',
-      deal,
       next: go,
       body: [
         hi,
@@ -154,19 +139,12 @@ export function email(level: Level, name: string, t: Tally, r: Ride): Letter {
       ],
     };
   }
-  if (r.asked) deal.push(['Questions', `${r.right} of ${r.asked} right`]);
-  if (level === 4) deal.push(['You own', `${r.own ?? 100}%`], ['Signed', `${r.good ?? 0} good, ${r.bad ?? 0} bad`]);
-  deal.push([
-    level === 2 ? 'The panel' : level === 4 ? 'The closing' : 'Demo Day',
-    r.judged ? `${r.judged} out of 10` : 'Not seen',
-  ]);
   if (level === 1) {
     const go = { level: 2 as Level, label: 'Start the interview' };
     if (s)
       return {
         subject: 'Congratulations, you have an interview',
         mood: 'happy',
-        deal,
         next: go,
         body: [
           hi,
@@ -184,7 +162,6 @@ export function email(level: Level, name: string, t: Tally, r: Ride): Letter {
     return {
       subject: 'You have an interview, somehow',
       mood: 'meh',
-      deal,
       next: go,
       body: [
         hi,
@@ -199,7 +176,6 @@ export function email(level: Level, name: string, t: Tally, r: Ride): Letter {
     return {
       subject: wrong > 1 ? 'You’re in. We argued about it' : 'Congratulations, you’re in',
       mood: wrong > 1 ? 'meh' : 'happy',
-      deal,
       next: go,
       body: [
         hi,
@@ -230,7 +206,6 @@ export function email(level: Level, name: string, t: Tally, r: Ride): Letter {
             ? 'You closed your Series A. Mostly'
             : 'You closed. Then we read the paperwork',
       mood: own >= 70 ? 'happy' : 'meh',
-      deal,
       next: { level: 5, label: 'Go public' },
       body: [
         hi,
@@ -246,7 +221,6 @@ export function email(level: Level, name: string, t: Tally, r: Ride): Letter {
   return {
     subject: 'You survived the batch',
     mood: s ? 'happy' : 'meh',
-    deal,
     next: { level: 4, label: 'Raise your Series A' },
     body: [
       hi,
@@ -258,14 +232,12 @@ export function email(level: Level, name: string, t: Tally, r: Ride): Letter {
 }
 /** What you ran into. A wall is a railing on the bridge, and an office wall indoors. */
 export type Crash = Why | 'railing' | 'office';
-/** How far you got, how hard you hit, and the last startup you made it past. */
+/** What you were worth, and how hard you hit. */
 export interface Wreckage {
   value: number;
-  metres: number;
   mph: number;
-  past?: string;
 }
-/** One set of letters per way to fall off: subject, face, what the table calls it, what pops up on screen, how you own up to it when you share, and the letters. */
+/** One set of letters per way to fall off: subject, face, what the clip calls it, what pops up on screen, how you own up to it when you share, and the letters. */
 const FALLS: Record<
   Crash,
   {
@@ -680,10 +652,5 @@ export function rejection(name: string, why: Crash, w: Wreckage, pick = Math.ran
     subject: f.subject,
     mood: f.mood,
     body: [`Hi ${name},`, ...lines, `You may reapply right away. ${f.tip}`],
-    deal: [
-      ['Valuation', '$0', v],
-      ['Got as far as', `${w.metres} m${w.past ? `, just past ${w.past}` : ''}`],
-      ['Reason', f.reason],
-    ],
   };
 }

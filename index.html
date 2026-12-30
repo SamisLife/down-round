@@ -80,6 +80,14 @@
       return { k: k, at: k.dataset.on.split(' ').filter(Boolean).map(function (r) { return r.split('-').map(Number); }) };
     }) };
   });
+  // One fresh start for everyone: what a browser remembers of earlier rides goes, once. Raise the number to do it again.
+  // Sound, graphics and the rider's id stay. Only on the live site, so your own times on this machine are safe.
+  try {
+    if (location.hostname === 'down-round.onrender.com' && localStorage.getItem('hb-fresh') !== '1') {
+      Object.keys(localStorage).forEach(function (k) { if (/^hb-(level|best|score|goals|known|name|news)/.test(k)) localStorage.removeItem(k); });
+      localStorage.setItem('hb-fresh', '1');
+    }
+  } catch (e) {}
   function known(k) { try { return localStorage.getItem('hb-known-' + k) || localStorage.getItem('hb-known-trick'); } catch (e) { return false; } }
   if (matchMedia('(pointer: coarse)').matches) body.classList.add('touch');
   function draw(now) {

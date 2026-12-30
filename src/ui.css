@@ -978,41 +978,6 @@ body.yc #to #name {
   color: #5f6368;
   font-size: 13px;
 }
-#deal {
-  display: grid;
-  grid-template-columns: max-content 1fr;
-  border: 1px solid #e3e6ea;
-  border-radius: 8px;
-  overflow: hidden;
-}
-#deal dt,
-#deal dd {
-  margin: 0;
-  padding: 7px 12px;
-  border-top: 1px solid #e3e6ea;
-}
-#deal dt {
-  color: #5f6368;
-}
-#deal dd {
-  font-weight: 600;
-  font-variant-numeric: tabular-nums;
-}
-#deal :nth-child(-n + 2) {
-  border-top: 0;
-}
-#deal dd:nth-child(2) {
-  font-size: 21px;
-  line-height: 1.15;
-}
-#deal s {
-  color: #9aa0a6;
-  font-weight: 400;
-  margin-right: 4px;
-}
-.no #deal dd:nth-child(2) {
-  color: #b3261e;
-}
 body.yc #stats {
   font-size: 13.5px;
   color: #45494f;

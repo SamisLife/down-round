@@ -69,7 +69,6 @@ export const ui = {
       $('verdict'),
       from,
       el('<div id="mail"></div>'),
-      el('<dl id="deal"></dl>'),
       $('cta'),
       $('stats'),
       $('goals'),
@@ -125,20 +124,6 @@ export const ui = {
         const p = document.createElement('p');
         p.textContent = s;
         return p;
-      }),
-    );
-    $('deal').replaceChildren(
-      ...m.deal.flatMap(([k, v, was]) => {
-        const a = document.createElement('dt'),
-          b = document.createElement('dd');
-        a.textContent = k;
-        if (was) {
-          const s = document.createElement('s');
-          s.textContent = was;
-          b.append(s, ' ');
-        }
-        b.append(v);
-        return [a, b];
       }),
     );
     const b = document.createElement('b'),

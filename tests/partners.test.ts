@@ -136,20 +136,15 @@ test('the emails: who, why and how much', async () => {
     y = { time: 47.51, score: 7000, value: 1.625e9, bumps: 0, chain: 3, top: 20, got: new Map() },
     yes = email(1, 'Sam', y, { judged: 9, boxed: false, knocks: 0, right: 0, asked: 0, peak: 0 });
   assert.equal(yes.mood, 'happy');
-  assert.deepEqual(
-    yes.deal.map((q) => q[1]),
-    ['$1.6B', '0:47.51', '9 out of 10'],
-  );
+  assert.match(yes.body.join(' '), /\$1\.6B/);
   assert.match(
     email(1, 'Sam', y, { judged: 9, boxed: false, knocks: 2, right: 0, asked: 0, peak: 0 }).body.join(' '),
     /networking/,
   );
   for (const pick of [0, 0.5, 0.99, 1]) {
-    const no = rejection('Sam', 'partner', { value: 1.6e7, metres: 540, mph: 31, past: 'Airbnb' }, pick);
+    const no = rejection('Sam', 'partner', { value: 1.6e7, mph: 31 }, pick);
     assert.equal(no.mood, 'angry');
     assert.equal(no.body[0], 'Hi Sam,');
-    assert.deepEqual(no.deal[0], ['Valuation', '$0', '$16M']);
-    assert.equal(no.deal[1][1], '540 m, just past Airbnb');
     assert.match(no.body.at(-1)!, /reapply/);
   }
 });
@@ -176,7 +171,7 @@ test('every way to fall off has its own email, and they all read well', async ()
     subjects = new Set<string>();
   for (const why of kinds) {
     for (let pick = 0; pick < 1; pick += 0.1) {
-      const m = rejection('Sam', why, { value: 1.6e7, metres: 540, mph: 31 }, pick);
+      const m = rejection('Sam', why, { value: 1.6e7, mph: 31 }, pick);
       subjects.add(m.subject);
       assert.equal(m.body.length, 4);
       for (const p of m.body) assert.ok(!/—|undefined|NaN/.test(p), p);

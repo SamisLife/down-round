@@ -273,11 +273,9 @@ test('a letter for every level, and a way on from it', async () => {
     [2, 2, 3, 3, 3, 4, 2],
   );
   assert.equal(all[2].subject, 'Congratulations, you’re in');
-  assert.deepEqual(all[6].deal[0], ['Valuation', '$30M', '$300M']);
   assert.match(all[6].body.join(' '), /bubble popped/);
-  assert.deepEqual(all[3].deal[2], ['Questions', '6 of 7 right']);
-  for (const m of all)
-    for (const p of [m.subject, ...m.body, ...m.deal.flat()]) assert.ok(p && !/—|undefined|NaN/.test(p), p);
+  assert.match(all[3].body.join(' '), /6 of 7 right/);
+  for (const m of all) for (const p of [m.subject, ...m.body]) assert.ok(p && !/—|undefined|NaN/.test(p), p);
   for (const p of Object.values(PAPER)) for (const l of LEVELS) assert.ok(!/—/.test(p.head + p.sub(l)));
 });
 
@@ -450,12 +448,10 @@ test('the Series A letters, and a cast of investors who do not exist', async () 
     [40, 3, 2],
   ].map(([own, good, bad]) => email(4, 'Sam', y, { ...r, own, good, bad }));
   assert.equal(new Set(all.map((m) => m.body[1])).size, 4);
-  assert.deepEqual(all[2].deal[2], ['You own', '70%']);
-  assert.deepEqual(all[2].deal[3], ['Signed', '6 good, 1 bad']);
+  assert.match(all[2].body.join(' '), /You own 70%/);
   assert.ok(all.every((m) => m.next?.level === 5 && !/not built it yet/.test(m.body.join(' '))));
-  for (const m of all)
-    for (const p of [m.subject, ...m.body, ...m.deal.flat()]) assert.ok(p && !/—|undefined|NaN/.test(p), p);
-  assert.equal(rejection('Sam', 'terms', { value: 2e6, metres: 300, mph: 30 }, 0).subject, 'The board has met');
+  for (const m of all) for (const p of [m.subject, ...m.body]) assert.ok(p && !/—|undefined|NaN/.test(p), p);
+  assert.equal(rejection('Sam', 'terms', { value: 2e6, mph: 30 }, 0).subject, 'The board has met');
   assert.ok(INVESTORS.length >= 4);
   for (const q of INVESTORS) {
     assert.ok(q.firm && !PARTNERS.some((w) => w.name === q.name || w.id === q.id));
@@ -596,14 +592,10 @@ test('letters for going public, and for the ways of not quite getting there', as
   assert.equal(a.next?.level, 1);
   assert.equal(on.next?.level, 5);
   assert.notEqual(a.subject, b.subject);
-  assert.match(a.deal.flat().join(' '), /Rung/);
-  assert.match(b.deal.flat().join(' '), /Not rung/);
   const all = [a, b, on];
   for (const why of ['bear', 'bull', 'candle'] as const) {
     assert.ok(fall(why).pop);
-    for (const k of [0, 0.4, 0.9])
-      all.push(rejection('Sam', why, { value: 9e5, mph: 31, metres: 300, past: 'Airbnb' }, k));
+    for (const k of [0, 0.4, 0.9]) all.push(rejection('Sam', why, { value: 9e5, mph: 31 }, k));
   }
-  for (const m of all)
-    for (const p of [m.subject, ...m.body, ...m.deal.flat()]) assert.ok(p && !/—|undefined|NaN/.test(p), p);
+  for (const m of all) for (const p of [m.subject, ...m.body]) assert.ok(p && !/—|undefined|NaN/.test(p), p);
 });

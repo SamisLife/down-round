@@ -233,7 +233,7 @@ async function lose() {
     true,
   );
   ok('20th: both riders stay down in the replay');
-  assert.match(await text(g, 'deal'), /\$0/);
+  assert.equal(await g.page.$('#letter dl'), null); // a letter, not a report
   assert.equal(await g.page.$eval('#share', (e) => e.hidden), true);
   await sleep(600);
   assert.equal((await g.dbg()).posted, null);
@@ -304,7 +304,6 @@ async function crash() {
   await g.until(() => window.game.debug.state === 'replay', 12000);
   assert.equal(await g.page.evaluate(() => window.game.lost.why), 'dasher');
   assert.equal(await text(g, 'verdict'), 'That was my lunch');
-  assert.match(await text(g, 'deal'), /\$0.*Hit a Dasher/);
   assert.equal((await g.dbg()).posted, null);
   if (process.env.SHOT2) {
     await sleep(700);
@@ -400,7 +399,7 @@ async function levels() {
   assert.equal((await g.page.$$('#quiz li.here')).length, 1);
   ok('level 2: the question is on screen with the lane lit up');
   await down();
-  assert.match(await text(g, 'deal'), /7 of 7 right/);
+  assert.match(await text(g, 'mail'), /all 7 right/);
   assert.equal(await text(g, 'verdict'), 'Congratulations, you’re in');
   assert.equal(await text(g, 'cta'), 'Start the batch');
   ok('level 2: seven right answers, and in');
@@ -452,7 +451,8 @@ async function levels() {
   );
   ok('level 4: investors are on their way');
   await down();
-  assert.match(await text(g, 'deal'), /You own.*Signed\s*\d+ good/s);
+  assert.match(await text(g, 'mail'), /came out of the fog/);
+  assert.match(await text(g, 'stats'), /^0:\d\d\.\d\d\. Top speed \d+ mph/);
   assert.equal(await text(g, 'cta'), 'Go public');
   assert.equal(
     await g.page.evaluate(() =>
@@ -476,7 +476,7 @@ async function levels() {
   await sleep(300);
   ok('level 5: night has fallen');
   await down();
-  assert.match(await text(g, 'deal'), /Market cap.*Opening bell/s);
+  assert.match(await text(g, 'mail'), /public company|Trading opened/);
   assert.equal(await text(g, 'cta'), 'Start another startup');
   await g.until(() => window.game.debug.posted, 5000);
   assert.equal((await (await fetch(`${base}/api/board/20th-5`)).json()).top[0].name, 'Casey');
@@ -562,7 +562,6 @@ async function rejects() {
   });
   await g.until(() => window.game.debug.state === 'replay', 15000);
   assert.equal(await text(g, 'verdict'), 'We have no further questions');
-  assert.match(await text(g, 'deal'), /Three wrong answers/);
   assert.equal(await g.page.$eval('#cta', (e) => e.hidden), true);
   await g.page.click('#again');
   await sleep(500);
@@ -587,7 +586,6 @@ async function rejects() {
   });
   await q.until(() => window.game.debug.state === 'replay', 20000);
   assert.equal(await text(q, 'verdict'), 'The board has met');
-  assert.match(await text(q, 'deal'), /Signed three bad term sheets/);
   assert.equal((await q.dbg()).posted, null);
   ok('three bad term sheets: replaced by the board');
   assert.deepEqual(q.errors, []);
@@ -688,6 +686,49 @@ async function cold() {
   ok(`playable in ${Math.round(t)} ms`);
 }
 /** A first visit: the clip on the title, then each key on the road until it has been used. */
+/** Returning players start afresh, once, on the live address only. */
+async function fresh() {
+  const { port } = new URL(base),
+    g = await open({ url: base, args: ['--host-resolver-rules=MAP down-round.onrender.com 127.0.0.1'] }),
+    fill = () =>
+      g.page.evaluate(() => {
+        for (const k of [
+          'level',
+          'best-20th.2',
+          'score-20th',
+          'goals-20th',
+          'known-jump',
+          'known-flip',
+          'name',
+          'news',
+        ])
+          localStorage.setItem('hb-' + k, '3');
+        for (const k of ['mute', 'pid']) localStorage.setItem('hb-' + k, k === 'mute' ? '1' : 'p'.repeat(24));
+      }),
+    see = () => g.page.evaluate(() => ({ ...localStorage })),
+    visit = async (url) => {
+      await g.page.goto(url, { waitUntil: 'load' });
+      await g.until(() => document.body.dataset.state === 'ready');
+      return see();
+    };
+  await fill();
+  assert.equal((await visit(base))['hb-level'], '3'); // a copy on your own machine keeps everything
+  const live = `http://down-round.onrender.com:${port}/`;
+  await visit(live);
+  await fill();
+  await g.page.evaluate(() => localStorage.removeItem('hb-fresh')); // as somebody who played before
+  const a = await visit(live);
+  for (const k of ['level', 'best-20th.2', 'score-20th', 'goals-20th', 'known-jump', 'known-flip'])
+    assert.equal(a['hb-' + k], undefined, k);
+  assert.notEqual(a['hb-name'], '3');
+  assert.deepEqual([a['hb-mute'], a['hb-pid'], a['hb-fresh']], ['1', 'p'.repeat(24), '1']);
+  assert.equal(await g.page.$eval('#teach', (e) => e.hidden), false);
+  await fill();
+  assert.equal((await visit(live))['hb-level'], '3');
+  ok('everyone starts afresh once, keeps sound and graphics, and then keeps what they earn');
+  assert.deepEqual(g.errors, []);
+  await g.browser.close();
+}
 async function lessons() {
   const g = await open({ url: `${base}/?debug&level=1&news=` }),
     known = (k) => g.page.evaluate((k) => localStorage.getItem('hb-known-' + k), k),
@@ -806,7 +847,7 @@ for (const r of [
   ...(await group(solo, live, phone, offline)),
   ...(await group(startups, letters)),
   ...(await group(levels, rejects)),
-  ...(await group(onward, lessons)),
+  ...(await group(onward, lessons, fresh)),
 ])
   if (r.status === 'rejected') {
     bad++;

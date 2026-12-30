@@ -1728,7 +1728,6 @@ export class Game {
     this.you.stay = true;
     this.run = { time: s.t, frames: this.rec.frames };
     this.sound.sad();
-    const past = l > S.hall[0] ? 'our front door' : S.signs.filter((q) => q.at < l).at(-1)?.name;
     Object.assign(this.tally, {
       time: s.t,
       score: this.was.score,
@@ -1740,9 +1739,7 @@ export class Game {
     this.post(
       rejection(me.name, why, {
         value: this.tally.value,
-        metres: Math.max(1, Math.round(l - this.track.start)),
         mph: Math.max(5, Math.round(this.was.v * MPH)),
-        past,
       }),
       who,
     );
@@ -1791,7 +1788,7 @@ export class Game {
     Object.assign(this.tally, { time, score: s.score, value: worth(s.score) * ui.rate, top: s.topSpeed, own: s.own });
     goals.score(this.level, s.score);
     if (!this.auto) me.unlock(this.level + 1);
-    const base = `Top speed ${Math.round(s.topSpeed * MPH)} mph`;
+    const base = `${clock(time)}. Top speed ${Math.round(s.topSpeed * MPH)} mph`;
     if (!this.auto) ui.goals(goals.finish(this.level, this.tally).list);
     ui.text('stats', base);
     {
