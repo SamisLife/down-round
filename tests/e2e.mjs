@@ -298,6 +298,9 @@ async function crash() {
       brake: false,
     });
   });
+  await g.page.evaluate(() => document.getElementById('press').classList.add('on')); // a key it was still asking for
+  await g.until(() => window.game.debug.state === 'coast', 12000);
+  assert.equal(await g.page.$eval('#press', (e) => e.matches('.on')), false);
   await g.until(() => window.game.debug.state === 'replay', 12000);
   assert.equal(await g.page.evaluate(() => window.game.lost.why), 'dasher');
   assert.equal(await text(g, 'verdict'), 'That was my lunch');

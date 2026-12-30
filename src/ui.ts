@@ -322,6 +322,7 @@ export const ui = {
   },
   state(s: State) {
     document.body.dataset.state = s;
+    if (s !== 'race') ui.press(null); // no keys to press once you are off the bike
     $('done').hidden = s !== 'replay';
     if (s !== 'coast') $('ping').classList.remove('on');
     $('lobby').hidden = s !== 'lobby';

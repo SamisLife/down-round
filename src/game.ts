@@ -398,7 +398,6 @@ export class Game {
     if (s === 'replay' && this.state !== s) this.mailed = performance.now();
     this.state = s;
     ui.state(s);
-    if (s !== 'race') ui.press(null);
     this.chase?.lift(s === 'ready' || s === 'lobby' || s === 'replay', this.panel(s));
   }
   private panel(s: State) {
