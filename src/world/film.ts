@@ -3,7 +3,8 @@ import * as THREE from 'three';
 import { COMMON, DECODE, GRADE, defs, shared } from './material.ts';
 
 const QUAD = 'varying vec2 u; void main(){ u = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }';
-const HEAD = `varying vec2 u; float ign(vec2 p) { return fract(52.9829189 * fract(dot(p, vec2(0.06711056, 0.00583715)))); }\n${DECODE}\n`;
+const SCREEN = `varying vec2 u; float ign(vec2 p) { return fract(52.9829189 * fract(dot(p, vec2(0.06711056, 0.00583715)))); }\n`;
+const HEAD = SCREEN + DECODE + '\n';
 const tex = () => ({ value: null as THREE.Texture | null }),
   v2 = () => ({ value: new THREE.Vector2() }),
   num = (value = 0) => ({ value });
@@ -157,7 +158,7 @@ export class Film {
       void main(){ vec4 w = iv * vec4(vec3(u, texture2D(d, u).r) * 2.0 - 1.0, 1.0); vec3 v = w.xyz / w.w - eye; float L = length(v); v /= L; float far = min(L, 110.0), j = ign(gl_FragCoord.xy + uFrame * 5.588), s = 0.0, q = 0.0; for (int i = 0; i < 16; i++) { float t = (float(i) + j) / 16.0; t = t * t * far; float st = t - q; q = t; s += beam(eye + v * t) * st * exp(-t * uFog * 1.3); }
       float mu = max(0.0, dot(v, uSun)), ph = 0.05 + 0.30 * pow(mu, 8.0) + 0.85 * pow(mu, 48.0); gl_FragColor = vec4(uSunCol * vec3(1.0, 0.86, 0.62) * (1.0 - 0.8 * uSnow) * s * (0.00125 + min(0.0035, uFog * 0.14)) * ph * uExposure, 1.0); }`,
       { ...shared, d: tex(), iv: { value: this.inv }, eye: { value: new THREE.Vector3() } },
-      HEAD.replace(DECODE, '') + COMMON,
+      SCREEN + '\n' + COMMON,
       defs(),
     );
     // One pixel that remembers how bright the picture is, and whether the sun is showing.

@@ -103,6 +103,10 @@ export async function loadSky(r: THREE.WebGLRenderer) {
   shared.uSkyK.value = 1.58;
   old?.dispose();
 }
+
+const SUN_GAIN = { r: 1.18, g: 1.06, b: 0.95 };
+const AMBIENT_GAIN = { r: 0.82, g: 0.94, b: 1.12 };
+
 /** Everything the first frame needs. */
 export async function loadArt(aniso: number) {
   const light = (await (await fetch('/art/light.json')).json()) as {
@@ -114,8 +118,10 @@ export async function loadArt(aniso: number) {
   };
   names = light.layers;
   hiGain = light.leafHi;
-  shared.uSunCol.value.set(light.sun[0] * 1.18, light.sun[1] * 1.06, light.sun[2] * 0.95);
-  light.sh.forEach((v, i) => shared.uSH.value[i].set(v[0] * 0.82, v[1] * 0.94, v[2] * 1.12));
+  shared.uSunCol.value.set(light.sun[0] * SUN_GAIN.r, light.sun[1] * SUN_GAIN.g, light.sun[2] * SUN_GAIN.b);
+  light.sh.forEach((v, i) =>
+    shared.uSH.value[i].set(v[0] * AMBIENT_GAIN.r, v[1] * AMBIENT_GAIN.g, v[2] * AMBIENT_GAIN.b),
+  );
   loGain = light.leafLo;
   const [sky, ...img] = await Promise.all([bmp('/art/lo/sky.webp'), ...names.map((n) => bmp(`/art/lo/${n}.webp`))]);
   shared.uSky.value = skyTexture(sky);

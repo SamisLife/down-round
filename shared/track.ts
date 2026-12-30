@@ -15,8 +15,7 @@ export interface ParkedCar {
   look: number;
 }
 
-export const CAR_L = 4.3,
-  CAR_W = 1.8;
+export { CAR_L, CAR_W } from './dimensions.ts';
 const clamp = (v: number, a: number, b: number) => Math.max(a, Math.min(b, v));
 
 /** Height of whichever ramp is under this spot. */

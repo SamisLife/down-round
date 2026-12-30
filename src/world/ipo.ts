@@ -43,12 +43,15 @@ interface Herd {
 function runner(map: THREE.Texture) {
   map.wrapS = THREE.RepeatWrapping;
   map.needsUpdate = true;
-  const m = flatMat({ map, brand: true }),
-    go = { value: 0 };
+  const m = flatMat(
+    { map, brand: true },
+    {
+      vertexInputs: ' uniform float uGo;',
+      assignUV: 'vUv = uv + vec2(uGo, 0.0);',
+    },
+  );
+  const go = { value: 0 };
   m.uniforms.uGo = go;
-  m.vertexShader = m.vertexShader
-    .replace('varying vec2 vUv;', 'varying vec2 vUv; uniform float uGo;')
-    .replace('vUv = uv;', 'vUv = uv + vec2(uGo, 0.0);');
   return { m, go };
 }
 

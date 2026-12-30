@@ -1,6 +1,7 @@
 // A bicycle at a fixed 60 Hz tick. It turns by leaning, its tyres share one budget of grip between turning and braking, the ground
 // can only push (never pull), and hitting something changes your velocity the way a bump does. SI units, no rendering, no randomness.
-import { CAR_L, CAR_W, type Loc, type Track } from './track.ts';
+import { CAR, CART, SCOOTER, BULL, BEAR, PEN_BEAR, CANDLE_HALF_WIDTH } from './dimensions.ts';
+import type { Loc, Track } from './track.ts';
 import type { Gate } from './course.ts';
 import { candleAt, coinAt, coinDown, sheetAt } from './course.ts';
 import { LEFT, STAKE } from './terms.ts';
@@ -818,9 +819,9 @@ export class Sim {
       cd: number,
       cv: number,
       id: number,
-      hs = CAR_L / 2,
-      hd = CAR_W / 2,
-      tall = 0,
+      hs: number = CAR.hs,
+      hd: number = CAR.hd,
+      tall: number = CAR.h,
       name = '',
       what: Why = 'car',
     ) => {
@@ -918,24 +919,25 @@ export class Sim {
       const c = tr.moving[i],
         cs = tr.carAt(c, this.t);
       const cv = tr.carV(c, this.t);
-      if (c.beast)
+      const id = 1000 + i;
+      if (c.beast) {
+        const bounds = c.beast === 'bull' ? BULL : c.pen ? PEN_BEAR : BEAR;
         hit(
           cs,
           tr.carD(c, this.t),
           cv,
-          1000 + i,
-          c.beast === 'bull' ? 1.15 : c.pen ? 0.45 : 0.65,
-          c.beast === 'bull' ? 0.45 : c.pen ? 0.5 : 0.6,
-          1.12,
+          id,
+          bounds.hs,
+          bounds.hd,
+          bounds.h,
           c.beast === 'bull' ? 'Bull run' : 'Beat the bear',
           c.beast,
         );
-      else if (c.cart) hit(cs, tr.carD(c, this.t), cv, 1000 + i, 0.62, 0.4, 0.85, 'Dodged a cart', 'cart');
-      else if (c.whale) hit(cs, c.d, cv, 1000 + i, CAR_L / 2, CAR_W / 2, 0, 'Overtook a whale', 'whale');
-      else
-        c.scooter
-          ? hit(cs, tr.carD(c, this.t), cv, 1000 + i, 0.95, 0.42, 1.08, 'Dodged a Dasher', 'dasher')
-          : hit(cs, c.d, cv, 1000 + i);
+      } else if (c.cart) hit(cs, tr.carD(c, this.t), cv, id, CART.hs, CART.hd, CART.h, 'Dodged a cart', 'cart');
+      else if (c.whale) hit(cs, c.d, cv, id, CAR.hs, CAR.hd, CAR.h, 'Overtook a whale', 'whale');
+      else if (c.scooter)
+        hit(cs, tr.carD(c, this.t), cv, id, SCOOTER.hs, SCOOTER.hd, SCOOTER.h, 'Dodged a Dasher', 'dasher');
+      else hit(cs, c.d, cv, id);
     }
     const S = tr.course.startups;
     if (S)
@@ -947,7 +949,17 @@ export class Sim {
       for (let i = 0; i < S.candles.length && !this.crash; i++) {
         const c = S.candles[i];
         if (Math.abs(c.s - l.s) < 3)
-          hit(c.s, c.d, 0, 2100 + i, 0.5, 0.5, candleAt(c, this.t), 'Beat the market', 'candle');
+          hit(
+            c.s,
+            c.d,
+            0,
+            2100 + i,
+            CANDLE_HALF_WIDTH,
+            CANDLE_HALF_WIDTH,
+            candleAt(c, this.t),
+            'Beat the market',
+            'candle',
+          );
       }
     if (!crooked) {
       for (let i = 0; i < tr.parked.length && !this.crash; i++)

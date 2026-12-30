@@ -20,13 +20,15 @@ export function puffMat() {
   const tex = new THREE.DataTexture(px, N, N);
   tex.magFilter = tex.minFilter = THREE.LinearFilter;
   tex.needsUpdate = true;
-  const pm = flatMat({ map: tex, color: '#d8c4a6', opacity: 0.55, double: true });
-  pm.vertexShader = pm.vertexShader
-    .replace('varying vec2 vUv;', 'varying vec2 vUv; attribute float aFade; varying float vFade;')
-    .replace('vUv = uv;', 'vUv = uv; vFade = aFade;');
-  pm.fragmentShader = pm.fragmentShader
-    .replace('varying vec2 vUv;', 'varying vec2 vUv; varying float vFade;')
-    .replace(/\}\s*$/, 'gl_FragColor.a *= vFade; }');
+  const pm = flatMat(
+    { map: tex, color: '#d8c4a6', opacity: 0.55, double: true },
+    {
+      vertexInputs: ' attribute float aFade; varying float vFade;',
+      assignUV: 'vUv = uv; vFade = aFade;',
+      fragmentInputs: ' varying float vFade;',
+      fragmentEnd: 'gl_FragColor.a *= vFade; ',
+    },
+  );
   pm.depthWrite = false;
   return pm;
 }

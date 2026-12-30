@@ -5,7 +5,6 @@ import { Sim, TICK, type Input } from '../shared/physics.ts';
 import { drive } from '../shared/bot.ts';
 import { goals, type Tally } from './goals.ts';
 import {
-  F_CRASH,
   F_SLIDE,
   F_TUCK,
   GHOST_HZ,
@@ -26,6 +25,7 @@ import { shared } from './world/material.ts';
 import { Light, SPOTS, probeShadows, setSpots } from './world/light.ts';
 import { Film } from './world/film.ts';
 import { Land, type Hit } from '../shared/wreck.ts';
+import { RiderView, type Stance, type Rival, type Peer } from './rider-view.ts';
 import { Rider, loadPeople, type Pose, dressRiders, prepare } from './rider.ts';
 import { Chase, type Target } from './camera.ts';
 import { Fx } from './fx.ts';
@@ -33,12 +33,14 @@ import { Sound } from './audio.ts';
 import { Controls } from './input.ts';
 import { Quality } from './quality.ts';
 import { Tracks } from './tracks.ts';
+import { planReplay, type Shot } from './replay.ts';
 import { ClipRecorder } from './clip.ts';
+import { shareLink, shareVideo } from './sharing.ts';
 import { Room, challengeFromUrl, challengeLink, me, net, type Challenge, type Posted } from './net.ts';
 import { $, clock, ui, type State } from './ui.ts';
 import { HILL, LEVEL, PAPER, PLACE, email, fall, rejection, worth, type Crash, type Letter } from './place.ts';
 import { LEVELS, board, newsOf, popAt, type Level, type News } from '../shared/course.ts';
-import { QUESTIONS, STRIKES } from '../shared/questions.ts';
+import { Guidance } from './guidance.ts';
 import { Snow } from './world/snow.ts';
 import { Chat } from './chat.ts';
 import { Pack } from '../shared/pack.ts';
@@ -48,27 +50,6 @@ import { INVESTORS, draw, first, pictured, portrait, type Partner } from './part
 
 const MPH = 2.23694,
   YOU = '#e2523c';
-interface Rival {
-  name: string;
-  color: string;
-  ghost: Ghost;
-  rider: Rider;
-  prog: Float32Array;
-  loc: Loc;
-  frame: GhostFrame;
-  prevYaw: number;
-  main: boolean;
-  hidden?: boolean;
-}
-interface Stance {
-  x: number;
-  y: number;
-  z: number;
-  yaw: number;
-  lean: number;
-  travel: number;
-  flip: number;
-}
 /** A YC partner on the road with you: a full bike of their own, their recording for the replay, and how cross they are. */
 interface Mate {
   who: Partner;
@@ -88,20 +69,6 @@ interface Lost {
   why: Crash;
   rider: Rider | null;
 }
-interface Peer {
-  rider: Rider;
-  name: string;
-  color: string;
-  buf: number[][];
-  loc: Loc;
-  s: number;
-}
-interface Shot {
-  kind: 'low' | 'pan' | 'front' | 'finish' | 'stage' | 'wheel' | 'bell';
-  from: number;
-  to: number;
-  rate: number;
-}
 const loc0 = (s: number): Loc => ({ s, d: 0, tx: 1, tz: 0, hw: 0 });
 const blank = (): GhostFrame => ({ x: 0, z: 0, h: 0, yaw: 0, lean: 0, flags: 0 });
 const lerp = (a: number, b: number, t: number) => a + (b - a) * t;
@@ -111,6 +78,7 @@ export class Game {
   private scene = new THREE.Scene();
   private cam = new THREE.PerspectiveCamera(66, 1, 0.15, 14000);
   private track!: Track;
+  private riders!: RiderView;
   private world!: World;
   private sim!: Sim;
   private you!: Rider;
@@ -162,7 +130,7 @@ export class Game {
   private snow = new Snow();
   private tracks = new Tracks();
   private chat = new Chat($('chat'));
-  private graded = 0;
+  private guidance = new Guidance();
   private lit = true;
   /** Jobs for quiet moments: the next level, and signs for the next headline. */
   private more: (() => unknown)[] = [];
@@ -238,6 +206,7 @@ export class Game {
     setAniso(Math.min(this.quality.tier === 0 ? 2 : 8, this.renderer.capabilities.getMaxAnisotropy()));
     const hill = parseHill(bin);
     this.track = new Track(hill, { level: this.level, news: '', seed: 1 });
+    this.riders = new RiderView(this.track, this.cam.position);
     Rider.land = new Land(this.track);
     Rider.onHit = (r, h) => this.clatter(r, h);
     this.world = new World(hill, this.track, light);
@@ -707,7 +676,7 @@ export class Game {
     this.you.clear();
     this.props?.clear();
     this.chat.reset();
-    this.graded = 0;
+    this.guidance.gradedUntil = 0;
     ui.quiz(null);
     this.slow = 0;
     this.sim = new Sim(this.track, this.room ? (this.lane - 3.5) * 1.15 : 0);
@@ -862,7 +831,8 @@ export class Game {
     $('roomCopy').addEventListener(
       'click',
       () =>
-        void this.send(
+        void shareLink(
+          this.ctl.touch,
           `${location.origin}/${HILL}?room=${this.room?.state?.code ?? ''}`,
           PLACE.race,
           'Invite link copied',
@@ -1050,50 +1020,7 @@ export class Game {
     };
   }
   private poseYou(dt: number, t: Target) {
-    this.poseSim(this.you, this.sim, this.prev, this.sit, dt, t.x, t.y, t.z);
-  }
-  private poseSim(
-    r: Rider,
-    s: Sim,
-    p: Stance,
-    sit: { v: number },
-    dt: number,
-    x: number,
-    y0: number,
-    z: number,
-    look = 0,
-  ) {
-    const a = this.acc / TICK,
-      g = this.track.height(s.loc.s, s.loc.d);
-    const now = s.crash > 0 ? s.yaw + s.crashSpin : s.yaw,
-      yaw = p.yaw + Math.atan2(Math.sin(now - p.yaw), Math.cos(now - p.yaw)) * a,
-      flip = p.flip + Math.atan2(Math.sin(s.flip - p.flip), Math.cos(s.flip - p.flip)) * a;
-    const on = this.seat(x, z, yaw, s.loc),
-      flying = s.air || s.crash > 0;
-    sit.v += ((flying ? 0.03 : on.up - y0) - sit.v) * (1 - Math.exp(-dt * 22));
-    const y = y0 + sit.v;
-    r.pose(
-      {
-        x,
-        y,
-        z,
-        ground: flying ? Math.min(g, y0) : on.up - 0.03,
-        yaw,
-        lean: lerp(p.lean, s.lean, a),
-        pitch: s.air ? Math.max(-0.32, Math.atan2(s.vy, Math.max(4, s.v)) * 0.7) : on.pitch,
-        flags: snapshot(s).flags,
-        impact: s.impact,
-        why: s.why,
-        speed: s.v,
-        steer: s.steer,
-        bump: s.bump,
-        flip,
-        look,
-        time: s.t + this.acc,
-        s: s.loc.s,
-      },
-      dt,
-    );
+    this.riders.poseSim(this.acc, this.you, this.sim, this.prev, this.sit, dt, t.x, t.y, t.z);
   }
   private jar = 0;
   private slapT = 0;
@@ -1108,83 +1035,6 @@ export class Game {
   }
   private sit = { v: 0 };
   private dust = 0;
-  /** Rest both wheels on the road: the ground under each axle sets how high and how steep the bike sits. */
-  private seat(x: number, z: number, yaw: number, l: Loc) {
-    const h = (d: number) => {
-        const q = this.track.locate(x + Math.cos(yaw) * d, z + Math.sin(yaw) * d, l.s, this.wheel);
-        return this.track.height(q.s, q.d);
-      },
-      b = h(-0.5),
-      c = h(0);
-    let f = h(0.66);
-    f = Math.max(f, c + (c - b) * 1.32 - 0.1);
-    /* a wheel past the end of a ramp hangs, it does not drop */ return {
-      up: b + (f - b) * 0.431 + 0.03,
-      pitch: Math.atan2(f - b, 1.16),
-    };
-  }
-  private wheel: Loc = { s: 0, d: 0, tx: 1, tz: 0, hw: 0 };
-  private poseGhost(r: Rival, t: number, dt: number, clearOf?: { x: number; z: number }) {
-    const G = r.ghost,
-      end = G.frames.length / GHOST_HZ,
-      f = sampleGhost(G, t, r.frame);
-    this.track.locate(f.x, f.z, r.loc.s, r.loc);
-    if (Math.abs(r.loc.s - this.progAt(r, t)) > 8) this.track.locate(f.x, f.z, this.progAt(r, t), r.loc);
-    const k = Math.min(G.frames.length - 2, Math.max(0, Math.floor(t * GHOST_HZ - 1))),
-      a = G.frames[k],
-      b = G.frames[k + 1],
-      sp = t > end ? 0 : Math.hypot(b.x - a.x, b.z - a.z) * GHOST_HZ,
-      g = this.track.height(r.loc.s, r.loc.d),
-      turn = Math.atan2(Math.sin(f.yaw - r.prevYaw), Math.cos(f.yaw - r.prevYaw));
-    r.prevYaw = f.yaw;
-    const on = this.seat(f.x, f.z, f.yaw, r.loc);
-    r.rider.pose(
-      {
-        x: f.x,
-        y: Math.max(g, on.up) + f.h,
-        z: f.z,
-        ground: g,
-        yaw: f.yaw,
-        lean: f.lean,
-        pitch: on.pitch,
-        flags: f.flags,
-        flip: f.flip,
-        speed: sp,
-        steer: Math.max(-1, Math.min(1, turn / Math.max(dt, 0.008) / 2)),
-        time: t,
-        s: r.loc.s,
-      },
-      dt,
-    );
-    r.rider.visible = t < end + 0.6 && !r.hidden;
-    if (clearOf) {
-      const d = Math.hypot(f.x - clearOf.x, f.z - clearOf.z);
-      if (d < 0.45 || Math.hypot(f.x - this.cam.position.x, f.z - this.cam.position.z) < 1.5) r.rider.visible = false;
-      /* riding inside you, or right against the lens: nothing to see */ r.rider.fade(
-        Math.min(0.42, 0.04 + d * 0.09),
-        Math.max(0, Math.min(0.92, (d - 2.5) * 0.35)),
-      );
-    }
-  }
-  private progAt(r: Rival, t: number) {
-    return r.prog[Math.max(0, Math.min(r.prog.length - 1, Math.round(t * GHOST_HZ - 1)))];
-  }
-  /** Seconds behind (+) or ahead (-) of a ghost at the same spot on the street. */
-  private gap(r: Rival, s: number, t: number) {
-    const P = r.prog;
-    let a = 0,
-      b = P.length - 1;
-    while (a < b) {
-      const m = (a + b) >> 1;
-      if (P[m] < s) a = m + 1;
-      else b = m;
-    }
-    const p0 = P[Math.max(0, a - 1)],
-      p1 = P[a],
-      f = p1 > p0 ? (s - p0) / (p1 - p0) : 0;
-    return t - (a + Math.min(1, Math.max(0, f))) / GHOST_HZ;
-  }
-
   private idle(dt: number, now: number) {
     const t = this.target();
     Rider.felled = this.world.yc?.down ?? null;
@@ -1292,7 +1142,8 @@ export class Game {
         m.rider.setName(m.who.name, '');
       }
       const glance = far < 16 && !s.air && s.v > 2 && (m.cross > 0 || Math.sin(s.t * 1.15 + m.who.name.length) > 0.35); // over the shoulder, to see who is coming
-      this.poseSim(
+      this.riders.poseSim(
+        this.acc,
         m.rider,
         s,
         p,
@@ -1340,7 +1191,7 @@ export class Game {
       }
     }
     if (s.loc.s > this.bubble && this.state === 'race') this.burst();
-    this.ask(s);
+    this.guidance.quiz(s, this.state, this.seed, this.renderer, this.mates);
     const S = this.track.course.startups;
     if (this.state === 'race') this.chat.update(s.t, !!S?.chat && s.loc.s > S.chat[0] && s.loc.s < S.chat[1]);
     if (S && s.air && !s.judged && !s.crash && s.loc.s > S.judges.s - 3 && s.loc.s < S.judges.s + 9)
@@ -1365,8 +1216,8 @@ export class Game {
     this.poseMates(dt, t);
     for (const r of [this.you, ...this.mates.map((m) => m.rider)]) r.duck(this.cam.position);
     const time = s.t + this.acc;
-    for (const r of this.rivals) this.poseGhost(r, time, dt, t);
-    this.movePeers(time, dt);
+    for (const r of this.rivals) this.riders.poseGhost(r, time, dt, t);
+    this.riders.movePeers(this.peers, this.state, this.lane, time, dt);
     this.strike(time);
     this.verdict();
     this.world.yc!.tossed = this.you.tossed;
@@ -1406,13 +1257,13 @@ export class Game {
       }
     }
     const main = this.rivals.find((r) => r.main),
-      gap = main && time > 1.5 ? this.gap(main, s.loc.s, time) : null,
+      gap = main && time > 1.5 ? this.riders.gap(main, s.loc.s, time) : null,
       L = this.track.finish - this.track.start,
       at = (x: number) => Math.max(0, (x - this.track.start) / L);
     if (this.state === 'race') {
       ui.hud(time, s.v * MPH, gap, s.charge, s.sliding);
       ui.chain(Math.max(0, s.chainT / 4.5), s.score, s.chain);
-      this.teach(s);
+      this.guidance.hint(s, this.ctl.touch, this.tally, this.pack);
     }
     if (s.tick % 6 < 2)
       ui.dots([
@@ -1497,124 +1348,9 @@ export class Game {
       Math.sin(s.travel) * s.v,
     );
   }
-  /** The question on its way, who is asking, and which answer you are heading for. A graded one stays up for a moment. */
-  private ask(s: Sim) {
-    const G = this.track.course.startups?.gates;
-    if (!G?.length) return;
-    const n = s.answers.length,
-      old = s.t < this.graded && n > 0,
-      i = old ? n - 1 : n,
-      g = G[i];
-    if (this.state !== 'race' || s.crash > 0 || !g || (!old && g.s - s.loc.s > 74)) {
-      ui.quiz(null);
-      return;
-    }
-    const Q = QUESTIONS[g.q],
-      who = this.mates[i % 2]?.who ?? null,
-      a = old ? s.answers[i] : null,
-      mood = a && !a.ok ? 'angry' : 'happy',
-      face = who && pictured(who, mood) ? portrait(this.renderer, who, mood) : null;
-    let lane = 0;
-    g.doors.forEach((d, k) => {
-      if (Math.abs(d - s.loc.d) < Math.abs(g.doors[lane] - s.loc.d)) lane = k;
-    });
-    ui.quiz({
-      key: `${i}${this.seed}${mood}${!!face}`,
-      name: who ? first(who) : 'Question',
-      face,
-      ask: Q.ask,
-      say: g.order.map((k) => Q.say[k]),
-      lane: a ? a.door : lane,
-      right: a ? g.right : -1,
-      left: STRIKES - s.wrong,
-    });
-  }
   private demo = 0;
   private best = { t: 0, pts: 0 };
   private tally!: Tally;
-  /** Two short lessons, shown only until the player has done each thing once. */
-  private teach(s: Sim) {
-    const T = this.track,
-      S = T.course.startups,
-      k = this.ctl.touch,
-      know = this.known,
-      got = this.tally.got,
-      l = s.loc.s;
-    if (!know.trick && [...got.keys()].some((q) => /flip|360|Whip|Super/.test(q))) this.learn('trick');
-    if (S?.bell && !s.crash && l > S.bell.s - 95 && l < S.bell.s - 8) {
-      ui.hint('Go fast, straight up the middle, and through the bell');
-      return;
-    }
-    const ramp =
-        !know.trick && !s.crash && this.track.ramps.some((r) => s.loc.s > r.s - 26 && s.loc.s < r.s + r.len + 9),
-      low =
-        !know.jump && !s.crash
-          ? T.moving.find((c) => {
-              if (!c.scooter && !c.cart && (!c.beast || c.pen)) return false;
-              const q = T.carAt(c, s.t) - l;
-              return q > 0 && q < 48;
-            })
-          : undefined,
-      gate = S?.gates[s.answers.length];
-    if (!know.answer && gate && !s.crash && gate.s - l < 74 && s.answers.length < 2) {
-      ui.hint('Steer into the lane with the right answer');
-      return;
-    }
-    if (!know.mute && S?.chat && l > S.chat[0] + 10 && l < S.chat[1] - 20) {
-      ui.hint('Ride over MUTE CHAT to clear the chat');
-      return;
-    }
-    if (!know.terms && S?.sheets && !s.crash && s.t > 1 && l < 420) {
-      const p = this.pack instanceof Chasers ? this.pack.suits.find((q) => q.phase === 'pitch') : undefined;
-      ui.hint(
-        !p?.p
-          ? 'Ride into green term sheets. Stay away from red ones'
-          : p.p.good
-            ? 'Ride over and take the green one'
-            : 'They want your signature. Steer away, or brake and let them pass',
-      );
-      return;
-    }
-    if (S && s.t < 60) {
-      const soon = (z: { s: number }) => l > z.s - 34 && l < z.s;
-      if (!know.trick && S.down && soon(S.down)) {
-        ui.hint('Your startup is on Reddit. Orange arrow for upvotes, purple slows you down');
-        return;
-      }
-    }
-    ui.hint(
-      ramp
-        ? k
-          ? 'In the air: hold a side to spin, both to backflip'
-          : 'In the air: left or right spins, down backflips, up stretches out'
-        : low
-          ? `${k ? 'Swipe up' : 'Space'} to jump over the ${low.beast ? low.beast + 's' : low.cart ? 'carts' : 'Dashers'}`
-          : '',
-    );
-  }
-  private known = {
-    trick: this.knows('trick'),
-    jump: this.knows('jump'),
-    answer: this.knows('answer'),
-    mute: this.knows('mute'),
-    terms: this.knows('terms'),
-  };
-  private knows(k: string) {
-    try {
-      return !!localStorage.getItem('hb-know-' + k);
-    } catch {
-      return false;
-    }
-  }
-  private learn(k: 'trick' | 'jump' | 'answer' | 'mute' | 'terms') {
-    if (this.known[k]) return;
-    this.known[k] = true;
-    try {
-      localStorage.setItem('hb-know-' + k, '1');
-    } catch {
-      /* private mode */
-    }
-  }
   /** Level 1: clear the screen for your post, then count the vote. The downvote casts itself, as the 'down' event. */
   private reddit() {
     const s = this.sim,
@@ -1707,7 +1443,7 @@ export class Game {
         if (s.airLeft > 0.4) this.sound.whoosh();
       } else if (e === 'hop') {
         this.sound.hop();
-        this.learn('jump');
+        this.guidance.learn('jump');
       } else if (e === 'knock') {
         if (s.tick - this.live > 9) {
           this.live = s.tick;
@@ -1780,13 +1516,13 @@ export class Game {
         this.world.yc?.reddit?.cast(-1, s.t);
       } else if (e === 'right' || e === 'wrong') {
         const a = s.answers.at(-1)!;
-        this.graded = s.t + 1.1;
+        this.guidance.gradedUntil = s.t + 1.1;
         this.world.yc?.quiz?.passed.push({ ...a, t: s.t });
         const m = this.mates[a.gate % 2];
         if (e === 'right') {
           this.sound.right();
           this.fx.burst('paper', s.x, s.y + 1.4, s.z, 14, vx, vz);
-          if (s.answers.filter((q) => q.ok).length > 1) this.learn('answer');
+          if (s.answers.filter((q) => q.ok).length > 1) this.guidance.learn('answer');
         } else {
           this.sound.wrong();
           this.you.jolt(s.t, 0.7);
@@ -1803,7 +1539,7 @@ export class Game {
       } else if (e === 'mute') {
         this.sound.hush();
         this.chat.clear(s.t, 2.4);
-        this.learn('mute');
+        this.guidance.learn('mute');
       } else if (e === 'signed' || e === 'diluted') {
         const p = s.papers.at(-1)!,
           good = e === 'signed',
@@ -1829,7 +1565,7 @@ export class Game {
         if (good) {
           this.sound.sign(true);
           this.fx.burst('paper', s.x, s.y + 1.3, s.z, 10, vx, vz);
-          if (s.papers.filter((q) => q.good).length > 1) this.learn('terms');
+          if (s.papers.filter((q) => q.good).length > 1) this.guidance.learn('terms');
         } else {
           this.sound.sign(false);
           this.you.jolt(s.t, 0.8);
@@ -2105,34 +1841,10 @@ export class Game {
         if (this.run === g) ui.text('stats', `${base}. Leaderboard offline`);
       });
   }
-  private async send(url: string, text: string, ok: string) {
-    if (this.ctl.touch && navigator.share) {
-      try {
-        await navigator.share({ title: 'Down Round', text, url });
-        return;
-      } catch (e) {
-        if ((e as Error).name === 'AbortError') return;
-      }
-    }
-    await this.copy(`${url}`, ok);
-  }
-  private async copy(s: string, ok: string) {
-    try {
-      await navigator.clipboard.writeText(s);
-      ui.toast(ok);
-    } catch {
-      const t = document.createElement('textarea');
-      t.value = s;
-      document.body.append(t);
-      t.select();
-      const done = document.execCommand('copy');
-      t.remove();
-      ui.toast(done ? ok : s, done ? 2600 : 9000);
-    }
-  }
   private async shareRun() {
     if (this.run && !this.lost)
-      await this.send(
+      await shareLink(
+        this.ctl.touch,
         challengeLink(this.level, this.posted, this.run),
         `Beat ${me.name}’s ${clock(this.run.time, false)} ${LEVEL[this.level].where}`,
         'Challenge link copied. Send it to a friend.',
@@ -2145,76 +1857,18 @@ export class Game {
       text = this.lost
         ? `I ${this.lost.rider ? `ran over a cartoon ${this.lost.who.name}` : fall(this.lost.why).own} on the way to Y Combinator. Your turn: ${url}`
         : `${clock(this.run.time)} ${LEVEL[this.level].where}. Beat my ghost: ${url}`;
-    if (this.ctl.touch && navigator.canShare?.({ files: [f] })) {
-      try {
-        await navigator.share({ files: [f], text });
-        return;
-      } catch (e) {
-        if ((e as Error).name === 'AbortError') return;
-      }
-    }
-    const a = document.createElement('a');
-    a.href = URL.createObjectURL(f);
-    a.download = f.name;
-    a.click();
-    setTimeout(() => URL.revokeObjectURL(a.href), 20_000);
-    await this.copy(text, 'Clip saved, caption and link copied. Paste them into your post.');
+    await shareVideo(this.ctl.touch, f, text);
   }
   private beginReplay() {
-    const F = this.rec.frames,
-      T = this.run!.time,
-      at = (i: number) => (i + 1) / GHOST_HZ,
-      longest = (flag: number) => {
-        let b = -1,
-          bl = 0,
-          st = -1;
-        F.forEach((f, i) => {
-          if (f.flags & flag) {
-            if (st < 0) st = i;
-            if (i - st + 1 > bl) {
-              bl = i - st + 1;
-              b = st;
-            }
-          } else st = -1;
-        });
-        return b < 0 ? null : { t: at(b), len: bl / GHOST_HZ };
-      };
-    const crash = longest(F_CRASH),
-      slide = longest(F_SLIDE),
-      air = longest(4),
-      mid = () => {
-        const l = loc0(this.track.start);
-        let i = 0;
-        for (; i < F.length; i++) {
-          this.track.locate(F[i].x, F[i].z, l.s, l);
-          if (l.s > this.track.ramps[0].s) break;
-        }
-        return at(i);
-      };
-    const one = crash
-      ? crash.t - 0.5
-      : slide && slide.len > 0.4
-        ? slide.t - 0.3
-        : this.near[0]
-          ? this.near[0] - 0.7
-          : mid();
-    this.shots = [{ kind: 'low', from: Math.max(0.5, one), to: Math.max(0.5, one) + 1.7, rate: 0.55 }];
-    const rang = this.world.yc?.ipo?.rang ?? -1;
-    if (rang >= 0) this.shots.push({ kind: 'bell', from: rang - 0.75, to: rang + 0.85, rate: 0.4 });
-    else if (this.demo) this.shots.push({ kind: 'stage', from: this.demo - 1.15, to: this.demo + 0.2, rate: 0.42 });
-    else if (this.best.pts >= 70)
-      this.shots.push({ kind: 'front', from: this.best.t - 1.25, to: this.best.t + 0.25, rate: 0.42 });
-    else if (air && air.len > 0.35)
-      this.shots.push({ kind: 'front', from: air.t - 0.25, to: air.t + air.len + 0.2, rate: 0.36 });
-    else if (this.near.length)
-      this.shots.push({ kind: 'pan', from: this.near.at(-1)! - 0.8, to: this.near.at(-1)! + 0.7, rate: 0.5 });
-    if (this.lost)
-      this.shots = [
-        { kind: 'pan', from: Math.max(0.3, T - 0.7), to: T + 1.5, rate: 0.5 },
-        { kind: 'front', from: Math.max(0.3, T - 0.35), to: T + 1.3, rate: 0.35 },
-        ...(this.you.wreck?.off.front ? [{ kind: 'wheel' as const, from: T + 0.7, to: T + 3.6, rate: 0.9 }] : []),
-      ];
-    else this.shots.push({ kind: 'finish', from: T - 0.85, to: Math.min(T + 0.28, at(F.length - 2)), rate: 0.33 });
+    this.shots = planReplay(this.track, this.rec.frames, {
+      duration: this.run!.time,
+      lost: !!this.lost,
+      frontWheelLoose: !!this.you.wreck?.off.front,
+      bell: this.world.yc?.ipo?.rang ?? -1,
+      stage: this.demo,
+      best: this.best,
+      closeCalls: this.near,
+    });
     this.shot = 0;
     this.shotT = 0;
     this.loop = 0;
@@ -2282,7 +1936,7 @@ export class Game {
     const g = this.track.height(this.replayLoc.s, this.replayLoc.d),
       turn = Math.atan2(Math.sin(f.yaw - this.filmYaw), Math.cos(f.yaw - this.filmYaw)) / Math.max(sd, 0.004);
     this.filmYaw = f.yaw;
-    const on = this.seat(f.x, f.z, f.yaw, this.replayLoc);
+    const on = this.riders.seat(f.x, f.z, f.yaw, this.replayLoc);
     Object.assign(this.film, {
       x: f.x,
       y: Math.max(g, on.up) + f.h,
@@ -2305,16 +1959,16 @@ export class Game {
       Object.assign(this.film, { x: q.x, y: q.y, z: q.z });
       this.track.locate(q.x, q.z, this.replayLoc.s, this.replayLoc);
     }
-    for (const r of this.rivals) this.poseGhost(r, t, sd, f);
+    for (const r of this.rivals) this.riders.poseGhost(r, t, sd, f);
     this.props?.update(t, [], false);
     this.papers(t);
     for (const m of this.mates)
       if (m.tape) {
-        this.poseGhost(m.tape, t, sd);
+        this.riders.poseGhost(m.tape, t, sd);
         if (Math.hypot(m.tape.frame.x - this.cam.position.x, m.tape.frame.z - this.cam.position.z) < 1.3)
           m.rider.visible = false;
       }
-    this.movePeers(t, sd);
+    this.riders.movePeers(this.peers, this.state, this.lane, t, sd);
     const s0 = this.shotS(sh),
       wheel = sh.kind === 'wheel' ? this.you.runaway : null;
     if (wheel) this.chase.follow(wheel, this.shotT);
@@ -2465,72 +2119,7 @@ export class Game {
     this.world.update(t.s, 0);
     this.fx.update(dt, this.cam, t.travel, 0, 0, false);
     ui.hud(0, 0, null, 0, false);
-    this.movePeers(0, dt);
-  }
-  /** Other riders, drawn 150 ms in the past so there is always a pair of samples to blend. */
-  private movePeers(time: number, dt: number) {
-    let i = 0;
-    for (const p of this.peers.values()) {
-      i++;
-      const B = p.buf,
-        t = time - (this.state === 'replay' ? 0 : 0.15);
-      if (!B.length) {
-        p.rider.visible = this.state === 'count' || (this.state === 'race' && time < 1);
-        if (p.rider.group.visible) {
-          const q = this.track.point(this.track.start, (((this.lane + i) % 8) - 3.5) * 1.15),
-            a = this.track.at(this.track.start);
-          p.rider.pose(
-            {
-              x: q.x,
-              y: q.y,
-              z: q.z,
-              ground: q.y,
-              yaw: Math.atan2(a.tz, a.tx),
-              lean: 0,
-              pitch: this.track.grade(this.track.start),
-              flags: 0,
-              speed: 0,
-              steer: 0,
-            },
-            dt,
-          );
-        }
-        continue;
-      }
-      let k = B.length - 1;
-      while (k > 0 && B[k][0] > t) k--;
-      const a = B[k],
-        b = B[Math.min(B.length - 1, k + 1)],
-        u = b[0] > a[0] ? Math.max(0, Math.min(1.5, (t - a[0]) / (b[0] - a[0]))) : 0,
-        m = (j: number) => lerp(a[j], b[j], u),
-        x = m(1),
-        z = m(2);
-      this.track.locate(x, z, p.loc.s, p.loc);
-      if (Math.hypot(this.track.at(p.loc.s).x - x, this.track.at(p.loc.s).z - z) > 14)
-        p.loc = this.track.locateGlobal(x, z);
-      p.s = p.loc.s;
-      const g = this.track.height(p.loc.s, p.loc.d);
-      p.rider.visible = true;
-      const on = this.seat(x, z, m(4), p.loc);
-      p.rider.pose(
-        {
-          x,
-          y: Math.max(g, on.up) + Math.max(0, m(3)),
-          z,
-          ground: g,
-          yaw: m(4),
-          lean: m(5),
-          pitch: on.pitch,
-          flags: a[6],
-          flip: a.length > 8 && b.length > 8 ? m(8) : 0,
-          speed: m(7),
-          steer: Math.max(-1, Math.min(1, (b[4] - a[4]) * 6)),
-          time: t,
-          s: p.loc.s,
-        },
-        dt,
-      );
-    }
+    this.riders.movePeers(this.peers, this.state, this.lane, 0, dt);
   }
   /** Debug: ride ahead to time t with the autopilot, without waiting. */
   warp(t: number) {

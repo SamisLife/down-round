@@ -560,19 +560,31 @@ uniform vec3 uWB; uniform sampler2D uEye; vec3 unfilm(vec3 e) { vec3 c = pow((e 
 #endif
 `;
 })();
-export function flatMat(o: {
-  map?: THREE.Texture;
-  color?: string;
-  opacity?: number;
-  double?: boolean;
-  offset?: number;
-  face?: boolean;
-  /** Written on the finished picture (layer 3), so it never smears. */
-  over?: boolean;
-  brand?: boolean;
-  /** How much of the fog it feels: 1 is all of it. */
-  see?: number;
-}) {
+/** Optional GLSL blocks for the unlit material. All variants share the
+ * same colour conversion, fog and depth handling. */
+interface FlatShader {
+  vertex?: string;
+  vertexInputs?: string;
+  assignUV?: string;
+  fragmentInputs?: string;
+  fragmentEnd?: string;
+}
+export function flatMat(
+  o: {
+    map?: THREE.Texture;
+    color?: string;
+    opacity?: number;
+    double?: boolean;
+    offset?: number;
+    face?: boolean;
+    /** Written on the finished picture (layer 3), so it never smears. */
+    over?: boolean;
+    brand?: boolean;
+    /** How much of the fog it feels: 1 is all of it. */
+    see?: number;
+  },
+  shader: FlatShader = {},
+) {
   const m = new THREE.ShaderMaterial({
     defines: {
       ...(o.map ? { USE_TEX: '' } : {}),
@@ -580,13 +592,37 @@ export function flatMat(o: {
       ...(o.brand ? { BRAND: '' } : {}),
       ...(o.brand && o.double ? { BOTH: '' } : {}),
     },
-    vertexShader: o.face
-      ? 'varying vec2 vUv; varying vec3 vP; void main(){ vUv = uv; vP = cameraPosition; vec4 c = modelViewMatrix * vec4(0.0, 0.0, 0.0, 1.0); c.xy += position.xy * min(1.0, -c.z / 11.0); gl_Position = projectionMatrix * c; }'
-      : 'varying vec2 vUv; varying vec3 vP; void main(){ vUv = uv; vec4 p = vec4(position, 1.0);\n#ifdef USE_INSTANCING\np = instanceMatrix * p;\n#endif\nvP = (modelMatrix * p).xyz; gl_Position = projectionMatrix * modelViewMatrix * p; }',
+    vertexShader:
+      shader.vertex ??
+      (o.face
+        ? `varying vec2 vUv; varying vec3 vP; void main(){ vUv = uv; vP = cameraPosition; vec4 c = modelViewMatrix * vec4(0.0, 0.0, 0.0, 1.0); c.xy += position.xy * min(1.0, -c.z / 11.0); gl_Position = projectionMatrix * c; }`
+        : `varying vec2 vUv;${shader.vertexInputs ?? ''} varying vec3 vP; void main(){ ${shader.assignUV ?? 'vUv = uv;'} vec4 p = vec4(position, 1.0);
+#ifdef USE_INSTANCING
+p = instanceMatrix * p;
+#endif
+vP = (modelMatrix * p).xyz; gl_Position = projectionMatrix * modelViewMatrix * p; }`),
     fragmentShader:
       UNFILM +
       FOG +
-      'varying vec2 vUv; varying vec3 vP; uniform sampler2D uMap; uniform vec3 uC, uSun; uniform float uOpacity, uFilm, uExposure, uSee;\n#ifdef TAG\nuniform highp sampler2D uSeen; uniform vec2 uTagZ;\n#endif\nvoid main(){ vec4 t = vec4(1.0);\n#ifdef TAG\nif (uTagZ.x > 0.0) { if (texture2D(uSeen, gl_FragCoord.xy * uTagZ).r < gl_FragCoord.z - 0.00002) discard; }\n#endif\n#ifdef BOTH\nt = texture2D(uMap, vec2(gl_FrontFacing ? vUv.x : 1.0 - vUv.x, vUv.y)); /* a sign reads the right way round from behind too */\n#elif defined(USE_TEX)\nt = texture2D(uMap, vUv);\n#endif\nvec3 k = t.rgb * uC; if (uFilm > 0.5) { \n#ifdef BRAND\nk = unfilm(k * 0.95);\n#else\nk = pow(k, vec3(2.2)) * 1.4;\n#endif\n } if (uFog > 0.0) { vec3 v = vP - cameraPosition; float d = length(v); if (d > 0.1) { vec3 g = fogCol(v / d, uSun) * uExposure; if (uFilm < 0.5) { g *= 1.12; g = pow(clamp(g * (2.51 * g + 0.03) / (g * (2.43 * g + 0.59) + 0.14), 0.0, 1.0), vec3(0.4545)); } k = mix(k, g, fogAt(d * uSee)); } } if (uFilm > 0.5) k = sqrt(k / (1.0 + k)); gl_FragColor = vec4(k, t.a * uOpacity); }',
+      `varying vec2 vUv;${shader.fragmentInputs ?? ''} varying vec3 vP; uniform sampler2D uMap; uniform vec3 uC, uSun; uniform float uOpacity, uFilm, uExposure, uSee;
+#ifdef TAG
+uniform highp sampler2D uSeen; uniform vec2 uTagZ;
+#endif
+void main(){ vec4 t = vec4(1.0);
+#ifdef TAG
+if (uTagZ.x > 0.0) { if (texture2D(uSeen, gl_FragCoord.xy * uTagZ).r < gl_FragCoord.z - 0.00002) discard; }
+#endif
+#ifdef BOTH
+t = texture2D(uMap, vec2(gl_FrontFacing ? vUv.x : 1.0 - vUv.x, vUv.y)); /* a sign reads the right way round from behind too */
+#elif defined(USE_TEX)
+t = texture2D(uMap, vUv);
+#endif
+vec3 k = t.rgb * uC; if (uFilm > 0.5) { \n#ifdef BRAND
+k = unfilm(k * 0.95);
+#else
+k = pow(k, vec3(2.2)) * 1.4;
+#endif
+ } if (uFog > 0.0) { vec3 v = vP - cameraPosition; float d = length(v); if (d > 0.1) { vec3 g = fogCol(v / d, uSun) * uExposure; if (uFilm < 0.5) { g *= 1.12; g = pow(clamp(g * (2.51 * g + 0.03) / (g * (2.43 * g + 0.59) + 0.14), 0.0, 1.0), vec3(0.4545)); } k = mix(k, g, fogAt(d * uSee)); } } if (uFilm > 0.5) k = sqrt(k / (1.0 + k)); gl_FragColor = vec4(k, t.a * uOpacity); ${shader.fragmentEnd ?? ''}}`,
     uniforms: {
       ...(o.face || o.over ? { uSeen: shared.uSeen, uTagZ: shared.uTagZ } : {}),
       uSee: { value: o.see ?? 1 },

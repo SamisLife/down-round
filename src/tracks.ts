@@ -23,23 +23,22 @@ export class Tracks {
     this.g.setAttribute('aA', this.from);
     this.g.setAttribute('aB', this.to);
     this.g.instanceCount = 0;
-    const m = (this.m = flatMat({ offset: -5, double: true }));
-    Object.assign(m.uniforms, { uNow: { value: 0 }, uTall: { value: 1 } });
-    // Far away a tyre's width is less than a dot on the screen and would blink on and off, so there it is drawn a dot wide and that much fainter.
-    m.vertexShader = `varying vec2 vUv; varying vec3 vP; varying float vK; varying vec2 vL; attribute vec4 aA; attribute vec3 aB; uniform float uNow, uTall; uniform vec3 uSun;
+    // Widen subpixel tracks and reduce their contrast to avoid shimmer.
+    const m = (this.m = flatMat(
+      { offset: -5, double: true },
+      {
+        vertex: `varying vec2 vUv; varying vec3 vP; varying float vK; varying vec2 vL; attribute vec4 aA; attribute vec3 aB; uniform float uNow, uTall; uniform vec3 uSun;
 void main() { vUv = uv; vec3 a = aA.xyz, d = aB - a; float l = length(d.xz); vec3 p = mix(a, aB, position.x), n = l > 1e-4 ? vec3(-d.z, 0.0, d.x) / l : vec3(0.0);
   float z = (projectionMatrix * viewMatrix * vec4(p, 1.0)).w, w = 0.042, dot_ = 1.5 * z / (projectionMatrix[1][1] * uTall), r = max(w, dot_); vK = w / r; if (aA.w > uNow || l < 1e-4) r = 0.0;
   vL = vec2(dot(p.xz, l > 1e-4 ? d.xz / l : vec2(1.0, 0.0)), sign(dot(n, uSun)));
-  vP = p + n * position.y * r; gl_Position = projectionMatrix * viewMatrix * vec4(vP, 1.0); }`;
-    // A groove in the snow: it only takes light away, most along the wall nearest the sun, with the knobs of the tyre across the bottom. On bare wet road that leaves next to nothing, as it should.
-    m.fragmentShader = m.fragmentShader
-      .replace('varying vec2 vUv;', 'varying vec2 vUv; varying float vK; varying vec2 vL;')
-      .replace(
-        /\}\s*$/,
-        `float y = vUv.y * 2.0 - 1.0, near = smoothstep(0.35, 0.9, vK), knob = smoothstep(-0.2, 0.5, sin(vL.x * 105.0 + abs(y) * 2.6)) * (1.0 - smoothstep(0.45, 0.7, abs(y))),
+  vP = p + n * position.y * r; gl_Position = projectionMatrix * viewMatrix * vec4(vP, 1.0); }`,
+        fragmentInputs: ' varying float vK; varying vec2 vL;',
+        fragmentEnd: `float y = vUv.y * 2.0 - 1.0, near = smoothstep(0.35, 0.9, vK), knob = smoothstep(-0.2, 0.5, sin(vL.x * 105.0 + abs(y) * 2.6)) * (1.0 - smoothstep(0.45, 0.7, abs(y))),
   wall = smoothstep(0.25, 0.75, y * vL.y) * (1.0 - smoothstep(0.8, 1.0, abs(y))), deep = mix(0.62, (1.0 - smoothstep(0.62, 1.0, abs(y))) * (0.62 + 0.3 * knob) + 0.45 * wall, near);
-  deep *= vK * (1.0 - fogAt(distance(vP, cameraPosition))); gl_FragColor = vec4(1.0 - deep * vec3(0.31, 0.27, 0.21), 1.0); }`,
-      );
+  deep *= vK * (1.0 - fogAt(distance(vP, cameraPosition))); gl_FragColor = vec4(1.0 - deep * vec3(0.31, 0.27, 0.21), 1.0); `,
+      },
+    ));
+    Object.assign(m.uniforms, { uNow: { value: 0 }, uTall: { value: 1 } });
     m.blending = THREE.CustomBlending;
     m.blendSrc = THREE.DstColorFactor;
     m.blendDst = THREE.ZeroFactor;

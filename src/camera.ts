@@ -1,7 +1,20 @@
-// Chase camera (speed lives here: FOV, shake, lag) and the finish replay's trackside shots.
+// Chase camera and replay shots.
 import * as THREE from 'three';
 import type { Track } from '../shared/track.ts';
 
+// Distances in metres, yaw rate in radians per second.
+const CHASE = {
+  fullSpeed: 23,
+  baseDistance: 3.55,
+  airDistance: 3.85,
+  crashDistance: 4.1,
+  lookAhead: 6,
+  lookAheadSeconds: 0.62,
+  maxYawRate: 4,
+  baseFov: 53,
+  speedFov: 14,
+  calmSpeedFov: 7,
+};
 const wrap = (a: number) => Math.atan2(Math.sin(a), Math.cos(a));
 const ease = (dt: number, k: number) => 1 - Math.exp(-dt * k);
 export interface Target {
@@ -63,7 +76,7 @@ export class Chase {
     this.yaw = p.travel;
     this.y = p.y;
     this.fov = 52;
-    this.dist = 3.55;
+    this.dist = CHASE.baseDistance;
     this.brake = 0;
     this.shoulder = 0;
     this.wide = this.lip = 0;
@@ -79,84 +92,91 @@ export class Chase {
     return h >= min ? f : Math.min(104, (2 * Math.atan(Math.tan((min * Math.PI) / 360) / a) * 180) / Math.PI);
   }
 
-  update(p: Target, dt: number) {
+  update(target: Target, dt: number) {
     this.t += dt;
-    const k = Math.min(1, p.speed / 23),
-      k2 = k * k;
+    const speedRatio = Math.min(1, target.speed / CHASE.fullSpeed),
+      speedSquared = speedRatio * speedRatio;
     // Look into the bend: aim partly at where the street goes next.
-    const ahead = this.track.at(p.s + 6 + p.speed * 0.62),
-      to = Math.atan2(ahead.tz, ahead.tx);
-    const want = p.travel + wrap(to - p.travel) * (p.sliding ? 0.56 : 0.4);
-    this.yaw += Math.max(-dt * 4, Math.min(dt * 4, wrap(want - this.yaw) * ease(dt, p.crash ? 2 : 6.5))); // never whips round, even if you are knocked sideways
-    this.wide += ((p.crash ? 1 : 0) - this.wide) * ease(dt, p.crash ? 5 : 2.2);
+    const ahead = this.track.at(target.s + CHASE.lookAhead + target.speed * CHASE.lookAheadSeconds),
+      roadYaw = Math.atan2(ahead.tz, ahead.tx);
+    const desiredYaw = target.travel + wrap(roadYaw - target.travel) * (target.sliding ? 0.56 : 0.4);
+    this.yaw += Math.max(
+      -dt * CHASE.maxYawRate,
+      Math.min(dt * CHASE.maxYawRate, wrap(desiredYaw - this.yaw) * ease(dt, target.crash ? 2 : 6.5)),
+    );
+    this.wide += ((target.crash ? 1 : 0) - this.wide) * ease(dt, target.crash ? 5 : 2.2);
     // Follow the road through a skid. Close up as the rider sheds speed,
     // then let the bike pull away as the rear tyre finds grip again.
-    const brake = this.calm || p.air || p.crash ? 0 : p.sliding ? 1 : p.braking ? 0.65 : 0;
+    const brake = this.calm || target.air || target.crash ? 0 : target.sliding ? 1 : target.braking ? 0.65 : 0;
     this.brake += (brake - this.brake) * ease(dt, brake > this.brake ? 6 : 3.8);
-    const distance = 3.55 - 0.23 * k - this.brake * 0.48;
-    this.dist += ((p.crash ? 4.1 : p.air ? 3.85 : distance) - this.dist) * ease(dt, 4);
+    const distance = CHASE.baseDistance - 0.23 * speedRatio - this.brake * 0.48;
+    this.dist +=
+      ((target.crash ? CHASE.crashDistance : target.air ? CHASE.airDistance : distance) - this.dist) * ease(dt, 4);
     this.fov +=
-      (53 +
-        (this.calm ? 7 : 14) * (0.4 * k + 0.6 * k2) +
-        (p.boost > 0 ? (this.calm ? 1 : 4) : 0) +
-        (p.air && !this.calm ? 2 : 0) -
+      (CHASE.baseFov +
+        (this.calm ? CHASE.calmSpeedFov : CHASE.speedFov) * (0.4 * speedRatio + 0.6 * speedSquared) +
+        (target.boost > 0 ? (this.calm ? 1 : 4) : 0) +
+        (target.air && !this.calm ? 2 : 0) -
         this.brake * 2 -
         this.fov) *
       ease(dt, 4.5);
-    this.y += (p.y - this.y) * ease(dt, p.air ? 9 : 14); // in the air the camera lags a little, so you see the bike rise
+    this.y += (target.y - this.y) * ease(dt, target.air ? 9 : 14); // in the air the camera lags a little, so you see the bike rise
     // Lead with a little of the open lane. Ease back to centre in portrait and during tricks.
     const room = THREE.MathUtils.smoothstep(this.cam.aspect, 0.65, 1.5);
-    const side = (this.calm ? 0.16 : 0.27 - p.lean * (0.8 + this.brake * 0.65)) * room * (p.air ? 0.4 : 1);
+    const side = (this.calm ? 0.16 : 0.27 - target.lean * (0.8 + this.brake * 0.65)) * room * (target.air ? 0.4 : 1);
     this.shoulder += (side - this.shoulder) * ease(dt, 3.8);
-    this.roll += (p.lean * (this.calm ? 0.04 : 0.115) - this.roll) * ease(dt, 7);
+    this.roll += (target.lean * (this.calm ? 0.04 : 0.115) - this.roll) * ease(dt, 7);
     this.kick *= Math.exp(-dt * 6);
     const cx = Math.cos(this.yaw),
       cz = Math.sin(this.yaw),
-      h = 2.01 - 0.16 * k - 0.16 * this.brake + this.wide * 0.22,
+      cameraHeight = 2.01 - 0.16 * speedRatio - 0.16 * this.brake + this.wide * 0.22,
       // Down on the pavement: watch from the pavement, not from behind the trees and the parked cars.
-      here = this.track.locate(p.x, p.z, p.s),
+      here = this.track.locate(target.x, target.z, target.s),
       walk = THREE.MathUtils.smoothstep(Math.abs(here.d), here.hw - 0.3, here.hw + 0.8),
-      off = this.wide * 1.5 * (1 - 0.8 * walk) + this.shoulder * (1 - this.wide),
-      c = this.cam;
+      lateralOffset = this.wide * 1.5 * (1 - 0.8 * walk) + this.shoulder * (1 - this.wide),
+      camera = this.cam;
     let lift = 0,
-      x = p.x - cx * this.dist - cz * off,
-      z = p.z - cz * this.dist + cx * off; // a step to the side in a fall, so the bike does not land in front of the lens
-    const l = this.track.locate(x, z, Math.max(0, p.s - this.dist));
+      x = target.x - cx * this.dist - cz * lateralOffset,
+      z = target.z - cz * this.dist + cx * lateralOffset; // a step to the side in a fall, so the bike does not land in front of the lens
+    const cameraLoc = this.track.locate(x, z, Math.max(0, target.s - this.dist));
     {
-      const out = Math.max(0, Math.abs(l.d) - Math.max(1, l.hw - 1.8)) * this.wide * (1 - walk) * Math.sign(l.d);
-      x += l.tz * out;
-      z -= l.tx * out;
+      const out =
+        Math.max(0, Math.abs(cameraLoc.d) - Math.max(1, cameraLoc.hw - 1.8)) *
+        this.wide *
+        (1 - walk) *
+        Math.sign(cameraLoc.d);
+      x += cameraLoc.tz * out;
+      z -= cameraLoc.tx * out;
       lift = Math.min(0.8, Math.abs(out) * 0.5); // and high enough to see over the parked cars
     } // stay out of the trees
-    const ramp = this.track.ramp(l.s, l.d);
+    const ramp = this.track.ramp(cameraLoc.s, cameraLoc.d);
     this.lip += (ramp - this.lip) * ease(dt, ramp > this.lip ? 14 : 2.5); // look over the end of a ramp, not through it
-    c.position.set(x, Math.max(this.y + h + lift, this.track.at(l.s).y + 1.15 + this.lip), z);
-    // Aim farther along the road than the fork. Average the grade across
-    // a wheelbase and beyond to keep the horizon steady over sharp crests.
+    camera.position.set(x, Math.max(this.y + cameraHeight + lift, this.track.at(cameraLoc.s).y + 1.15 + this.lip), z);
+    // Average the grade over the lookahead distance to stabilize the horizon.
     const lead = 7 - 5.6 * this.wide,
-      grade = (ahead.y - this.track.at(p.s).y) / (6 + p.speed * 0.62),
-      height = this.y + 0.84 - k * 0.32 + grade * lead * 0.5 - this.wide * 0.63;
-    this.look.set(p.x + cx * lead, height, p.z + cz * lead);
-    c.up.set(0, 1, 0);
-    c.lookAt(this.look);
+      grade = (ahead.y - this.track.at(target.s).y) / (CHASE.lookAhead + target.speed * CHASE.lookAheadSeconds),
+      height = this.y + 0.84 - speedRatio * 0.32 + grade * lead * 0.5 - this.wide * 0.63;
+    this.look.set(target.x + cx * lead, height, target.z + cz * lead);
+    camera.up.set(0, 1, 0);
+    camera.lookAt(this.look);
     if (!this.calm) {
-      const a = (0.00035 + 0.0026 * k2) * (p.air ? 0.35 : 1 + p.rough) + this.kick * 0.028,
+      const amplitude = (0.00035 + 0.0026 * speedSquared) * (target.air ? 0.35 : 1 + target.rough) + this.kick * 0.028,
         t = this.t;
-      c.rotateX((Math.sin(t * 47) + Math.sin(t * 31.7 + 1)) * a * 0.5);
-      c.rotateY((Math.sin(t * 41 + 2) + Math.sin(t * 27.3)) * a * 0.4);
-      c.position.y += Math.sin(t * 53) * a * 0.6;
+      camera.rotateX((Math.sin(t * 47) + Math.sin(t * 31.7 + 1)) * amplitude * 0.5);
+      camera.rotateY((Math.sin(t * 41 + 2) + Math.sin(t * 27.3)) * amplitude * 0.4);
+      camera.position.y += Math.sin(t * 53) * amplitude * 0.6;
     }
-    c.rotateZ(-this.roll);
+    camera.rotateZ(-this.roll);
     if (this.from.k > 0) {
       this.from.k = Math.max(0, this.from.k - dt / 1.1);
       const e = this.from.k * this.from.k * (3 - 2 * this.from.k);
-      c.position.lerp(this.from.p, e);
-      c.quaternion.slerp(this.from.q, e);
+      camera.position.lerp(this.from.p, e);
+      camera.quaternion.slerp(this.from.q, e);
     }
-    const f = this.vfov(this.fov);
-    if (Math.abs(c.fov - f) > 0.05) {
-      c.fov = f;
-      c.updateProjectionMatrix();
+    const verticalFov = this.vfov(this.fov);
+    if (Math.abs(camera.fov - verticalFov) > 0.05) {
+      camera.fov = verticalFov;
+      camera.updateProjectionMatrix();
     }
   }
 

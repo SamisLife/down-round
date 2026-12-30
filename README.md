@@ -78,16 +78,21 @@ Rooms live in memory, so run a single instance.
 
 Two numbers place everything on the street: `s` is metres along the route, `d` is metres across it (positive is right). Times are seconds.
 
-| To change                            | Look in                                                               |
-| ------------------------------------ | --------------------------------------------------------------------- |
-| What is on the road, per level       | `shared/course.ts`                                                    |
-| How the bike rides                   | `shared/physics.ts`                                                   |
-| The emails and other jokes           | `src/place.ts`                                                        |
-| Interview questions, term sheets     | `shared/questions.ts`, `shared/terms.ts`                              |
-| The partners                         | `src/partners.ts`                                                     |
-| How a level looks                    | `src/world/startups.ts` (level 1), `levels.ts` (2 to 4), `ipo.ts` (5) |
-| The run itself, from title to replay | `src/game.ts`                                                         |
-| Words and buttons on screen          | `index.html`, `src/ui.ts`, `src/ui.css`                               |
+| To change                        | Look in                                                               |
+| -------------------------------- | --------------------------------------------------------------------- |
+| What is on the road, per level   | `shared/course.ts`                                                    |
+| How the bike rides               | `shared/physics.ts`                                                   |
+| The emails and other jokes       | `src/place.ts`                                                        |
+| Interview questions, term sheets | `shared/questions.ts`, `shared/terms.ts`                              |
+| The partners                     | `src/partners.ts`                                                     |
+| How a level looks                | `src/world/startups.ts` (level 1), `levels.ts` (2 to 4), `ipo.ts` (5) |
+| Game loop and session state      | `src/game.ts`                                                         |
+| Collision dimensions             | `shared/dimensions.ts`                                                |
+| Rider and bike models            | `src/rider.ts`, `src/bike.ts`                                         |
+| Rider positioning and suspension | `src/rider-view.ts`, `src/suspension.ts`                              |
+| Replay shots and sharing         | `src/replay.ts`, `src/sharing.ts`                                     |
+| Tutorials and hints              | `src/guidance.ts`                                                     |
+| Words and buttons on screen      | `index.html`, `src/ui.ts`, `src/ui.css`                               |
 
 Before you send a change:
 

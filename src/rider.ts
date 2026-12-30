@@ -1,7 +1,8 @@
 // The bike and the person on it: a skinned human body posed every frame by solving arms to the bars and legs to the pedals.
 import * as THREE from 'three';
+import { FRONT_AXLE as FRONT, REAR_AXLE as REAR, WHEEL_RADIUS as R } from '../shared/dimensions.ts';
 import { F_AIR, F_BRAKE, F_CRASH, F_SLIDE, F_TUCK, F_STRETCH } from '../shared/ghost.ts';
-import { L, Mesher } from './world/geo.ts';
+import { L } from './world/geo.ts';
 import { flatMat, mat, shared } from './world/material.ts';
 import { paper } from './world/paper.ts';
 import { cast } from './world/light.ts';
@@ -22,7 +23,8 @@ import {
   type Xf,
 } from '../shared/wreck.ts';
 import type { Impact, Why } from '../shared/physics.ts';
-import { helmet } from './helmet.ts';
+import { buildBike, BB, CRANK, GRIP } from './bike.ts';
+import { Suspension } from './suspension.ts';
 import { shirtOf, type Mood, type Partner } from './partners.ts';
 
 export interface Pose {
@@ -49,12 +51,6 @@ export interface Pose {
   impact?: Impact | null;
   why?: Why | '';
 }
-const R = 0.345,
-  REAR = -0.5,
-  FRONT = 0.66,
-  BB: [number, number] = [-0.02, 0.33],
-  GRIP = { x: -0.275, y: 0.665, z: 0.345 },
-  CRANK = 0.17;
 type V = THREE.Vector3;
 const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
 /** The standing figure's joints, as plain numbers. */
@@ -173,219 +169,7 @@ function suit(w: Partner) {
 /** Get someone ready ahead of time, a piece per call, so that dropping in never waits for them. */
 export const prepare = (w: Partner) => [() => suit(w), () => shirtOf(w)];
 
-// ---------- the bike ----------
-let geos: {
-  frame: THREE.BufferGeometry;
-  upper: THREE.BufferGeometry;
-  lower: THREE.BufferGeometry;
-  wheel: THREE.BufferGeometry;
-  crank: THREE.BufferGeometry;
-  pedal: THREE.BufferGeometry;
-  helmet: THREE.BufferGeometry;
-} | null = null;
-function build() {
-  const P = () => new Mesher().use(L.NONE, 0.2),
-    black = '#0e0f11',
-    alloy = '#aeb3b7',
-    f = P(),
-    w = '#ffffff',
-    paint = () => {
-      f.use(L.NONE, 0.17);
-      f.tintNow = 1;
-    },
-    part = (m: Mesher, r: number, k = 0) => {
-      m.use(L.NONE, r, k);
-      m.tintNow = 0;
-    };
-  paint();
-  const bb = V(BB[0], BB[1]),
-    ht = V(0.405, 0.79),
-    hb = V(0.44, 0.665),
-    st = V(-0.17, 0.74);
-  const tube = (a: V, b: V, r0: number, r1 = r0, n = 14) => f.tube([a.x, a.y, a.z], [b.x, b.y, b.z], r0, r1, w, n);
-  tube(bb, hb, 0.03, 0.034, 16);
-  tube(st, ht, 0.023, 0.027);
-  tube(bb, st, 0.021, 0.019);
-  tube(hb, ht, 0.031, 0.029, 16);
-  f.tube([bb.x, bb.y, -0.045], [bb.x, bb.y, 0.045], 0.032, 0.032, w, 14);
-  for (const s of [-1, 1]) {
-    f.tube([bb.x - 0.03, bb.y, s * 0.04], [REAR + 0.12, R + 0.0, s * 0.062], 0.014, 0.012, w, 9);
-    f.tube([REAR + 0.12, R, s * 0.062], [REAR, R, s * 0.066], 0.012, 0.012, w, 9);
-    f.tube([st.x + 0.01, st.y - 0.06, s * 0.016], [REAR + 0.08, R + 0.12, s * 0.058], 0.011, 0.01, w, 9);
-    f.tube([REAR + 0.08, R + 0.12, s * 0.058], [REAR, R, s * 0.066], 0.01, 0.01, w, 9);
-  }
-  part(f, 0.25, 0.7);
-  f.tube([st.x, st.y - 0.02, 0], [-0.205, 0.875, 0], 0.0145, 0.0145, '#25272a', 12);
-  f.tube([st.x + 0.004, st.y - 0.012, 0], [st.x - 0.004, st.y + 0.014, 0], 0.025, 0.025, black, 12);
-  part(f, 0.55);
-  {
-    const g = new THREE.SphereGeometry(1, 16, 10);
-    const p = g.getAttribute('position');
-    for (let i = 0; i < p.count; i++) {
-      const x = p.getX(i),
-        y = p.getY(i),
-        z = p.getZ(i),
-        t = (x + 1) / 2;
-      p.setXYZ(
-        i,
-        -0.235 + x * 0.142,
-        0.898 + y * (y > 0 ? 0.022 : 0.03) + 0.012 * x * x,
-        z * (0.072 * (1 - t) ** 0.8 + 0.018),
-      );
-    }
-    g.computeVertexNormals();
-    f.geometry(g, () => [0.012, 0.012, 0.013]);
-  }
-  // Seat clamp, rubber lamp housing, inset lens and reflector strip.
-  part(f, 0.51);
-  f.box(-0.219, 0.817, 0, 0.056, 0.048, 0.068, black);
-  part(f, 0.2);
-  f.box(-0.25, 0.817, 0, 0.014, 0.03, 0.062, '#d21b0d');
-  f.box(-0.258, 0.818, 0, 0.003, 0.009, 0.052, '#ff8770');
-  // Drivetrain: chain, cassette, derailleur; bottle cage left off for speed.
-  part(f, 0.35, 0.8);
-  for (const [y0, y1] of [
-    [BB[1] + 0.078, R + 0.036],
-    [BB[1] - 0.078, R - 0.04],
-  ])
-    f.box((BB[0] + REAR) / 2, (y0 + y1) / 2, 0.052, 0.48, 0.007, 0.007, '#3a3c3f', [1, 1], [0, 0]);
-  for (let i = 0; i < 6; i++)
-    f.tube(
-      [REAR, R, 0.034 + i * 0.0035],
-      [REAR, R, 0.036 + i * 0.0035],
-      0.062 - i * 0.007,
-      0.062 - i * 0.007,
-      '#6d7073',
-      18,
-    );
-  f.box(REAR + 0.02, R - 0.09, 0.055, 0.025, 0.11, 0.012, '#17191b');
-  const u = P();
-  part(u, 0.12, 0.9);
-  for (const s of [-1, 1]) u.tube([-0.092, 0.2, s * 0.062], [-0.178, 0.335, s * 0.062], 0.0165, 0.0165, '#8f8a7c', 12);
-  part(u, 0.3);
-  u.box(-0.182, 0.342, 0, 0.05, 0.042, 0.165, black);
-  u.tube([-0.182, 0.34, 0], [-0.262, 0.485, 0], 0.017, 0.017, black, 10);
-  u.tube([-0.255, 0.475, 0], [-0.225, 0.52, 0], 0.024, 0.022, black, 10);
-  u.box(-0.232, 0.525, 0, 0.075, 0.034, 0.045, black);
-  {
-    const pts = [
-      V(-0.215, 0.535, -0.05),
-      V(-0.222, 0.555, -0.14),
-      V(-0.245, 0.575, -0.24),
-      V(-0.262, GRIP.y - 0.05 - 0.035, -0.37),
-    ];
-    for (const s of [-1, 1]) {
-      let p = V(-0.215, 0.532, 0);
-      for (const q of pts) {
-        u.tube([p.x, p.y, p.z * s], [q.x, q.y, q.z * s], 0.0135, 0.012, black, 10, false);
-        p = q;
-      }
-      part(u, 0.8);
-      u.tube([-0.256, GRIP.y - 0.092, s * 0.285], [-0.263, GRIP.y - 0.084, s * 0.405], 0.0165, 0.0165, '#141416', 12);
-      part(u, 0.3, 0.6);
-      u.tube([-0.245, GRIP.y - 0.095, s * 0.262], [-0.175, GRIP.y - 0.125, s * 0.35], 0.006, 0.005, '#202225', 6);
-      u.box(-0.24, GRIP.y - 0.1, s * 0.245, 0.045, 0.026, 0.03, black);
-      part(u, 0.6);
-      let c = V(-0.23, GRIP.y - 0.105, s * 0.24);
-      for (const q of [V(-0.16, 0.5, s * 0.17), V(-0.13, 0.4, s * 0.1), V(-0.13, 0.3, s * 0.075)]) {
-        u.tube([c.x, c.y, c.z], [q.x, q.y, q.z], 0.0028, 0.0028, '#0b0b0c', 5, false);
-        c = q;
-      }
-      part(u, 0.3);
-    }
-  }
-  const lo = P();
-  part(lo, 0.3);
-  for (const s of [-1, 1]) {
-    lo.tube([0, 0, s * 0.064], [-0.012, 0.03, s * 0.064], 0.021, 0.022, black, 10);
-    lo.tube([-0.012, 0.03, s * 0.064], [-0.128, 0.255, s * 0.062], 0.023, 0.022, black, 12);
-  }
-  lo.tube([-0.142, 0.21, -0.06], [-0.15, 0.225, 0], 0.016, 0.016, black, 8);
-  lo.tube([-0.15, 0.225, 0], [-0.142, 0.21, 0.06], 0.016, 0.016, black, 8);
-  part(lo, 0.35, 0.5);
-  lo.box(-0.05, 0.045, -0.058, 0.03, 0.06, 0.022, '#2a2c2f');
-  // Wheels: knobbly tyre, deep rim, crossed spokes, disc.
-  const wh = P();
-  part(wh, 0.92);
-  {
-    const g = new THREE.TorusGeometry(R - 0.027, 0.028, 12, 56),
-      p = g.getAttribute('position');
-    for (let i = 0; i < p.count; i++) {
-      const x = p.getX(i),
-        y = p.getY(i),
-        z = p.getZ(i),
-        d = Math.hypot(x, y),
-        a = Math.atan2(y, x),
-        out = (d - (R - 0.027)) / 0.028;
-      if (out > 0.2) {
-        const k = 1 + ((Math.round((a / 6.2832) * 56) % 2 ? 0.006 : -0.005) * out) / 0.33;
-        p.setXYZ(i, x * k, y * k, z);
-      }
-    }
-    g.computeVertexNormals();
-    wh.geometry(g, () => [0.016, 0.016, 0.017]);
-  }
-  for (let i = 0; i < 44; i++)
-    for (const s of [-1, 1]) {
-      const a = ((i + (s > 0 ? 0.5 : 0)) / 44) * 6.2832,
-        M = new THREE.Matrix4().makeRotationZ(a).multiply(new THREE.Matrix4().makeTranslation(R - 0.001, 0, s * 0.012));
-      wh.at(M);
-      wh.box(0, 0, 0, 0.009, 0.017, 0.012, '#111112', [0.8, 0.8]);
-    }
-  wh.at(null);
-  part(wh, 0.28, 0.3);
-  wh.geometry(new THREE.TorusGeometry(R - 0.064, 0.013, 8, 48), () => [0.02, 0.02, 0.022]);
-  part(wh, 0.25, 1);
-  wh.tube([0, 0, -0.05], [0, 0, 0.05], 0.019, 0.019, '#2b2d30', 12);
-  for (const s of [-1, 1]) wh.tube([0, 0, s * 0.026], [0, 0, s * 0.032], 0.032, 0.032, '#2b2d30', 14);
-  for (let i = 0; i < 28; i++) {
-    const s = i % 2 ? 1 : -1,
-      a = (i / 28) * 6.2832,
-      h = a + (i % 4 < 2 ? 0.95 : -0.95);
-    wh.tube(
-      [Math.cos(h) * 0.03, Math.sin(h) * 0.03, s * 0.029],
-      [Math.cos(a) * (R - 0.07), Math.sin(a) * (R - 0.07), 0],
-      0.0013,
-      0.0013,
-      '#c6cacc',
-      3,
-      false,
-    );
-  }
-  wh.geometry(new THREE.RingGeometry(0.058, 0.082, 32).translate(0, 0, -0.045), () => [0.5, 0.5, 0.5]);
-  wh.geometry(new THREE.RingGeometry(0.058, 0.082, 32).rotateY(Math.PI).translate(0, 0, -0.045), () => [0.5, 0.5, 0.5]);
-  for (let i = 0; i < 6; i++) {
-    const a = (i / 6) * 6.28;
-    wh.tube(
-      [Math.cos(a) * 0.02, Math.sin(a) * 0.02, -0.045],
-      [Math.cos(a + 0.4) * 0.07, Math.sin(a + 0.4) * 0.07, -0.045],
-      0.004,
-      0.004,
-      '#55585b',
-      4,
-      false,
-    );
-  }
-  const c = P();
-  part(c, 0.3, 0.6);
-  for (const s of [1, -1]) c.tube([0, 0, s * 0.062], [s * CRANK, 0, s * 0.078], 0.0145, 0.0105, '#2a2c2f', 9);
-  c.tube([0, 0, 0.046], [0, 0, 0.051], 0.077, 0.077, '#33363a', 30);
-  c.tube([0, 0, -0.07], [0, 0, 0.07], 0.014, 0.014, alloy, 10);
-  const pd = P();
-  part(pd, 0.45, 0.4);
-  pd.box(0, 0, 0, 0.098, 0.016, 0.098, '#1a1b1d');
-  pd.box(0, 0.011, 0, 0.09, 0.006, 0.02, '#3a3c3f');
-  return {
-    frame: f.build(),
-    upper: u.build(),
-    lower: lo.build(),
-    wheel: wh.build(),
-    crank: c.build(),
-    pedal: pd.build(),
-    helmet: helmet(people!.joints.head),
-  };
-}
-
+let geos: ReturnType<typeof buildBike> | null = null;
 let blob: THREE.Texture | null = null,
   print: THREE.Texture | null = null;
 export const bare = new THREE.DataTexture(new Uint8Array(4), 1, 1),
@@ -444,7 +228,7 @@ export class Rider {
 
   constructor(color: string, o: { ghost?: boolean; name?: string; hero?: boolean; partner?: Partner } = {}) {
     const w = (this.who = o.partner ?? null);
-    geos ??= build();
+    geos ??= buildBike(people!.joints.head);
     this.ghost = !!o.ghost;
     this.hero = !!o.hero;
     const deep = '#' + new THREE.Color(color).lerp(new THREE.Color('#4a3f38'), 0.34).getHexString(),
@@ -673,78 +457,7 @@ export class Rider {
     return out.copy(a).addScaledVector(u, t).addScaledVector(bend, h);
   }
 
-  // The rider is a weight carried on two bent arms and two bent legs. The bike moves; the body, being heavy, follows late.
-  private carry = {
-    t: -1,
-    y: 0,
-    vy: 0,
-    v: 0,
-    side: 0,
-    up: 0,
-    upV: 0,
-    on: 0,
-    onV: 0,
-    across: 0,
-    acrossV: 0,
-    fork: 0,
-    forkV: 0,
-  };
-  /** What the last frame's movement did to the body (up, forward, across, in metres) and the fork (metres pushed in). */
-  private heave(p: Pose, dt: number, t: number) {
-    const c = this.carry,
-      h = t - c.t;
-    if (c.t < 0 || h > 0.2 || h < 0 || Math.abs(p.y - c.y) > 2.5) {
-      Object.assign(c, {
-        t,
-        y: p.y,
-        vy: 0,
-        v: p.speed,
-        side: p.lean,
-        up: 0,
-        upV: 0,
-        on: 0,
-        onV: 0,
-        across: 0,
-        acrossV: 0,
-        fork: 0.02,
-        forkV: 0,
-      });
-      return c;
-    }
-    if (h < 1e-4) return c;
-    const vy = (p.y - c.y) / h,
-      jerk = Math.max(-7, Math.min(7, vy - c.vy)),
-      surge = Math.max(-1.2, Math.min(1.2, p.speed - c.v)),
-      roll = Math.max(-0.12, Math.min(0.12, p.lean - c.side)),
-      flying = !!(p.flags & F_AIR),
-      n = Math.max(1, Math.ceil(h / 0.008)),
-      q = h / n;
-    c.upV -= jerk * 0.62;
-    c.onV -= surge * 0.55;
-    c.acrossV -= roll * 0.75;
-    if (!flying) c.forkV += Math.max(-1.5, jerk * 0.3);
-    const buzz = flying ? 0 : Math.min(1, p.speed / 16);
-    for (let i = 0; i < n; i++) {
-      const w = this.t * 1.0 + i * q;
-      c.upV += (-150 * c.up - 15 * c.upV) * q;
-      c.up = Math.max(-0.17, Math.min(0.11, c.up + c.upV * q));
-      c.onV += (-95 * c.on - 13 * c.onV) * q;
-      c.on = Math.max(-0.1, Math.min(0.12, c.on + c.onV * q));
-      c.acrossV += (-110 * c.across - 13 * c.acrossV) * q;
-      c.across = Math.max(-0.09, Math.min(0.09, c.across + c.acrossV * q));
-      const rest = flying ? 0 : 0.022 + (p.flags & F_BRAKE ? 0.034 : 0) + 0.012 * Math.abs(p.lean);
-      c.forkV +=
-        (-420 * (c.fork - rest) - 26 * c.forkV + buzz * 3.6 * (Math.sin(w * 83) + Math.sin(w * 131 + 1.3))) * q;
-      c.fork = Math.max(0, Math.min(0.095, c.fork + c.forkV * q));
-    }
-    c.t = t;
-    c.y = p.y;
-    c.vy = vy;
-    c.v = p.speed;
-    c.side = p.lean;
-    void dt;
-    return c;
-  }
+  private suspension = new Suspension();
   private s = {
     H: V(),
     hip: V(),
@@ -761,61 +474,65 @@ export class Rider {
     d: V(),
     g: V(),
   };
-  pose(p: Pose, dt: number) {
+  pose(pose: Pose, dt: number) {
     const ease = (v: number, to: number, k: number) => v + (to - v) * (1 - Math.exp(-dt * k)),
-      T0 = p.time ?? (this.clock += dt),
-      hit = this.fell(p, T0),
-      crash = false,
+      rideTime = pose.time ?? (this.clock += dt),
+      hit = this.fell(pose, rideTime),
       g = this.group,
-      J = people!.joints,
-      S = this.s;
+      rest = people!.joints,
+      joints = this.s;
     this.t += dt;
-    this.tuck = ease(this.tuck, p.flags & F_TUCK ? 1 : 0, 5);
-    this.slide = ease(this.slide, p.flags & F_SLIDE ? 1 : 0, 8);
-    this.brake = ease(this.brake, p.flags & (F_BRAKE | F_SLIDE) ? 1 : 0, 6);
-    this.air = ease(this.air, p.flags & F_AIR ? 1 : 0, 7);
-    this.steer = ease(this.steer, p.steer, 9);
-    this.lean = ease(this.lean, p.lean, 12);
-    this.reach = ease(this.reach, p.flags & F_STRETCH ? 1 : 0, 11);
-    this.nose = Math.abs(p.pitch - this.nose) > 1.2 ? p.pitch : ease(this.nose, p.pitch, p.flags & F_AIR ? 6 : 17);
-    this.hop = ease(this.hop, p.bump ?? 0, 28);
+    this.tuck = ease(this.tuck, pose.flags & F_TUCK ? 1 : 0, 5);
+    this.slide = ease(this.slide, pose.flags & F_SLIDE ? 1 : 0, 8);
+    this.brake = ease(this.brake, pose.flags & (F_BRAKE | F_SLIDE) ? 1 : 0, 6);
+    this.air = ease(this.air, pose.flags & F_AIR ? 1 : 0, 7);
+    this.steer = ease(this.steer, pose.steer, 9);
+    this.lean = ease(this.lean, pose.lean, 12);
+    this.reach = ease(this.reach, pose.flags & F_STRETCH ? 1 : 0, 11);
+    this.nose =
+      Math.abs(pose.pitch - this.nose) > 1.2 ? pose.pitch : ease(this.nose, pose.pitch, pose.flags & F_AIR ? 6 : 17);
+    this.hop = ease(this.hop, pose.bump ?? 0, 28);
     // A knock: the bars slap from side to side and the bike weaves until it settles.
     let shake = 0,
       kick = 0;
     for (const j of this.jolts) {
-      const q = T0 - j.t;
+      const q = rideTime - j.t;
       if (q >= 0 && q < 1.5) {
         const f = j.k * Math.exp(-q * 2.7);
         shake += f * Math.sin(q * 25) * j.side;
-        p.lean += f * Math.sin(q * 10.5) * 0.36 * j.side;
+        pose.lean += f * Math.sin(q * 10.5) * 0.36 * j.side;
         kick = Math.max(kick, Math.min(1, j.k * 1.2) * Math.sin(Math.min(1, q / 0.75) * Math.PI));
       }
     }
-    // A flip turns about the rider's middle, not about the tyres.
+    // Rotate the bike about the rider’s center during a flip.
     const tilt = this.nose + this.air * 0.07,
-      fl = p.flip ?? 0,
-      back = 0.95 * (Math.sin(tilt + fl) - Math.sin(tilt));
+      flip = pose.flip ?? 0,
+      back = 0.95 * (Math.sin(tilt + flip) - Math.sin(tilt));
     g.position.set(
-      p.x + Math.cos(p.yaw) * back,
-      p.y + 0.95 * (Math.cos(tilt) - Math.cos(tilt + fl)),
-      p.z + Math.sin(p.yaw) * back,
+      pose.x + Math.cos(pose.yaw) * back,
+      pose.y + 0.95 * (Math.cos(tilt) - Math.cos(tilt + flip)),
+      pose.z + Math.sin(pose.yaw) * back,
     );
-    g.rotation.set(p.lean, -p.yaw, tilt + fl, 'YZX');
-    const lift = Math.min(1, (p.y - p.ground) / 1.6),
+    g.rotation.set(pose.lean, -pose.yaw, tilt + flip, 'YZX');
+    const lift = Math.min(1, (pose.y - pose.ground) / 1.6),
       m = this.shadow.material as THREE.ShaderMaterial;
-    this.shadow.position.set(p.x + Math.cos(p.yaw) * 0.08, p.ground + 0.045, p.z + Math.sin(p.yaw) * 0.08);
-    this.shadow.rotation.set(0, -p.yaw, p.pitch, 'YZX');
+    this.shadow.position.set(
+      pose.x + Math.cos(pose.yaw) * 0.08,
+      pose.ground + 0.045,
+      pose.z + Math.sin(pose.yaw) * 0.08,
+    );
+    this.shadow.rotation.set(0, -pose.yaw, pose.pitch, 'YZX');
     m.uniforms.uOpacity.value = (this.ghost ? 0.25 : Rider.contact) * (1 - lift);
-    if (this.hero) shared.uWind.value = ease(shared.uWind.value, Math.min(1, p.speed / 15), 3);
-    this.spin -= (p.speed / R) * dt;
-    this.spin0 -= (p.speed / R) * dt * (1 - Math.min(1, this.slide * 1.15));
+    if (this.hero) shared.uWind.value = ease(shared.uWind.value, Math.min(1, pose.speed / 15), 3);
+    this.spin -= (pose.speed / R) * dt;
+    this.spin0 -= (pose.speed / R) * dt * (1 - Math.min(1, this.slide * 1.15));
     this.wheels[0].rotation.z = this.spin0;
     this.wheels[1].rotation.z = this.spin; // a skid is a locked back wheel
     // Bars turn into the lean at walking pace and only a touch at speed; a slide needs opposite lock.
-    const bar = -this.steer * (0.42 / (1 + p.speed * 0.32)) + this.slide * this.steer * 0.55 + shake * 0.62;
+    const bar = -this.steer * (0.42 / (1 + pose.speed * 0.32)) + this.slide * this.steer * 0.55 + shake * 0.62;
     this.front.rotation.y = this.bars.rotation.y = bar;
-    const C = this.heave(p, dt, T0),
-      nod = C.fork / (FRONT - REAR),
+    const suspension = this.suspension.update(pose, rideTime, this.t),
+      nod = suspension.fork / (FRONT - REAR),
       sink = (x: number) => -nod * (x - REAR),
       dive = sink(BB[0]); // a hardtail pitches forward about its back axle as the fork goes in
     this.top.rotation.z = -nod;
@@ -824,17 +541,16 @@ export class Rider {
       R + REAR * Math.sin(nod) - R * Math.cos(nod),
       0,
     );
-    const pedalling =
-      p.speed < 8.6 && p.speed > 0.3 && !crash && this.slide < 0.4 && this.air < 0.3 && this.tuck < 0.95;
-    this.seat = ease(this.seat, pedalling || p.speed <= 0.3 ? 1 : 0, 4);
-    if (pedalling) this.pedal -= dt * (4.5 + p.speed * 0.75);
+    const pedalling = pose.speed < 8.6 && pose.speed > 0.3 && this.slide < 0.4 && this.air < 0.3 && this.tuck < 0.95;
+    this.seat = ease(this.seat, pedalling || pose.speed <= 0.3 ? 1 : 0, 4);
+    if (pedalling) this.pedal -= dt * (4.5 + pose.speed * 0.75);
     else {
       const n = Math.round((this.pedal - this.foot) / Math.PI),
         to = Math.max(-1, Math.min(1, this.lean / 0.42)) * (Math.PI / 2) * (n % 2 ? -1 : 1);
       this.foot = ease(this.foot, to * (1 - this.air), 6);
       this.pedal = ease(this.pedal, n * Math.PI + this.foot, 8);
     }
-    /* outside foot down in a bend, level otherwise */ this.crank.rotation.z = this.pedal;
+    this.crank.rotation.z = this.pedal;
     for (const f of this.feet) f.rotation.z = -this.pedal;
     this.bike.position.set(0, 0, 0);
     this.bike.quaternion.identity();
@@ -843,54 +559,58 @@ export class Rider {
     this.bars.position.set(FRONT, R, 0);
     this.lid.matrixAutoUpdate = false;
 
-    const T = this.tuck,
-      A = this.air,
-      W = this.slide,
-      st = this.seat * (1 - T),
+    const tuck = this.tuck,
+      air = this.air,
+      slide = this.slide,
+      seated = this.seat * (1 - tuck),
       side = Math.max(-1, Math.min(1, this.steer * 2.5)),
       bob = pedalling ? Math.sin(this.pedal * 2) * 0.012 : Math.sin(this.t * 1.9) * 0.004,
-      soak = this.hop * 0.02 - C.up * (1 - 0.75 * st);
+      soak = this.hop * 0.02 - suspension.up * (1 - 0.75 * seated);
     // Hips: on the saddle when pedalling, hovering behind it on the way down, low and far back in a tuck.
-    S.H.set(
-      -0.235 * st + (1 - st) * (-0.195 - 0.075 * T - 0.05 * A),
-      1.0 * st + (1 - st) * (1.045 - 0.065 * T + 0.03 * A) + bob - soak,
-      -this.lean * 0.13 + (pedalling ? 0.015 * Math.cos(this.pedal) : 0) + side * W * 0.07 + C.across,
+    joints.H.set(
+      -0.235 * seated + (1 - seated) * (-0.195 - 0.075 * tuck - 0.05 * air),
+      1.0 * seated + (1 - seated) * (1.045 - 0.065 * tuck + 0.03 * air) + bob - soak,
+      -this.lean * 0.13 + (pedalling ? 0.015 * Math.cos(this.pedal) : 0) + side * slide * 0.07 + suspension.across,
     );
     // Brace behind the bars under braking and counterbalance the bike
     // with the hips as the locked rear wheel steps sideways.
-    S.H.x += C.on * (1 - 0.6 * st) - this.brake * 0.096;
-    S.H.y -= this.brake * 0.046 + W * 0.038;
-    S.H.z -= side * W * 0.165;
-    const fwd = 0.6 * st + (1 - st) * (0.65 + 0.35 * T - 0.05 * A + 0.13 * this.brake) + soak * 0.85 + C.on * 0.8;
-    const Q = this.reach * (crash ? 0 : 1);
-    S.H.x -= 0.34 * Q;
-    S.H.y += 0.3 * Q;
-    const mid = this.q.copy(J.thighL).add(J.thighR).multiplyScalar(0.5),
-      f = fwd + 0.42 * Q,
-      tw = -this.steer * (0.14 + 0.21 * W) - this.lean * 0.14 + (pedalling ? 0.045 * Math.cos(this.pedal) : 0),
-      sd = -this.lean * 0.28 + side * W * -0.23,
+    joints.H.x += suspension.forward * (1 - 0.6 * seated) - this.brake * 0.096;
+    joints.H.y -= this.brake * 0.046 + slide * 0.038;
+    joints.H.z -= side * slide * 0.165;
+    const forwardBend =
+      0.6 * seated +
+      (1 - seated) * (0.65 + 0.35 * tuck - 0.05 * air + 0.13 * this.brake) +
+      soak * 0.85 +
+      suspension.forward * 0.8;
+    const reachWeight = this.reach;
+    joints.H.x -= 0.34 * reachWeight;
+    joints.H.y += 0.3 * reachWeight;
+    const mid = this.q.copy(rest.thighL).add(rest.thighR).multiplyScalar(0.5),
+      f = forwardBend + 0.42 * reachWeight,
+      twist = -this.steer * (0.14 + 0.21 * slide) - this.lean * 0.14 + (pedalling ? 0.045 * Math.cos(this.pedal) : 0),
+      sideBend = -this.lean * 0.28 + side * slide * -0.23,
       mx = mid.x,
       my = mid.y;
     {
-      const b = this.bone.hips.makeRotationFromEuler(this.bendEuler.set(sd * 0.3, tw * 0.3, -f * 0.72, 'YZX')),
+      const b = this.bone.hips.makeRotationFromEuler(this.bendEuler.set(sideBend * 0.3, twist * 0.3, -f * 0.72, 'YZX')),
         q = this.q.set(mx, my, 0).applyMatrix4(b);
-      b.setPosition(S.H.x - q.x, S.H.y - q.y, S.H.z - q.z);
+      b.setPosition(joints.H.x - q.x, joints.H.y - q.y, joints.H.z - q.z);
     }
-    S.spine.copy(J.spine).applyMatrix4(this.bone.hips);
-    this.turn('spine', S.spine, f * 0.95, tw * 0.7, sd * 0.6);
-    S.chest.copy(J.chest).applyMatrix4(this.bone.spine);
-    this.turn('chest', S.chest, f * 1.12, tw, sd);
-    S.neck.copy(J.neck).applyMatrix4(this.bone.chest);
-    this.turn('neck', S.neck, f * 0.62, tw - this.steer * 0.12 - this.gaze * 0.4, sd * 0.2);
-    S.head.copy(J.head).applyMatrix4(this.bone.neck);
+    joints.spine.copy(rest.spine).applyMatrix4(this.bone.hips);
+    this.turn('spine', joints.spine, f * 0.95, twist * 0.7, sideBend * 0.6);
+    joints.chest.copy(rest.chest).applyMatrix4(this.bone.spine);
+    this.turn('chest', joints.chest, f * 1.12, twist, sideBend);
+    joints.neck.copy(rest.neck).applyMatrix4(this.bone.chest);
+    this.turn('neck', joints.neck, f * 0.62, twist - this.steer * 0.12 - this.gaze * 0.4, sideBend * 0.2);
+    joints.head.copy(rest.head).applyMatrix4(this.bone.neck);
     // A partner who has just been bumped dips their chin and looks back over the shoulder.
     this.brow = ease(this.brow, this.face === 'angry' ? 0.16 : this.face === 'meh' ? 0.06 : 0, 7);
-    const look = -p.pitch * 0.25 - C.up * 0.9 + this.brow;
-    /* the head stays level while the body works */ this.gaze = ease(this.gaze, crash ? 0 : (p.look ?? 0), 6);
+    const look = -pose.pitch * 0.25 - suspension.up * 0.9 + this.brow;
+    this.gaze = ease(this.gaze, pose.look ?? 0, 6);
     this.turn(
       'head',
-      S.head,
-      (0.07 + 0.085 * T + look) * (1 - Math.min(1, Math.abs(this.gaze) / 2)),
+      joints.head,
+      (0.07 + 0.085 * tuck + look) * (1 - Math.min(1, Math.abs(this.gaze) / 2)),
       -this.steer * 0.32 - bar * 0.1 - this.gaze,
       -this.lean * 0.7,
     );
@@ -902,71 +622,91 @@ export class Rider {
       ['L', -1],
       ['R', 1],
     ] as const) {
-      const sh = S.a.copy(J['arm' + n]).applyMatrix4(this.bone.chest),
-        lu = J['arm' + n].distanceTo(J['fore' + n]),
-        lf = J['fore' + n].distanceTo(J['hand' + n]);
+      const shoulder = joints.a.copy(rest['arm' + n]).applyMatrix4(this.bone.chest),
+        upperArm = rest['arm' + n].distanceTo(rest['fore' + n]),
+        forearm = rest['fore' + n].distanceTo(rest['hand' + n]);
       const gx = GRIP.x + 0.013,
         gz = z * GRIP.z;
-      S.g.set(
+      joints.g.set(
         FRONT + gx * cb + gz * sb + nod * (GRIP.y - 0.088),
         R + GRIP.y - 0.088 + sink(FRONT + gx),
         -gx * sb + gz * cb,
       );
-      S.d.set(0.93 * cb - z * 0.1, -0.42, -0.93 * sb - z * 0.12).normalize();
-      const reach = J['hand' + n].distanceTo(J['knuckle' + n]);
-      S.h.copy(S.g).addScaledVector(S.d, -reach * 0.93);
-      S.h.y += 0.03;
+      joints.d.set(0.93 * cb - z * 0.1, -0.42, -0.93 * sb - z * 0.12).normalize();
+      const reach = rest['hand' + n].distanceTo(rest['knuckle' + n]);
+      joints.h.copy(joints.g).addScaledVector(joints.d, -reach * 0.93);
+      joints.h.y += 0.03;
       const H = z === this.hand ? this.held : 0;
       if (H > 0) {
         this.wave += dt;
         const sw = Math.sin(this.wave * 7) * 0.05;
-        S.h.lerp(this.q.set(sh.x + 0.2 + sw, sh.y + 0.36, sh.z + z * 0.26), H);
-        S.d.lerp(this.q.set(0.15, 1, z * 0.12), H).normalize();
+        joints.h.lerp(this.q.set(shoulder.x + 0.2 + sw, shoulder.y + 0.36, shoulder.z + z * 0.26), H);
+        joints.d.lerp(this.q.set(0.15, 1, z * 0.12), H).normalize();
         if (this.sheet) {
-          this.sheet.position.set(S.h.x + S.d.x * reach + 0.02, S.h.y + reach + 0.4, S.h.z + z * 0.1);
+          this.sheet.position.set(
+            joints.h.x + joints.d.x * reach + 0.02,
+            joints.h.y + reach + 0.4,
+            joints.h.z + z * 0.1,
+          );
           this.sheet.rotation.set(0, -Math.PI / 2 + z * 0.16 + sw * 1.5, -z * 0.08 + sw * 1.2, 'YXZ');
           this.sheet.scale.setScalar(0.35 + 0.65 * H);
         }
       }
-      this.joint(sh, S.h, lu, lf, S.p.set(-0.86, -0.35, z * (0.52 - 0.24 * T + 0.18 * W)), S.e, S.b);
-      this.aim('arm' + n, sh, S.p.subVectors(S.e, sh), S.b);
-      this.aim('fore' + n, S.e, S.p.subVectors(S.h, S.e), S.b);
-      this.aim('hand' + n, S.h, crash ? S.p : S.d, H > 0.5 ? S.b.set(1, 0.1, 0) : S.b.set(0.35, 1, 0));
-      const hp = S.a.copy(J['thigh' + n]).applyMatrix4(this.bone.hips),
-        lt = J['thigh' + n].distanceTo(J['shin' + n]),
-        ls = J['shin' + n].distanceTo(J['foot' + n]),
-        an = this.pedal + (z > 0 ? 0 : Math.PI);
-      S.k.set(BB[0] + Math.cos(an) * CRANK - 0.105, BB[1] + Math.sin(an) * CRANK + 0.087 + dive, z * 0.13);
-      S.d.set(1, -0.1 - 0.14 * Math.sin(an) * st, z * 0.1).normalize();
-      if (W > 0.02 && z * side > 0) {
+      this.joint(
+        shoulder,
+        joints.h,
+        upperArm,
+        forearm,
+        joints.p.set(-0.86, -0.35, z * (0.52 - 0.24 * tuck + 0.18 * slide)),
+        joints.e,
+        joints.b,
+      );
+      this.aim('arm' + n, shoulder, joints.p.subVectors(joints.e, shoulder), joints.b);
+      this.aim('fore' + n, joints.e, joints.p.subVectors(joints.h, joints.e), joints.b);
+      this.aim('hand' + n, joints.h, joints.d, H > 0.5 ? joints.b.set(1, 0.1, 0) : joints.b.set(0.35, 1, 0));
+      const hip = joints.a.copy(rest['thigh' + n]).applyMatrix4(this.bone.hips),
+        thigh = rest['thigh' + n].distanceTo(rest['shin' + n]),
+        shin = rest['shin' + n].distanceTo(rest['foot' + n]),
+        pedalAngle = this.pedal + (z > 0 ? 0 : Math.PI);
+      joints.k.set(
+        BB[0] + Math.cos(pedalAngle) * CRANK - 0.105,
+        BB[1] + Math.sin(pedalAngle) * CRANK + 0.087 + dive,
+        z * 0.13,
+      );
+      joints.d.set(1, -0.1 - 0.14 * Math.sin(pedalAngle) * seated, z * 0.1).normalize();
+      if (slide > 0.02 && z * side > 0) {
         // Lift the inside boot in bike space as the frame banks toward the road.
-        const clearance = (0.12 + z * 0.47 * Math.sin(p.lean)) / Math.max(0.65, Math.cos(p.lean));
-        S.k.lerp(this.q.set(0.31, Math.max(0.12, clearance), z * 0.47), W * Math.abs(side));
+        const clearance = (0.12 + z * 0.47 * Math.sin(pose.lean)) / Math.max(0.65, Math.cos(pose.lean));
+        joints.k.lerp(this.q.set(0.31, Math.max(0.12, clearance), z * 0.47), slide * Math.abs(side));
       }
       if (kick > 0.01) {
-        S.k.lerp(this.q.set(0.3 - z * 0.25, 0.42 + z * 0.1, z * 0.66), kick);
-        S.d.lerp(this.q.set(0.8, 0.2, z * 0.6), kick).normalize();
+        joints.k.lerp(this.q.set(0.3 - z * 0.25, 0.42 + z * 0.1, z * 0.66), kick);
+        joints.d.lerp(this.q.set(0.8, 0.2, z * 0.6), kick).normalize();
       } // feet fly off the pedals
-      if (Q > 0.01) {
-        S.k.lerp(this.q.set(hp.x - 0.86, hp.y + 0.1, z * 0.08), Q);
-        S.d.lerp(this.q.set(-0.55, -0.85, 0), Q).normalize();
+      if (reachWeight > 0.01) {
+        joints.k.lerp(this.q.set(hip.x - 0.86, hip.y + 0.1, z * 0.08), reachWeight);
+        joints.d.lerp(this.q.set(-0.55, -0.85, 0), reachWeight).normalize();
       }
       this.joint(
-        hp,
-        S.k,
-        lt,
-        ls,
-        S.p.set(1 - 0.7 * Q, 0.25 - 1.25 * Q, z * (0.105 + 0.045 * (1 - st)) * (1 - 0.8 * Q)),
-        S.e,
-        S.b,
+        hip,
+        joints.k,
+        thigh,
+        shin,
+        joints.p.set(
+          1 - 0.7 * reachWeight,
+          0.25 - 1.25 * reachWeight,
+          z * (0.105 + 0.045 * (1 - seated)) * (1 - 0.8 * reachWeight),
+        ),
+        joints.e,
+        joints.b,
       );
-      this.aim('thigh' + n, hp, S.p.subVectors(S.e, hp), S.b);
-      this.aim('shin' + n, S.e, S.p.subVectors(S.k, S.e), S.b);
-      this.aim('foot' + n, S.k, S.d, up);
+      this.aim('thigh' + n, hip, joints.p.subVectors(joints.e, hip), joints.b);
+      this.aim('shin' + n, joints.e, joints.p.subVectors(joints.k, joints.e), joints.b);
+      this.aim('foot' + n, joints.k, joints.d, up);
     }
     this.bike.visible = true;
     this.tossed = null;
-    if (hit) this.fall(hit, p, T0);
+    if (hit) this.fall(hit, pose, rideTime);
     else this.whole();
   }
 

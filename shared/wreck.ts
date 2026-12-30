@@ -1,5 +1,5 @@
-// What a fall looks like: a loose body thrown off by its own momentum, a bike that comes apart, a front wheel that keeps going.
-// Only for show: the run itself (time, place, getting up again) is decided in physics.ts. Every wreck is taped, so a replay shows the same one.
+// Replays store the visual simulation separately from ranked ride timing.
+import { FRONT_AXLE, REAR_AXLE, WHEEL_RADIUS } from './dimensions.ts';
 import type { Impact, Why } from './physics.ts';
 import { Body, PARTS, qrot, type Joints, type P3, type Part, type Xf } from './body.ts';
 import { hit, inside, spot, type Box, type Land } from './land.ts';
@@ -386,13 +386,24 @@ export interface Start {
   /** Middle of the helmet in its own space. */ crown: P3;
   seed: number;
 }
-const R0 = 0.345,
-  ring = (cx: number): P3[] =>
-    Array.from({ length: 8 }, (_, i) => [
-      cx - 0.03 + Math.cos(i * 0.7854) * R0,
-      R0 - 0.5 + Math.sin(i * 0.7854) * R0,
-      0,
-    ]);
+const ring = (cx: number): P3[] =>
+  Array.from({ length: 8 }, (_, i) => [
+    cx - 0.03 + Math.cos(i * 0.7854) * WHEEL_RADIUS,
+    WHEEL_RADIUS - 0.5 + Math.sin(i * 0.7854) * WHEEL_RADIUS,
+    0,
+  ]);
+// Closing speeds in m/s. Axial and vertical loads have different thresholds.
+const BREAK_SPEED = {
+  frontAxle: 10,
+  frontLanding: 12,
+  rearAxle: 13,
+  handlebar: 16,
+  helmet: 8,
+};
+const MAX_LAUNCH_SPEED = 17;
+const MAX_IMPULSE_SPEED = 19;
+const HELMET_RELEASE_SPEED = 4.8;
+
 export class Wreck {
   static readonly LIFE = 9;
   readonly t0: number;
@@ -411,7 +422,7 @@ export class Wreck {
   readonly coin: CoinHit | null;
   /** When the coin came to rest, and what it came up: heads, tails, or neither. */
   toss: { t: number; up: 'heads' | 'tails' | 'edge' } | null = null;
-  /** Both sides look the same, so nobody can argue. */
+  /** Coin face assigned at impact for consistent replay. */
   private call: 'heads' | 'tails' = 'heads';
   private down: { i: number; t: number } | null;
   private tape: Float32Array[] = [];
@@ -421,107 +432,112 @@ export class Wreck {
   private worn: P3 | null = null;
   lidAt: number | null = null;
   private n = 0;
-  constructor(land: Land, a: Start) {
+  constructor(land: Land, start: Start) {
     this.land = land;
-    this.t0 = a.t;
-    this.grip = a.grip;
-    this.coin = a.coin ?? null;
-    this.down = a.down ?? null;
-    const J = a.joints;
+    this.t0 = start.t;
+    this.grip = start.grip;
+    this.coin = start.coin ?? null;
+    this.down = start.down ?? null;
+    const joints = start.joints;
     this.pins = [
-      ['hips', J.thighL],
-      ['hips', J.thighR],
-      ['chest', J.armL],
-      ['chest', J.armR],
-      ['chest', J.neck],
-      ['head', [J.head[0] + 0.02, J.head[1] + 0.09, 0]],
-      ['armL', J.foreL],
-      ['armR', J.foreR],
-      ['foreL', J.handL],
-      ['foreR', J.handR],
-      ['thighL', J.shinL],
-      ['thighR', J.shinR],
-      ['shinL', J.footL],
-      ['shinR', J.footR],
+      ['hips', joints.thighL],
+      ['hips', joints.thighR],
+      ['chest', joints.armL],
+      ['chest', joints.armR],
+      ['chest', joints.neck],
+      ['head', [joints.head[0] + 0.02, joints.head[1] + 0.09, 0]],
+      ['armL', joints.foreL],
+      ['armR', joints.foreR],
+      ['foreL', joints.handL],
+      ['foreR', joints.handR],
+      ['thighL', joints.shinL],
+      ['thighR', joints.shinR],
+      ['shinL', joints.footL],
+      ['shinR', joints.footR],
     ];
-    let seed = (Math.floor(a.seed) % 2147483646) + 1;
+    let seed = (Math.floor(start.seed) % 2147483646) + 1;
     const rnd = () => (seed = (seed * 48271) % 2147483647) / 2147483647;
     rnd();
     rnd();
-    const hit = a.impact,
-      incoming = hit ? [hit.vx, hit.vy, hit.vz] : a.vel,
+    const hit = start.impact,
+      incoming = hit ? [hit.vx, hit.vy, hit.vz] : start.vel,
       speed = Math.hypot(incoming[0], incoming[2]),
-      k = Math.min(1, 17 / Math.max(1, speed)),
-      V: P3 = [incoming[0] * k, clamp(incoming[1], -8, 3), incoming[2] * k],
-      v = speed * k,
-      T = land.track,
-      b0 = a.bones.hips,
-      up0 = qrot([b0[3], b0[4], b0[5], b0[6]], [0, 0.98, 0]),
-      l = T.locate(b0[0] + up0[0], b0[2] + up0[2], a.s);
-    const fx = Math.cos(a.yaw),
-      fz = Math.sin(a.yaw),
-      rx = -fz,
-      rz = fx,
+      speedScale = Math.min(1, MAX_LAUNCH_SPEED / Math.max(1, speed)),
+      velocity: P3 = [incoming[0] * speedScale, clamp(incoming[1], -8, 3), incoming[2] * speedScale],
+      horizontalSpeed = speed * speedScale,
+      track = land.track,
+      hips = start.bones.hips,
+      hipOffset = qrot([hips[3], hips[4], hips[5], hips[6]], [0, 0.98, 0]),
+      location = track.locate(hips[0] + hipOffset[0], hips[2] + hipOffset[2], start.s);
+    const forwardX = Math.cos(start.yaw),
+      forwardZ = Math.sin(start.yaw),
+      rightX = -forwardZ,
+      rightZ = forwardX,
       blocked =
-        !a.coin &&
-        land.boxes(l.s, a.t).some((b) => {
-          const s = l.s + (l.tx * V[0] + l.tz * V[2] > 0 ? 1.1 : -1.1);
-          return b.car && Math.abs(s - b.s) < b.hs + 0.5 && Math.abs(l.d - b.d) < b.hd + 0.5;
+        !start.coin &&
+        land.boxes(location.s, start.t).some((b) => {
+          const s = location.s + (location.tx * velocity[0] + location.tz * velocity[2] > 0 ? 1.1 : -1.1);
+          return b.car && Math.abs(s - b.s) < b.hs + 0.5 && Math.abs(location.d - b.d) < b.hd + 0.5;
         });
     // Ghosts only have poses. Live riders also know the closing speed and
     // contact normal before the collision response turned the bike away.
-    const landing = a.why === 'landing',
-      skid = a.why === 'slide' || (!hit && a.sliding && !blocked),
-      nx = hit?.nx ?? -fx,
-      nz = hit?.nz ?? -fz,
-      closing = skid ? 0 : (hit?.speed ?? v),
-      headOn = Math.max(0, -nx * fx - nz * fz),
-      across = nx * rx + nz * rz,
-      load = closing * headOn,
-      vault = blocked && load > 5;
-    this.kind = v < 4 && closing < 5 ? 'topple' : skid || (!landing && !a.coin && headOn < 0.46) ? 'slide' : 'over';
+    const landing = start.why === 'landing',
+      skid = start.why === 'slide' || (!hit && start.sliding && !blocked),
+      nx = hit?.nx ?? -forwardX,
+      nz = hit?.nz ?? -forwardZ,
+      closingSpeed = skid ? 0 : (hit?.speed ?? horizontalSpeed),
+      headOn = Math.max(0, -nx * forwardX - nz * forwardZ),
+      across = nx * rightX + nz * rightZ,
+      frontalSpeed = closingSpeed * headOn,
+      vault = blocked && frontalSpeed > 5;
+    this.kind =
+      horizontalSpeed < 4 && closingSpeed < 5
+        ? 'topple'
+        : skid || (!landing && !start.coin && headOn < 0.46)
+          ? 'slide'
+          : 'over';
     const over = this.kind === 'over',
       flat = this.kind === 'slide';
     this.off = {
       frame: true,
-      front: load >= 10 || (landing && closing >= 12),
-      rear: closing >= 13 && (landing || nx * fx + nz * fz > 0.7),
-      bars: load >= 16,
-      lid: !!a.bits.lid && closing >= 8,
+      front: frontalSpeed >= BREAK_SPEED.frontAxle || (landing && closingSpeed >= BREAK_SPEED.frontLanding),
+      rear: closingSpeed >= BREAK_SPEED.rearAxle && (landing || nx * forwardX + nz * forwardZ > 0.7),
+      bars: frontalSpeed >= BREAK_SPEED.handlebar,
+      lid: !!start.bits.lid && closingSpeed >= BREAK_SPEED.helmet,
     };
     this.hold = this.off.bars ? 0.22 : 0;
     // The frame takes most of the normal impulse. The rider carries on
     // past the stopped front axle. Preserve speed parallel to the obstacle.
-    const impulse = Math.min(closing, 19),
-      riderJ = impulse * (vault ? 0.18 : over ? 0.12 : 0.54),
-      up = landing ? 0 : Math.min(vault ? 2.45 : 1.15, load * (vault ? 0.19 : 0.085)),
-      round = a.coin ? 1.4 : landing ? Math.min(4, closing * 0.32) : Math.min(6.4, load * 0.4),
-      side = Math.sign(Math.abs(across) > 0.2 ? across : a.lean || 1),
+    const impulse = Math.min(closingSpeed, MAX_IMPULSE_SPEED),
+      riderImpulse = impulse * (vault ? 0.18 : over ? 0.12 : 0.54),
+      up = landing ? 0 : Math.min(vault ? 2.45 : 1.15, frontalSpeed * (vault ? 0.19 : 0.085)),
+      pitchRate = start.coin ? 1.4 : landing ? Math.min(4, closingSpeed * 0.32) : Math.min(6.4, frontalSpeed * 0.4),
+      side = Math.sign(Math.abs(across) > 0.2 ? across : start.lean || 1),
       roll = side * (flat ? 2.5 : over ? 0.6 : 1.7) + across * Math.min(2, impulse * 0.15),
       twist = -across * Math.min(2, impulse * 0.16);
     this.body = new Body(land, {
-      t: a.t,
-      s: a.s,
-      bones: a.bones,
-      joints: J,
-      vel: [V[0] * 0.97 + nx * riderJ, V[1] + up, V[2] * 0.97 + nz * riderJ],
-      spin: [-rx * round + fx * roll, twist, -rz * round + fz * roll],
+      t: start.t,
+      s: start.s,
+      bones: start.bones,
+      joints: joints,
+      vel: [velocity[0] * 0.97 + nx * riderImpulse, velocity[1] + up, velocity[2] * 0.97 + nz * riderImpulse],
+      spin: [-rightX * pitchRate + forwardX * roll, twist, -rightZ * pitchRate + forwardZ * roll],
       rnd,
     });
-    this.body.vault = vault ? Math.min(0.54, 4.8 / Math.max(5, closing)) : 0;
-    this.body.heard = (part, k, x, y, z) => {
-      if (part === 'hips' || part === 'chest' || part === 'head') this.hear('body', k, x, y, z, this);
+    this.body.vault = vault ? Math.min(0.54, 4.8 / Math.max(5, closingSpeed)) : 0;
+    this.body.heard = (part, speedScale, x, y, z) => {
+      if (part === 'hips' || part === 'chest' || part === 'head') this.hear('body', speedScale, x, y, z, this);
     };
-    if (a.coin) {
-      const c = (this.disc = new Coin(a.coin.r)),
-        at = [...a.coin.at] as Xf,
-        f = a.bits.front!;
+    if (start.coin) {
+      const c = (this.disc = new Coin(start.coin.r)),
+        at = [...start.coin.at] as Xf,
+        f = start.bits.front!;
       c.boss = this;
-      c.put(at, [0, clamp(a.coin.vy, -6, 3), 0], [0, 0, 0], a.s);
+      c.put(at, [0, clamp(start.coin.vy, -6, 3), 0], [0, 0, 0], start.s);
       // The run only knows that you met: stand the coin right in front of the wheel, not halfway through it.
       const n = c.axis,
-        s = n[0] * fx + n[2] * fz < 0 ? 1 : -1,
-        gap = (f[0] + fx * 0.36 - at[0]) * n[0] * s + (f[2] + fz * 0.36 - at[2]) * n[2] * s - HALF;
+        s = n[0] * forwardX + n[2] * forwardZ < 0 ? 1 : -1,
+        gap = (f[0] + forwardX * 0.36 - at[0]) * n[0] * s + (f[2] + forwardZ * 0.36 - at[2]) * n[2] * s - HALF;
       if (gap < 0) {
         c.x[0] += n[0] * s * gap;
         c.x[2] += n[2] * s * gap;
@@ -529,12 +545,16 @@ export class Wreck {
       this.body.slab = c;
       this.call = rnd() < 0.5 ? 'heads' : 'tails';
     }
-    const B = a.bits,
-      pitch = Math.min(7, load * 0.49),
+    const parts = start.bits,
+      pitch = Math.min(7, frontalSpeed * 0.49),
       bank = side * (flat ? 3.6 : 1.8),
-      bikeW: P3 = [fx * bank - rx * pitch, twist * 1.5, fz * bank - rz * pitch],
-      bikeJ = impulse * 0.78,
-      bikeV: P3 = [V[0] * 0.9 + nx * bikeJ, V[1] * 0.65 + up * 0.45, V[2] * 0.9 + nz * bikeJ];
+      bikeSpin: P3 = [forwardX * bank - rightX * pitch, twist * 1.5, forwardZ * bank - rightZ * pitch],
+      bikeImpulse = impulse * 0.78,
+      bikeVelocity: P3 = [
+        velocity[0] * 0.9 + nx * bikeImpulse,
+        velocity[1] * 0.65 + up * 0.45,
+        velocity[2] * 0.9 + nz * bikeImpulse,
+      ];
     const frame = new Hard(
       'frame',
       12,
@@ -548,29 +568,29 @@ export class Wreck {
         [-0.13, 0.4, 0],
         [-0.05, -0.17, 0.16],
         [-0.05, -0.17, -0.16],
-        ...(this.off.front ? [] : ring(0.66)),
-        ...(this.off.rear ? [[-0.53, -0.16, 0.07] as P3, [-0.53, -0.16, -0.07] as P3] : ring(REAR)),
+        ...(this.off.front ? [] : ring(FRONT_AXLE)),
+        ...(this.off.rear ? [[-0.53, -0.16, 0.07] as P3, [-0.53, -0.16, -0.07] as P3] : ring(REAR_AXLE)),
       ],
       0,
       flat ? 0.42 : 0.55,
       0.25,
     );
-    frame.put(B.frame!, bikeV, bikeW, a.s);
+    frame.put(parts.frame!, bikeVelocity, bikeSpin, start.s);
     this.hard.push(frame);
     const wheel = (n: 'front' | 'rear', f: number, up: number, lean: number) => {
-      const w = new Hard(n, 1.9, [0.085, 0.085, 0.165], [0, 0, 0], [], R0, 0.75, 0.52),
-        t = B[n]!,
-        turn = -(v * f) / R0;
+      const w = new Hard(n, 1.9, [0.085, 0.085, 0.165], [0, 0, 0], [], WHEEL_RADIUS, 0.75, 0.52),
+        t = parts[n]!,
+        turn = -(horizontalSpeed * f) / WHEEL_RADIUS;
       w.put(
         t,
-        [V[0] * f + rx * lean, up, V[2] * f + rz * lean],
-        [rx * turn + fx * lean * 0.5, 0, rz * turn + fz * lean * 0.5],
-        a.s,
+        [velocity[0] * f + rightX * lean, up, velocity[2] * f + rightZ * lean],
+        [rightX * turn + forwardX * lean * 0.5, 0, rightZ * turn + forwardZ * lean * 0.5],
+        start.s,
       );
       this.hard.push(w);
     };
-    if (this.off.front) wheel('front', vault ? 0.46 : 0.86, V[1] * 0.5 + up * 0.65, across * 2 + side * 0.35);
-    if (this.off.rear) wheel('rear', 0.68, V[1] * 0.5, -side * 0.6);
+    if (this.off.front) wheel('front', vault ? 0.46 : 0.86, velocity[1] * 0.5 + up * 0.65, across * 2 + side * 0.35);
+    if (this.off.rear) wheel('rear', 0.68, velocity[1] * 0.5, -side * 0.6);
     if (this.off.bars) {
       const b = new Hard(
         'bars',
@@ -588,7 +608,7 @@ export class Wreck {
         0.5,
         0.35,
       );
-      b.put(B.bars!, V, [0, 0, 0], a.s);
+      b.put(parts.bars!, velocity, [0, 0, 0], start.s);
       this.hard.push(b);
     }
     if (this.off.lid) {
@@ -597,7 +617,7 @@ export class Wreck {
           'lid',
           0.4,
           [0.003, 0.003, 0.003],
-          a.crown,
+          start.crown,
           [
             [c, 0, 0],
             [-c, 0, 0],
@@ -613,7 +633,7 @@ export class Wreck {
           0.35,
           0.62,
         );
-      h.put(B.lid!, [0, 0, 0], [0, 0, 0], a.s);
+      h.put(parts.lid!, [0, 0, 0], [0, 0, 0], start.s);
       this.worn = [(rnd() - 0.5) * 14, (rnd() - 0.5) * 8, (rnd() - 0.5) * 14];
       this.hard.push(h);
     }
@@ -717,7 +737,7 @@ export class Wreck {
     this.disc?.look(this.land);
     if (!limp) this.body.step(B);
     if (this.disc) this.settle(this.disc, t);
-    if (this.worn && this.body.bonk > 4.8) {
+    if (this.worn && this.body.bonk > HELMET_RELEASE_SPEED) {
       const { v } = this.body.head,
         lid = this.hard.find((h) => h.name === 'lid')!,
         i = BODY + PARTS.indexOf('head') * 7,
@@ -807,4 +827,3 @@ export class Wreck {
     return o;
   }
 }
-const REAR = -0.5;
