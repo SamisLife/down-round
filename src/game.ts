@@ -206,6 +206,7 @@ export class Game {
     Rider.onHit = (r, h) => this.clatter(r, h);
     this.world = new World(hill, this.track, light);
     this.scene.add(this.world.root);
+    this.lens.visibility = this.world.visibility;
     this.scene.matrixWorldAutoUpdate = true;
     this.chase = new Chase(this.cam, this.track);
     this.chase.calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -384,10 +385,15 @@ export class Game {
       cap = Math.min(q.max, Math.sqrt(budget / Math.max(1, w * h))),
       P = cap * Math.min(1, (q.scale / q.max) * (q.tier ? 1.25 : 1));
     this.lens.res = Math.min(0.8, (cap * q.scale * 0.8) / (q.max * P));
-    /* when time is short, draw fewer points and let the earlier frames fill in the rest */ this.renderer.setPixelRatio(
-      P,
-    );
-    this.renderer.setSize(w, h, false);
+    // A render-scale change can affect only the film's internal resolution.
+    // Reallocating the output canvas in that case stalls the next frame.
+    if (
+      this.renderer.getPixelRatio() !== P ||
+      this.renderer.domElement.width !== Math.floor(w * P) ||
+      this.renderer.domElement.height !== Math.floor(h * P)
+    ) {
+      this.renderer.setDrawingBufferSize(w, h, P);
+    }
     this.cam.aspect = w / h;
     this.cam.updateProjectionMatrix();
     this.chase.lift(this.state !== 'race' && this.state !== 'coast' && this.state !== 'count', this.panel(this.state));
@@ -978,7 +984,6 @@ export class Game {
           : this.sim.loc.s,
       y = this.you.group.position;
     this.sun.near(near);
-    this.sun.rider(y.x, y.y, y.z, this.quality.tier > 0 && this.warm);
     {
       const h = shared.uHead.value,
         a = this.state === 'replay' ? this.filmYaw : this.sim.yaw,
@@ -1002,14 +1007,22 @@ export class Game {
       );
     }
     const slow = this.state === 'replay' ? this.shots[this.shot].rate : 1;
-    this.lens.render(
-      this.scene,
-      this.cam,
-      dt,
-      this.chase.calm || this.state === 'ready' || this.state === 'lobby'
-        ? 0
-        : slow * (0.008 + 0.007 * Math.min(1, this.sim.v / 23)),
-    );
+    // Shadows, the street and the name overlay all use the same pose.
+    this.scene.updateMatrixWorld();
+    this.scene.matrixWorldAutoUpdate = false;
+    try {
+      this.sun.rider(y.x, y.y, y.z, this.quality.tier > 0 && this.warm);
+      this.lens.render(
+        this.scene,
+        this.cam,
+        dt,
+        this.chase.calm || this.state === 'ready' || this.state === 'lobby'
+          ? 0
+          : slow * (0.008 + 0.007 * Math.min(1, this.sim.v / 23)),
+      );
+    } finally {
+      this.scene.matrixWorldAutoUpdate = true;
+    }
     if (!this.timing && !this.todo.length && this.quality.curious) this.time(began);
     if (this.state === 'replay' && this.clip.active && this.run)
       this.clip.frame(this.renderer.domElement, {

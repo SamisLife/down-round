@@ -15,6 +15,7 @@ import { Block } from './houses.ts';
 import { beds, grass, trees, type Thin } from './plants.ts';
 import { carGeometry } from './cars.ts';
 import { Hazards } from './hazards.ts';
+import { Visibility } from './visibility.ts';
 import { fixtures } from './props.ts';
 
 type V3 = readonly [number, number, number];
@@ -54,6 +55,7 @@ const area = (p: [number, number][]) => {
   return Math.abs(a / 2);
 };
 export class World {
+  readonly visibility = new Visibility();
   readonly root = new THREE.Group();
   readonly hill: Hill;
   readonly track: Track;
@@ -132,6 +134,7 @@ export class World {
           slice(yc.inside()),
           slice(
             grass(this.hill, this.track, low, (g) => {
+              this.visibility.add(g.o, false, 0.1); // include wind displacement
               this.root.add(g.o);
               this.chunks.push(g);
             }),
@@ -191,7 +194,8 @@ export class World {
   private sky() {
     const o = new THREE.Mesh(new THREE.IcosahedronGeometry(10, 3), skyMat());
     o.frustumCulled = false;
-    o.renderOrder = -10;
+    // The sky sits at the far plane. Shade only the pixels left by opaque surfaces.
+    o.renderOrder = 100;
     this.root.add(o);
     const w = new THREE.PlaneGeometry(30000, 30000);
     w.rotateX(-Math.PI / 2);
@@ -577,6 +581,7 @@ export class World {
     for (const [key, m] of groups) {
       yield;
       const o = m.finish(`houses-${key}`);
+      for (const part of o.children) if (part.userData.trim) this.visibility.add(part as THREE.InstancedMesh);
       this.root.add(o);
       this.chunks.push({ s0: key * 40, s1: key * 40 + 40, o });
     }
@@ -1127,6 +1132,7 @@ export class World {
       });
       this.S.set(1, 1, 1);
       o.computeBoundingSphere();
+      this.visibility.add(o);
       this.root.add(cast(o));
     });
   }

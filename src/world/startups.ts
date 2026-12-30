@@ -90,6 +90,7 @@ export class Stage {
 export class Startup {
   readonly t: Track;
   private w: World;
+  readonly visibility: World['visibility'];
   private base: Stage;
   private stages = new Map<Level, Stage>();
   /** Where new things go. */
@@ -123,6 +124,7 @@ export class Startup {
 
   constructor(w: World, t: Track) {
     this.w = w;
+    this.visibility = w.visibility;
     this.t = t;
     this.base = this.into = new Stage(1, t.course);
     this.on = this.stage(t.draw.level);
@@ -448,6 +450,7 @@ export class Startup {
     o.frustumCulled = false;
     const cols = ['#c9ccce', '#1a1c1f', '#7c1a16', '#28405c', '#8d9092', '#e6e4dc'];
     for (let i = 0; i < 22; i++) o.setColorAt(i, this.c.set(cols[i % 6]));
+    this.visibility.add(o, true);
     this.add(o, 'freeway', 175, 260, true);
     this.drive(0);
   }
@@ -953,7 +956,7 @@ export class Startup {
         st.fleet.push(this.add(o, name, 420, 740, true));
         return o;
       };
-    put(moped(), mat({ travels: true }), 'scooters', [
+    const scooters = put(moped(), mat({ travels: true }), 'scooters', [
       '#e6e3da',
       '#1b1d21',
       '#7d9f9a',
@@ -962,6 +965,7 @@ export class Startup {
       '#4c5a66',
       '#cdb98f',
     ]);
+    this.visibility.add(scooters, true);
     yield;
     const g = courier(n);
     yield;
@@ -1578,6 +1582,7 @@ export class Startup {
         o.setColorAt(i, this.c.set(tee[Math.floor(r() * tee.length)]));
       });
       o.computeBoundingSphere();
+      this.visibility.add(o);
       this.add(cast(o), `${name}-${k}`, a, b);
     });
   }

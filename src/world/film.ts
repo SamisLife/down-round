@@ -1,5 +1,6 @@
 // The camera. The street is drawn with its full range of brightness, then photographed: shutter blur, contact shadows, sunbeams, glare, exposure that adapts, film.
 import * as THREE from 'three';
+import type { Visibility } from './visibility.ts';
 import { COMMON, DECODE, GRADE, defs, shared } from './material.ts';
 
 const QUAD = 'varying vec2 u; void main(){ u = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }';
@@ -11,6 +12,7 @@ const tex = () => ({ value: null as THREE.Texture | null }),
 const LEVELS = 5;
 
 export class Film {
+  visibility?: Visibility;
   on = true;
   /** Contact shadows and sunbeams: the costly half, only at top quality and once their shaders are ready. */
   rich = false;
@@ -250,6 +252,14 @@ export class Film {
     this.r.setRenderTarget(to);
     this.r.render(this.sc, this.cam);
   }
+  private street(scene: THREE.Scene, cam: THREE.PerspectiveCamera) {
+    try {
+      this.visibility?.clip(cam);
+      this.r.render(scene, cam);
+    } finally {
+      this.visibility?.restore();
+    }
+  }
   /** `shutter` is how long the shutter stays open, in seconds; 0 = no blur. */
   render(scene: THREE.Scene, cam: THREE.PerspectiveCamera, dt: number, shutter: number) {
     // Like a real camera, the white balance follows the light: warm into the sun, neutral with the sun behind it.
@@ -277,7 +287,7 @@ export class Film {
       shared.uTagZ.value.set(0, 0);
       r.setRenderTarget(null);
       cam.layers.enable(3);
-      r.render(scene, cam);
+      this.street(scene, cam);
       cam.layers.disable(3);
       this.cold = true;
       return;
@@ -303,7 +313,7 @@ export class Film {
     cam.projectionMatrix.elements[8] -= (this.jit.x * 2) / this.main.width;
     cam.projectionMatrix.elements[9] -= (this.jit.y * 2) / this.main.height;
     r.setRenderTarget(this.main);
-    r.render(scene, cam);
+    this.street(scene, cam);
     cam.projectionMatrix.copy(this.proj);
     const calls = r.info.render.calls,
       tris = r.info.render.triangles,

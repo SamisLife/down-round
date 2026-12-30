@@ -9,6 +9,7 @@ export class Quality {
   worst = 0;
   private ema = 16.7;
   private bad = 0;
+  private late = 0;
   private good = 0;
   private hold = 0;
   private ceiling = 9;
@@ -25,7 +26,8 @@ export class Quality {
   private clock = 0;
   private asked = 0;
   private loads: number[] = [];
-  private stored = '';
+  private median: number | null = null;
+  private dirty = true;
   /** Set while nobody is riding: the only time the detail tier may rise, because that can cost a frame or two. */ calm = false;
   readonly max: number;
   readonly min = devicePixelRatio >= 2 ? 0.7 : 0.55;
@@ -68,17 +70,23 @@ export class Quality {
     this.asked = this.clock + (this.ema > 18.4 ? 0 : 250);
     return true;
   }
-  /** Frames are late and something is still being tried. Not for ever: some browsers are simply slow. */
+  /** Keep the short title benchmark alive if a saved low setting has room
+   * to improve. Otherwise it can go to sleep before the first upgrade. */
   get unsure() {
-    return !this.locked && this.ema > 18.4 && this.clock < 5000;
+    if (this.locked || this.clock >= 5000) return false;
+    if (this.ema > 18.4 || this.tried) return true;
+    const belowMax = this.scale < this.max - 0.01 || (this.film && this.tier < 2 && this.clock >= this.block);
+    const busy = this.busy;
+    return belowMax && (busy === null ? this.clock < 1100 || this.hold > 0 : busy < 9);
   }
   load(ms: number) {
     this.loads.push(ms);
     if (this.loads.length > 7) this.loads.shift();
+    if (this.loads.length >= 4) this.median = [...this.loads].sort((a, b) => a - b)[this.loads.length >> 1];
   }
   /** Milliseconds of work in a typical frame, or null when not known yet. */
   get busy() {
-    return this.loads.length < 4 ? null : [...this.loads].sort((a, b) => a - b)[this.loads.length >> 1];
+    return this.loads.length < 4 ? null : this.median;
   }
   /** `raw` is the time since the last frame in ms. */
   frame(raw: number) {
@@ -110,15 +118,18 @@ export class Quality {
     else if (this.ema > 26 && busy !== null && busy < 17 && !this.held) {
       // The work fits between two refreshes and the frame is late all the same: we are being held back, so nothing given up helps.
       this.held = true;
-      this.bad = 0;
+      this.bad = this.late = 0;
       if (this.start) this.restore(this.start);
       return;
     }
     if (this.ema > 18.4 && !this.held && !(busy !== null && busy < 13)) {
       this.good = 0;
+      // A couple of stalls can keep the moving average high long after
+      // recovery. Only lower quality on a continuing run of missed frames.
       this.bad += raw;
-      if (this.bad > 350) {
-        this.bad = 0;
+      if (raw > 18.4) this.late++;
+      if (this.late >= 3 && this.bad > 350 && raw > 18.4) {
+        this.bad = this.late = 0;
         if (this.tried && this.clock - this.tried.at < 12_000) {
           this.restore(this.tried);
           this.later();
@@ -130,7 +141,7 @@ export class Quality {
         this.tried = null;
       }
     } else {
-      this.bad = 0;
+      this.bad = this.late = 0;
       this.good += raw;
       if (this.good > 1500) {
         this.start = null;
@@ -178,6 +189,7 @@ export class Quality {
   private later() {
     this.block = this.clock + this.wait;
     this.wait = Math.min(this.wait * 2, 600_000);
+    this.dirty = true;
   }
   private restore(to: { scale: number; tier: Tier }) {
     this.start = null;
@@ -187,20 +199,24 @@ export class Quality {
   }
   /** Only what has run well for a while is worth remembering for next time. */
   private save() {
+    if (!this.dirty) return;
     const s = JSON.stringify({
       v: 2,
       scale: this.scale,
       tier: this.tier,
       wait: this.wait > 30_000 ? this.wait : undefined,
     });
-    if (s !== this.stored) localStorage.setItem('hb-quality', (this.stored = s));
+    localStorage.setItem('hb-quality', s);
+    this.dirty = false;
   }
   private setScale(s: number) {
     this.scale = Math.round(s * 100) / 100;
+    this.dirty = true;
     this.onScale(this.scale);
   }
   private setTier(t: Tier) {
     this.tier = t;
+    this.dirty = true;
     this.onTier(t);
   }
 }

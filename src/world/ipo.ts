@@ -68,6 +68,7 @@ export class Ipo {
   private sky?: THREE.Points;
   private m = new M4();
   private n = new M4();
+  private offset = new M4();
   private p = new THREE.Vector3();
   private q = new THREE.Quaternion();
   private e = new THREE.Euler();
@@ -425,6 +426,7 @@ export class Ipo {
     for (const o of [body, upper, lower, shadow]) {
       o.frustumCulled = false;
       this.k.add(o, name, 90, 720, true);
+      if (o !== shadow) this.k.visibility.add(o, true);
     }
     return { body, upper, lower, shadow, model: a };
   }
@@ -763,7 +765,7 @@ export class Ipo {
           put = (o: THREE.InstancedMesh, x: number, y: number, up = 0) => {
             this.n
               .copy(m)
-              .multiply(new M4().makeTranslation(0, up, 0))
+              .multiply(this.offset.makeTranslation(0, up, 0))
               .scale(this.v.set(x, y, x));
             o.setMatrixAt(i, this.n);
           };

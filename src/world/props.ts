@@ -551,9 +551,8 @@ export function* fixtures(t: Track, root: THREE.Object3D): Generator {
   lids.at(null);
   yield;
   const a = new THREE.Mesh(m.build(), mat()),
-    b = new THREE.Mesh(lids.build(), mat({ offset: -3 }));
+    b = new THREE.Mesh(lids.build(), mat({ offset: -3, buried: true }));
   a.name = 'fixtures';
   b.name = 'lids';
-  b.material.uniforms.uBare.value = 2; // gone under the snow
   root.add(cast(a), b);
 }

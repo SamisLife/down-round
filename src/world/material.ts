@@ -150,6 +150,7 @@ export interface MatOpts {
   raceKit?: boolean;
   coat?: boolean;
   worn?: boolean;
+  buried?: boolean; // completely covered when it snows
   vinyl?: boolean; // printed signs and ramps, with a minimum brightness for legibility
   ghost?: boolean;
   travels?: boolean; // rides along with you: neither smeared nor laid over its own past
@@ -290,6 +291,7 @@ void main() {
     ao *= 1.0 - 0.36 * smoothstep(1.50,1.65,vRef.y);
   }
 #endif
+#if defined(GROUND) || defined(SPLAT)
   if (uKind.x > 0.5) { vec4 l = texture2D(uLightMap, (vW.xz - uRegion.xy) * uRegion.zw); lit = l.r; ao *= l.g; float m = noise(vW.xz * 0.45) * 0.6 + noise(vW.xz * 2.3) * 0.4, big = noise(vW.xz * 0.11 + 3.0), grit = noise(vW.xz * 21.0);
 #ifndef SPLAT
     // Four lanes of tyre polish, a dark drip line between them, grime against the kerb, and cracks that wander.
@@ -311,6 +313,7 @@ void main() {
       rough = clamp(rough * 1.12 - 0.23 * polish - 0.12 * oil, 0.39, 1.0); }
 #endif
     base *= (0.62 + 0.50 * m) * (0.80 + 0.34 * big) * (0.88 + 0.24 * grit); float damp = smoothstep(0.50, 0.80, noise(vW.xz * vec2(0.19, 0.83) + 40.0) * 0.65 + m * 0.35); base *= 1.0 - 0.25 * damp; rough = clamp(rough * (1.05 - 0.22 * m) - 0.085 * damp + 0.12 * (grit - 0.5), 0.425, 1.0); }
+#endif
 #ifndef SPLAT
   // Years of weather on the walls: rain streaks, sun-bleached and repainted areas, splash dirt along the foot.
   if (vM.x < 2.5 && abs(G.y) < 0.3) { float al = dot(vW.xz, vec2(-G.z, G.x)), st = noise(vec2(al * 2.3 + noise(vec2(al, vW.y) * 0.9), vW.y * 0.42)) * 0.6 + noise(vec2(al * 11.0, vW.y * 0.6 + 7.0)) * 0.4, big = noise(vec2(al * 0.31, vW.y * 0.24) + 11.0), fine_ = noise(vec2(al, vW.y) * 6.3);
@@ -318,12 +321,17 @@ void main() {
 #endif
 #if !defined(SKIN) && !defined(GHOST)
   // Snow lies on whatever faces the sky, and drifts against kerbs. On the road the tyres have cut four ruts down to wet asphalt, with grey slush along their edges.
+#ifdef ROAD_MARKS
   if (uSnow > 0.0 && uBare > 1.5) discard;
+#endif
   if (uSnow > 0.0 && uBare < 0.5 && uStill < 0.1) { bool in_ = false; if (uRoomK > 0.0) { vec3 h = abs((uRoom * vec4(vW, 1.0)).xyz); in_ = max(h.x, max(h.y, h.z)) < 1.0; }
-    if (!in_) { if (uKind.y > 0.5) discard; // the paint is under it
+    if (!in_) {
+#ifdef ROAD_MARKS
+      if (uKind.y > 0.5) discard; // the paint is under it
+#endif
       float big = noise(vW.xz * 0.55 + 3.0) - 0.5, mid = noise(vW.xz * 2.7 + 9.0) - 0.5, fine = noise(vW.xz * 11.0) - 0.5, near = 1.0 - smoothstep(6.0, 34.0, distance(vW, cameraPosition));
       float lie = smoothstep(0.50, 0.68, G.y + 0.30 * big + 0.26 * mid + 0.10 * fine), depth = 1.0; // depth: 0 is bare wet road, 1 is untouched
-#ifndef SPLAT
+#ifdef GROUND
       if (uKind.x > 0.5) { if (G.y < 0.35) lie = smoothstep(-0.10, 0.14, big * 0.7 + mid * 0.6 + 0.30); // kerb stones, half buried
         else if (vM.x > 2.5 && vM.x < 4.5) { float w = vM.x < 3.5 ? 3.4 : 4.5, d = abs(vUv.x * w), s = vUv.y * w, l = abs(d - 1.9 + (noise(vec2(s * 0.10, d * 0.3 + 5.0)) - 0.5) * 0.42) - 0.78, worn = 0.70 + 0.55 * noise(vec2(s * 0.045, sign(vUv.x) * 7.0));
           depth = 0.80 + 0.55 * big + 0.42 * mid + 0.22 * fine - 1.05 * worn * exp(-l * l * 9.5) - 0.16 * worn * exp(-(d - 1.9) * (d - 1.9) * 3.0) + 0.5 * smoothstep(3.6, 4.7, d); }
@@ -349,7 +357,9 @@ void main() {
     N=normalize(N+nearby*vec3(fibre,.4*tufts,-.5*fibre)*.32);
   }
 #endif
+#ifdef ROAD_MARKS
   if (uKind.y > 0.5) { float m = noise(vW.xz * 9.0) * 0.55 + noise(vW.xz * 31.0) * 0.45; if (m < 0.31) discard; base *= 0.54 + 0.56 * m; rough = 0.68 + 0.25 * m; }
+#endif
   rough = clamp(rough, 0.05, 1.0); float nl = max(dot(N, uSun), 0.0) * smoothstep(-0.02, 0.12, dot(G, uSun)), nv = max(dot(N, V), 0.02), sh = nl > 0.0 ? sunlight(vW, G, lit) : 0.0;
   if (drift > 0.0) nl = mix(nl, max(0.0, (dot(N, uSun) + 0.35) / 1.35) * smoothstep(-0.10, 0.12, dot(G, uSun)), drift * 0.7); // light gets into snow and comes out softer
   vec3 H = normalize(V + uSun), f0 = mix(vec3(0.04), base, metal), F = f0 + (1.0 - f0) * pow(1.0 - max(dot(V, H), 0.0), 5.0), amb = fill(N), R = reflect(-V, N); if (uRoomK > 0.0) { vec3 h = abs((uRoom * vec4(vW, 1.0)).xyz); if (max(h.x, max(h.y, h.z)) < 1.0) amb = amb * 0.5 + vec3(1.0, 0.93, 0.82) * uRoomK * (0.62 + 0.38 * N.y); } vec2 eb = envBrdf(nv, rough); R.y = abs(R.y) * 0.7 + R.y * 0.3;
@@ -374,7 +384,11 @@ export function mat(o: MatOpts = {}): THREE.ShaderMaterial {
   const d = defs();
   if (o.map) d.USE_TEX = '';
   if (o.boxUv) d.BOX_UV = '';
+  // Only road paint and utility covers can discard fragments. Keeping discard
+  // out of opaque shaders lets the GPU reject hidden pixels before shading.
   if (o.splat) d.SPLAT = '';
+  else if (o.lightmap || o.buried) d.GROUND = '';
+  if (o.worn || o.buried) d.ROAD_MARKS = '';
   if (o.ghost) d.GHOST = '';
   if (o.skin) d.SKIN = '';
   if (o.coat) d.COAT = '';
@@ -393,7 +407,7 @@ export function mat(o: MatOpts = {}): THREE.ShaderMaterial {
       uCap: { value: o.haze ?? 0.86 },
       uStill: { value: o.still ? 1 : o.travels ? 0.34 : 0 },
       uRaceKit: { value: o.raceKit ? 1 : 0 },
-      uBare: { value: 0 }, // in the snow: 1 stays clear of it, 2 is buried
+      uBare: { value: o.buried ? 2 : 0 }, // in the snow: 1 stays clear of it, 2 is buried
       uKind: { value: new THREE.Vector3(o.lightmap ? 1 : 0, o.worn ? 1 : 0, o.vinyl ? 1 : 0) },
     },
     transparent: !!o.ghost || (o.opacity ?? 1) < 1,
@@ -489,7 +503,6 @@ export function skyMat() {
   return new THREE.ShaderMaterial({
     side: THREE.BackSide,
     depthWrite: false,
-    depthTest: false,
     uniforms: { ...shared },
     vertexShader:
       'varying vec3 d; void main(){ d = position; vec4 p = projectionMatrix * mat4(mat3(viewMatrix)) * vec4(position, 1.0); gl_Position = p.xyww; }',

@@ -193,10 +193,7 @@ export class Light {
     shared.uDynM.value.multiplyMatrices(c.projectionMatrix, c.matrixWorldInverse).premultiply(this.half);
     for (const k of this.scene.children) if (k.visible && k.userData.moving) k.traverseVisible(this.swapMoving);
     r.setRenderTarget(this.dyn);
-    r.clear();
-    const auto = this.scene.matrixWorldAutoUpdate;
     r.render(this.scene, c);
-    this.scene.matrixWorldAutoUpdate = auto;
     r.setRenderTarget(null);
     for (let i = 0; i < this.dynList.length; i++) this.dynList[i].material = this.dynMaterials[i];
     this.dynList.length = this.dynMaterials.length = 0;

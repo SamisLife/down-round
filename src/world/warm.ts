@@ -96,6 +96,8 @@ export function warm(
     mesh(skyMat()),
     mesh(waterMat()),
     mesh(mat({ splat: tex })),
+    mesh(mat({ lightmap: true })),
+    mesh(mat({ lightmap: true, worn: true })),
     mesh(mat()),
     mesh(mat(), 'tinted'),
     mesh(mat(), 'skinned'),

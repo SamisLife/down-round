@@ -104,3 +104,27 @@ test('a GPU without floating point render targets stays on direct rendering', ()
   assert.equal(q.tier, 0);
   assert.equal(q.scale, q.max);
 });
+
+test('two isolated stalls followed by smooth frames do not reduce resolution', () => {
+  const q = new Quality('Laptop');
+  q.frame(190);
+  q.frame(190);
+  play(q, 1, HZ, cost(9), false);
+  assert.equal(q.scale, q.max);
+  assert.equal(q.tier, 2);
+});
+
+test('the title stays awake long enough to retry a saved tier when the GPU has headroom', () => {
+  box.set('hb-quality', JSON.stringify({ v: 2, scale: 1.75, tier: 1 }));
+  const q = new Quality('Laptop');
+  q.calm = true;
+  let t = 0;
+  while (t < 700 || q.unsure) {
+    assert.ok(t < 5100);
+    q.frame(HZ);
+    if (q.curious) q.load(6);
+    t += HZ;
+  }
+  assert.equal(q.tier, 2);
+  assert.equal(JSON.parse(box.get('hb-quality')!).tier, 2);
+});
