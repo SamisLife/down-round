@@ -58,6 +58,10 @@ export class Fx {
     const c = (o: THREE.InstancedMesh) => (o.material as THREE.ShaderMaterial).uniforms;
     c(this.puffs).uC.value.set(on ? '#eef3fa' : '#d8c4a6');
   }
+  /** In the rain it is spray. */
+  set wet(on: boolean) {
+    if (on) (this.puffs.material as THREE.ShaderMaterial).uniforms.uC.value.set('#aab6bf');
+  }
   constructor(scene: THREE.Object3D) {
     this.lineMat = flatMat({ color: '#fff3dc', opacity: 0, double: true });
     this.lines = new THREE.InstancedMesh(new THREE.PlaneGeometry(1, 1), this.lineMat, LINES);

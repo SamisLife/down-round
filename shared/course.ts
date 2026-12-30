@@ -2,6 +2,7 @@
 import type { HillMeta } from './hill.ts';
 import { QUESTIONS } from './questions.ts';
 import { BAD, GOOD } from './terms.ts';
+import type { Storm } from './storm.ts';
 
 export interface Ramp {
   s: number;
@@ -34,6 +35,10 @@ export interface MovingCar {
   beat?: number;
   wave?: number;
   stop?: [number, number];
+  /** Hard: pulls away and stops dead, with no warning. */ sudden?: boolean;
+  /** Hard: comes up the hill, on your side of the road. */ wrong?: boolean;
+  /** Hard: a bear that steps over to your side once it has noticed you. When that was, and where it is going. */ wary?: boolean;
+  seen?: { t: number; d: number };
 }
 export interface Coin {
   s: number;
@@ -73,6 +78,7 @@ export interface Sheet {
   terms: number;
   sway: number;
   phase: number;
+  /** Hard: it looks like this good one until you are close. Then you can read the fine print. */ lure?: number;
 }
 /** Once you are past `s`, an investor comes after you with this. */
 export interface Pitch {
@@ -141,6 +147,7 @@ export interface Course {
   /** The coins never get up again. */ frozen: boolean;
   /** How thick the fog is: one over the metres it takes to swallow two thirds of what you see. */ fog?: number;
   /** After sunset. */ night?: boolean;
+  /** Hard: what comes down on you. */ storm?: Storm;
 }
 
 export const HILLS = ['20th'] as const;
@@ -149,6 +156,12 @@ export type HillId = (typeof HILLS)[number];
 /** Raise your way up: each level is the same street with something else going on in it. */
 export type Level = 1 | 2 | 3 | 4 | 5;
 export const LEVELS: Level[] = [1, 2, 3, 4, 5];
+/** How hard the street is on you, in a match: the host picks, for everybody. The bike rides the same on all three, and medium is the street you ride alone. */
+export type Mode = 'easy' | 'medium' | 'hard';
+export const MODES: Mode[] = ['easy', 'medium', 'hard'];
+export const modeFrom = (v: unknown): Mode => MODES.find((m) => m === v) ?? 'medium';
+/** What a dollar is worth on each. */
+export const PAYS: Record<Mode, number> = { easy: 0.6, medium: 1, hard: 1.5 };
 /** Leaderboards, one per level. The first keeps the name it had when it was the only one. */
 export const board = (l: Level) => (l === 1 ? HILLS[0] : `${HILLS[0]}-${l}`);
 export const levelOf = (b: string): Level => LEVELS.find((l) => board(l) === b) ?? 1;
@@ -171,6 +184,7 @@ export interface Draw {
   level: Level;
   news: News;
   seed: number;
+  /** Medium if it does not say. */ mode?: Mode;
 }
 export const PLAIN: Draw = { level: 1, news: '', seed: 1 };
 
@@ -817,7 +831,7 @@ function goingPublic(meta: HillMeta, news: News, seed: number): Course {
 export const candleAt = (c: Candle, t: number) =>
   c.lo + (c.hi - c.lo) * (0.5 - 0.5 * Math.cos((t / c.beat + c.phase) * 6.2832));
 export const sheetAt = (q: Sheet, t: number) => q.d + q.sway * Math.sin(t * 1.3 + q.phase);
-export const course = (meta: HillMeta, q: Draw = PLAIN): Course =>
+const plain = (meta: HillMeta, q: Draw): Course =>
   q.level === 5
     ? goingPublic(meta, q.news, q.seed)
     : q.level === 4
@@ -827,6 +841,90 @@ export const course = (meta: HillMeta, q: Draw = PLAIN): Course =>
         : q.level === 3
           ? batch(meta, q.news)
           : twentieth(meta, q.news);
+/** Fewer in your way, and they take their time. */
+function easier(c: Course, level: Level): Course {
+  let dashers = 0,
+    carts = 0;
+  return {
+    ...c,
+    moving: c.moving
+      .filter((q) => (q.scooter ? dashers++ % 2 === 0 : q.cart ? carts++ % 3 !== 2 : true))
+      .map((q) =>
+        // Those at the interview are timed to be clear of the doors.
+        q.scooter && level !== 2
+          ? { ...q, v: q.v * 0.7, sway: q.sway! * 0.8, beat: q.beat! * 1.35 }
+          : q.cart
+            ? { ...q, sway: q.sway! * 0.8 }
+            : q.beast === 'bear' && !q.pen
+              ? { ...q, sway: q.sway! * 0.8, beat: q.beat! * 1.3 }
+              : q,
+      ),
+  };
+}
+/** More in your way, swinging wider, and on every level one thing you have not met before. */
+function harder(c: Course, meta: HillMeta, q: Draw): Course {
+  const r = dice(q.seed * 41 + 3),
+    moving = [...c.moving];
+  // It is always lunch time.
+  if (q.news !== 'rush') {
+    const id = (m: MovingCar) => `${m.s0} ${m.look}`,
+      here = new Set(c.moving.map(id));
+    moving.push(...plain(meta, { ...q, news: 'rush' }).moving.filter((m) => m.scooter && !here.has(id(m))));
+  }
+  const out: Course = {
+    ...c,
+    moving: moving.map((m) =>
+      m.scooter
+        ? { ...m, sway: Math.max(m.sway!, Math.min(m.sway! * 1.35, 3.2 - Math.abs(m.d))) }
+        : m.whale && m.stop
+          ? { ...m, v: m.v * 1.65, sudden: true }
+          : m.beast === 'bear' && !m.pen
+            ? { ...m, wary: true }
+            : m,
+    ),
+  };
+  if (q.level === 1) {
+    const hall = meta.hall![0];
+    out.moving.push({
+      s0: hall - 14,
+      v: -5.5,
+      d: 2.7,
+      sway: 0.3,
+      beat: 5.2,
+      look: 22,
+      scooter: true,
+      wrong: true,
+      min: meta.bridge![1] + 14,
+      max: hall - 14,
+    });
+  }
+  const S = c.startups!;
+  if (q.level === 4 && S.sheets) {
+    // Three green ones have fine print. They hang alone, so there is room on either side when you find out.
+    const rows = [170, 447, 519, 590, 688],
+      line = c.line.map((p) => [...p] as [number, number]);
+    let sheets = S.sheets;
+    for (let n = 0; n < 3; n++) {
+      const s = rows.splice(Math.floor(r() * rows.length), 1)[0];
+      sheets = sheets
+        .filter((x) => x.good || Math.abs(x.s - s) > 4)
+        .map((x) => (x.s === s ? { ...x, good: false, lure: x.terms, terms: Math.floor(r() * BAD.length) } : x));
+      const d = sheets.find((x) => x.s === s)!.d;
+      for (const p of line) if (p[0] > s - 10 && p[0] < s + 4) p[1] = d - Math.sign(d) * 2.2;
+    }
+    out.line = line;
+    out.startups = { ...S, sheets };
+  }
+  return out;
+}
+export const course = (meta: HillMeta, q: Draw = PLAIN): Course => {
+  const c = plain(meta, q);
+  return q.mode === 'easy' ? easier(c, q.level) : q.mode === 'hard' ? harder(c, meta, q) : c;
+};
+/** How close you are, in metres, when a green sheet with fine print turns over: from here, and it takes this long. */
+export const FINE = { from: 27, over: 6 };
+/** How close you are when the answers come up on the doors. */
+export const REVEAL = 32;
 
 /** The coin climbs, hangs, then crashes: height of its lower rim above the road. */
 export function coinAt(c: Coin, t: number, frozen = false) {

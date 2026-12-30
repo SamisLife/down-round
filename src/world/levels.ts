@@ -2,14 +2,14 @@
 // Level 4: term sheets blowing about in the fog.
 // As everywhere else, what moves is a function of ride time, so a replay shows what you saw.
 import * as THREE from 'three';
-import { sheetAt, type Gate, type MovingCar, type Ramp, type Sheet } from '../../shared/course.ts';
+import { FINE, REVEAL, sheetAt, type Gate, type MovingCar, type Ramp, type Sheet } from '../../shared/course.ts';
 import { QUESTIONS } from '../../shared/questions.ts';
 import { L, Mesher, full, scaleC } from './geo.ts';
 import { flatMat, mat } from './material.ts';
 import { canvas, tex } from './textures.ts';
 import { cast } from './light.ts';
 import { HINGE, whale } from './whale.ts';
-import { FONT, ORANGE, mark, say, type G } from './signs.ts';
+import { FONT, ORANGE, art, mark, say, type G } from './signs.ts';
 import type { Startup } from './startups.ts';
 import { paper } from './paper.ts';
 import { BAD, GOOD } from '../../shared/terms.ts';
@@ -57,6 +57,7 @@ export class Interview {
   private doors: Door[] = [];
   private boards: { g: number; c: G; t: THREE.Texture }[] = [];
   private asked: Gate[] = [];
+  private shut?: THREE.Texture;
   private todo: (() => void)[] = [];
   /** Which door you took, and when. Set by the game. */
   passed: {
@@ -311,6 +312,8 @@ export class Interview {
       d.halves[0].rotation.y = part;
       d.halves[1].rotation.y = -part;
       d.o.quaternion.copy(d.o.userData.q as THREE.Quaternion).multiply(Q.setFromAxisAngle(X, swing));
+      // On hard the answers come up late: until then every door says the same.
+      d.m.uniforms.uMap.value = this.k.t.draw.mode === 'hard' && g.s - s > REVEAL ? (this.shut ??= closed()) : d.t;
       const c = d.m.uniforms.uC.value as THREE.Color;
       if (u < 0) c.setRGB(1, 1, 1);
       else if (d.i === g.right) c.setRGB(0.7, 0.95, 0.76);
@@ -320,6 +323,16 @@ export class Interview {
     }
   }
 }
+/** A door that is not saying anything yet. */
+const closed = () =>
+  art(448, 384, (g, w, h) => {
+    g.fillStyle = ORANGE;
+    g.fillRect(0, 0, w, h);
+    g.strokeStyle = PAPER;
+    g.lineWidth = 12;
+    g.strokeRect(22, 22, w - 44, h - 44);
+    say(g, '?', w / 2, h / 2 + 8, 250, PAPER);
+  });
 const Q = new THREE.Quaternion(),
   X = new THREE.Vector3(1, 0, 0);
 /** As large as it can be on up to three lines. */
@@ -700,7 +713,10 @@ export class Batch {
         b++;
       }
     }
-    for (const o of a ? [this.carts, this.bags] : []) o!.instanceMatrix.needsUpdate = true;
+    for (const o of a ? [this.carts, this.bags] : []) {
+      o!.count = a; // fewer of them on easy
+      o!.instanceMatrix.needsUpdate = true;
+    }
     for (const o of b ? [this.pod, this.tails, this.loads, this.plates, this.stuck, this.lamps] : [])
       o!.instanceMatrix.needsUpdate = true;
   }
@@ -840,6 +856,7 @@ export class SeriesA {
       S.forEach((q, i) => {
         if (this.sheets[i]) this.sheets[i].material = paper(q.good, q.terms);
       });
+      for (const o of this.sheets.slice(S.length)) o.visible = false;
     }
     S.forEach((q, i) => {
       const o = this.sheets[i];
@@ -852,6 +869,9 @@ export class SeriesA {
         o.visible = false;
         return;
       }
+      // Fine print: green until you are close, then it turns over once and is red.
+      const over = q.lure === undefined ? 1 : THREE.MathUtils.clamp((FINE.from - (q.s - s)) / FINE.over, 0, 1);
+      if (q.lure !== undefined) o.material = over < 0.5 ? paper(true, q.lure) : paper(false, q.terms);
       // The bad ones hang low enough to jump. A signed one whirls up and away.
       const a = t.at(q.s + u * 9),
         d = sheetAt(q, time),
@@ -875,7 +895,7 @@ export class SeriesA {
       o.rotation.copy(
         this.e.set(
           0.1 * Math.sin(w) + u * 5,
-          Math.atan2(-a.tx, -a.tz) + 0.22 * Math.sin(w * 0.8) + u * 9,
+          Math.atan2(-a.tx, -a.tz) + 0.22 * Math.sin(w * 0.8) + u * 9 + (over % 1) * 6.2832,
           0.09 * Math.sin(w * 1.1 + 1),
           'YXZ',
         ),

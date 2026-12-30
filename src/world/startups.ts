@@ -946,9 +946,9 @@ export class Startup {
   // ---------- DoorDash: a swarm of riders ----------
   *scooters(): Generator {
     const st = this.into,
-      n = course(this.w.hill.meta, { level: st.level, news: 'rush', seed: 1 }).moving.filter(
+      n = course(this.w.hill.meta, { level: st.level, news: 'rush', seed: 1, mode: 'hard' }).moving.filter(
         (c) => c.scooter,
-      ).length /* room for a lunch rush */,
+      ).length /* room for a lunch rush on hard */,
       put = (g: THREE.BufferGeometry, m: THREE.Material, name: string, tints?: string[]) => {
         const o = new THREE.InstancedMesh(g, m, n);
         o.frustumCulled = false;
@@ -1700,7 +1700,11 @@ export class Startup {
   update(s: number, time: number) {
     shared.uRoomK.value = s > this.S.hall[0] - 200 ? 0.95 : 0;
     shared.uFog.value =
-      Math.max((this.t.course.fog ?? 0) * this.thin, shared.uSnow.value * (this.t.course.night ? 0.0016 : 0.0042)) *
+      Math.max(
+        (this.t.course.fog ?? 0) * this.thin,
+        shared.uSnow.value * (this.t.course.night ? 0.0016 : 0.0042),
+        shared.uWet.value * (this.t.course.night ? 0.0014 : 0.0024),
+      ) *
       (1 - 0.62 * THREE.MathUtils.smoothstep(s, this.S.hall[0] - 8, this.S.hall[0] + 14)); // they keep the doors shut
     const dt = Math.max(0, Math.min(0.05, time - this.last));
     this.last = time;

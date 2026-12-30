@@ -5,6 +5,7 @@ import type { Loc, Track } from './track.ts';
 import type { Gate } from './course.ts';
 import { candleAt, coinAt, coinDown, sheetAt } from './course.ts';
 import { LEFT, STAKE } from './terms.ts';
+import { METEOR, SOUND, blow, under } from './storm.ts';
 import { STRIKES } from './questions.ts';
 import { fallCost, pay } from './match.ts';
 
@@ -49,7 +50,8 @@ export type SimEvent =
   | 'signed'
   | 'diluted'
   | 'ring'
-  | 'soft';
+  | 'soft'
+  | 'splash';
 export interface Style {
   name: string;
   pts: number;
@@ -111,7 +113,9 @@ export type Why =
   | 'terms'
   | 'bear'
   | 'bull'
-  | 'candle';
+  | 'candle'
+  | 'meteor'
+  | 'quake';
 // Incoming motion before touch() redirects the bike. The wreck needs the
 // approach velocity and outward normal, including motion of the other rider.
 export interface Impact {
@@ -249,6 +253,7 @@ export class Sim {
     this.travel = this.yaw = Math.atan2(a.tz, a.tx);
     track.locate(this.x, this.z, track.start + ahead, this.loc);
     this.v = 2.5;
+    track.forget();
   }
 
   /** Seconds until the wheels touch down again, if the slope stays as it is. */
@@ -302,6 +307,7 @@ export class Sim {
     if (this.shoved > 0 && !this.crash && (this.shoved -= dt) <= 0) this.style('Networking', 80); // bumped an investor and stayed up
     this.twist -= clamp(this.twist * dt * 8, -dt * 8.5, dt * 8.5);
     if (this.crash > 0) return this.tumble(dt);
+    if (!this.steady) tr.notice(loc.s, loc.d, this.t, this.v);
     this.impact = null;
     if (this.chainT > 0 && !this.air && (this.chainT -= dt) <= 0) {
       this.chain = 0;
@@ -324,7 +330,12 @@ export class Sim {
       this.flip *= 1 - dt * 9;
       this.stretch *= 1 - dt * 11;
       const v = Math.max(this.v, 1.5),
-        grip = (brick ? k.muBrick : k.mu) * G * tr.course.grip * clamp(0.5 + 0.5 * this.press, 0.5, 1.2);
+        grip =
+          (brick ? k.muBrick : k.mu) *
+          G *
+          tr.course.grip *
+          (this.afloat ? 0.55 : 1) *
+          clamp(0.5 + 0.5 * this.press, 0.5, 1.2);
       // --- steering asks for a sideways pull; the bike has to lean over before it gets it
       const past = clamp((Math.abs(off) - 1.15) / 0.45, 0, 1),
         away = this.steer * off < 0 ? 1 - past : 1; // turned right across the street, the bike will not go on round to face uphill
@@ -359,6 +370,7 @@ export class Sim {
       a -= stop;
       if (Math.abs(loc.d) > loc.hw && !brick && this.crossingFar(loc.s)) a -= 1.0; // rough pavement
       if (tr.course.startups) a += this.surface();
+      if (this.afloat && this.v > 6) a -= 8.5;
       this.v = Math.max(brake ? 0 : 0.6, this.v + a * dt);
     } else this.fly(inp, dt);
     this.yaw = this.travel + this.steer * 0.05 + this.twist + this.spin;
@@ -385,6 +397,8 @@ export class Sim {
       const to = (tr.isCrooked(loc.s) ? -1.4 : 0) - loc.d;
       this.shift(0, clamp(to, -dt * 3, dt * 3));
     } // wedged between two cars: walk the bike out
+    if (tr.course.storm && !this.steady) this.weather(s0, dt);
+    if (this.crash > 0) return;
     this.collide();
     if (this.crash > 0) return;
     if (!wasOut && Math.abs(loc.d) > loc.hw && !tr.isCrooked(loc.s) && this.crossingFar(loc.s) && !this.air)
@@ -557,7 +571,8 @@ export class Sim {
     if (this.from && T > 0.3) got.push([this.from, this.fromPts]);
     const demo = !!this.from && this.stage && T > 0.3;
     this.from = '';
-    for (const [what, n] of this.leapt) got.push([n > 1 ? `Over ${n} ${what}s` : `Over a ${what}`, 220 * n]);
+    for (const [what, n] of this.leapt)
+      got.push([n > 1 ? `Over ${n} ${what}s` : `Over a${what === 'asteroid' ? 'n' : ''} ${what}`, 220 * n]);
     if (T > 0.72 && !this.sprung) got.push(['Air', Math.round(T * 8) * 10]);
     this.over = -1;
     // The slope catches you: speed along it is kept (falling onto a downhill gives some back), speed into it goes into arms and legs.
@@ -618,6 +633,41 @@ export class Sim {
     if (!S.down || !on(S.down)) return 0;
     if (this.once(3100)) this.events.push('down');
     return this.v > 4 ? -11 : 0;
+  }
+  /** Up to the hubs in water. */
+  private afloat = false;
+  /** Hard: what the storm does to you between `s0` and here. */
+  private weather(s0: number, dt: number) {
+    const W = this.track.course.storm!,
+      l = this.loc,
+      high = this.y - this.track.height(l.s, l.d),
+      safe = this.grace > 0;
+    for (const g of W.gusts) {
+      const w = blow(g, l.s);
+      if (w) this.shift(0, w * dt);
+    }
+    this.afloat = false;
+    W.floods.forEach((f, i) => {
+      if (under(f, l.s, l.d) && high < 0.3) {
+        this.afloat = true;
+        if (this.once(3600 + i)) this.events.push('splash');
+      } else if (s0 <= f.s + f.len && l.s > f.s + f.len && this.once(3600 + i)) this.style('Stayed dry', 100, 0.6);
+    });
+    W.cracks.forEach((q, i) => {
+      if (q.open === undefined || s0 > q.s || l.s <= q.s || !this.once(3650 + i)) return;
+      if (l.d * q.side > SOUND) return;
+      if (this.air && high > 0.12) this.style('Jumped the fault line', 200, 0.8);
+      else if (!safe) this.wipeout('quake');
+    });
+    W.meteors.forEach((m, i) => {
+      if (!m.fell || this.crash) return;
+      const ds = l.s - m.s,
+        dd = l.d - m.fell.d;
+      if (this.t >= m.fell.t && this.t - dt < m.fell.t && Math.hypot(ds, dd) < METEOR.blast && high < 2.5 && !safe)
+        this.wipeout('meteor');
+      else if (s0 <= m.s + 1 && ds > 1 && Math.abs(dd) < 3 && this.once(3700 + i))
+        this.style('Dodged an asteroid', 120, 0.6);
+    });
   }
   /** The box, the bed, the coins, the desks and the front row. */
   private pieces(inp: Input) {
@@ -893,7 +943,9 @@ export class Sim {
                   ? 'red candle'
                   : what === 'bear' || what === 'bull'
                     ? what
-                    : 'desk';
+                    : what === 'meteor'
+                      ? 'asteroid'
+                      : 'desk';
           this.leapt.set(thing, (this.leapt.get(thing) ?? 0) + 1);
         }
         if (over) this.passed.add(id);
@@ -963,9 +1015,11 @@ export class Sim {
         this.events.push('near');
         what === 'bull'
           ? this.style(name, 120, 0.9)
-          : cv < -1
-            ? this.style(name || 'Oncoming!', name ? 90 : 120)
-            : this.style(name || 'Near miss', cv ? 60 : 40, cv ? 0.35 : 0.2);
+          : what === 'dasher' && this.track.moving[id - 1000]?.wrong
+            ? this.style('Wrong-way Dasher', 200, 0.8)
+            : cv < -1
+              ? this.style(name || 'Oncoming!', name ? 90 : 120)
+              : this.style(name || 'Near miss', cv ? 60 : 40, cv ? 0.35 : 0.2);
       }
     };
     for (let i = 0; i < tr.moving.length && !this.crash; i++) {
@@ -999,6 +1053,9 @@ export class Sim {
         const c = S.desks[i];
         if (Math.abs(c.s - l.s) < 3) hit(c.s, c.d, 0, 2000 + i, c.hs, c.hd, c.h, 'Office hours', 'desk');
       }
+    for (const [i, m] of (tr.course.storm?.meteors ?? []).entries())
+      if (!this.crash && !this.steady && m.fell && this.t >= m.fell.t && Math.abs(m.s - l.s) < 3)
+        hit(m.s, m.fell.d, 0, 2300 + i, METEOR.rock, METEOR.rock, 1.35, 'Near miss', 'meteor');
     if (S?.candles)
       for (let i = 0; i < S.candles.length && !this.crash; i++) {
         const c = S.candles[i];

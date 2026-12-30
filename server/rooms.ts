@@ -2,7 +2,7 @@
 // Positions are relayed 15 times a second. Rooms live in memory.
 import type { WebSocket } from 'ws';
 import { cleanName } from '../shared/validate.ts';
-import { type Level } from '../shared/course.ts';
+import { LEVELS, modeFrom, type Level, type Mode } from '../shared/course.ts';
 import { BREAK, COUNTDOWN, LIMIT, MAX_PLAYERS, MIN_PLAYERS, SEAT, nextLevel, points } from '../shared/match.ts';
 
 export const COLORS = ['#e2523c', '#3c78b4', '#f0b23a', '#4a9a78', '#b65a94', '#6a62bd', '#e8864a', '#2f8f9d'];
@@ -34,6 +34,9 @@ interface Player {
   total: number;
   ready: boolean;
   wins: number;
+  /** Levels of this match finished on hard, and whether they ride the gold bike for having done all five once. */
+  hard: number;
+  gold: boolean;
   msgs: number;
 }
 const count = (v: unknown, max: number) =>
@@ -51,6 +54,9 @@ class Room {
   players = new Map<number, Player>();
   phase: Phase = 'lobby';
   level: Level = 1;
+  /** How hard this match is, and what the host has picked for the next one. */
+  mode: Mode = 'medium';
+  want: Mode = 'medium';
   /** Settles everything random in this level. */
   seed = 1;
   startAt = 0;
@@ -103,6 +109,7 @@ class Room {
         total: q.total,
         ready: q.ready,
         wins: q.wins,
+        gold: q.gold,
         away: !!q.away,
       }));
     for (const p of this.here)
@@ -110,6 +117,8 @@ class Room {
         k: 'room',
         code: this.code,
         level: this.level,
+        mode: this.mode,
+        want: this.want,
         seed: this.seed,
         phase: this.phase,
         you: p.id,
@@ -119,7 +128,7 @@ class Room {
         players,
       });
   }
-  join(ws: WebSocket, name: string, key: string) {
+  join(ws: WebSocket, name: string, key: string, gold: boolean) {
     const back = key ? [...this.players.values()].find((p) => p.key === key) : undefined;
     if (!back && this.players.size >= MAX_PLAYERS) {
       ws.send(JSON.stringify({ k: 'full' }));
@@ -160,6 +169,8 @@ class Room {
         total: base,
         ready: false,
         wins: 0,
+        hard: 0,
+        gold,
         msgs: 0,
       };
       this.players.set(id, p);
@@ -251,6 +262,7 @@ class Room {
     const all = [...this.players.values()];
     if (all.some((p) => p.racing && !p.fin && !p.out)) return;
     const last = !nextLevel(this.level);
+    if (this.mode === 'hard') for (const p of all) if (p.racing && p.fin && ++p.hard === LEVELS.length) p.gold = true;
     this.phase = last ? 'final' : 'break';
     this.next = last ? 0 : Date.now() + BREAK;
     if (last && all.length >= MIN_PLAYERS) {
@@ -278,7 +290,8 @@ class Room {
     if (this.phase === 'break') this.level = nextLevel(this.level) ?? 1;
     else {
       this.level = 1;
-      for (const p of this.players.values()) p.total = 0;
+      this.mode = this.want;
+      for (const p of this.players.values()) p.total = p.hard = 0;
     }
     this.phase = 'race';
     this.startAt = Date.now() + COUNTDOWN;
@@ -293,13 +306,28 @@ class Room {
       p.racing = !p.away;
     }
     here.forEach((p, lane) =>
-      this.send(p, { k: 'count', in: COUNTDOWN, lane, of: here.length, level: this.level, seed, base: p.base }),
+      this.send(p, {
+        k: 'count',
+        in: COUNTDOWN,
+        lane,
+        of: here.length,
+        level: this.level,
+        mode: this.mode,
+        seed,
+        base: p.base,
+      }),
     );
     this.roster();
   }
   on(p: Player, m: Record<string, unknown>) {
     if (m.k === 'go') {
       if (this.phase === 'lobby' && p === this.host && this.here.length >= MIN_PLAYERS) this.go();
+    } else if (m.k === 'mode') {
+      // Between matches only: the one that is over keeps what it was played on.
+      if (p !== this.host || (this.phase !== 'lobby' && this.phase !== 'final')) return;
+      this.want = modeFrom(m.mode);
+      if (this.phase === 'lobby') this.mode = this.want;
+      this.roster();
     } else if (m.k === 'push') {
       // One rider bumps into another. Their own page works out what comes of it; this only makes sure that it can be true.
       const o = this.players.get(Number(m.to)),
@@ -351,7 +379,7 @@ export class Rooms {
   constructor(hurry = false) {
     this.hurry = hurry;
   }
-  join(code: string, ws: WebSocket, name: string, key = '') {
+  join(code: string, ws: WebSocket, name: string, key = '', gold = false) {
     let r = this.rooms.get(code);
     if (!r) {
       if (this.rooms.size >= 2000) {
@@ -360,7 +388,7 @@ export class Rooms {
       }
       this.rooms.set(code, (r = new Room(code, () => this.rooms.delete(code), this.hurry)));
     }
-    r.join(ws, name, /^[\w-]{12,40}$/.test(key) ? key : '');
+    r.join(ws, name, /^[\w-]{12,40}$/.test(key) ? key : '', gold);
   }
   /** Whose invite this is, for the preview of the link. */
   host(code: string) {

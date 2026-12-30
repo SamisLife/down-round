@@ -55,6 +55,8 @@ export const shared = {
   uSeen: { value: null as THREE.Texture | null },
   uTagZ: { value: new THREE.Vector2() },
   uSnow: { value: 0 },
+  /** Rain: everything shines, and the cloud is dark. */
+  uWet: { value: 0 },
   uHi: { value: 1 },
   uTime: { value: 0 },
   uHaze: { value: 0.00112 },
@@ -80,7 +82,7 @@ uniform float uFog; uniform vec3 uFogA, uFogB;
 float fogAt(float d) { float x = d * uFog; return 1.0 - exp(-x * sqrt(x)); }
 vec3 fogCol(vec3 v, vec3 sun) { float m = max(0.0, dot(v, sun)); return uFogA * (0.86 + 0.30 * max(0.0, v.y)) + uFogB * (0.20 * m * m + 0.34 * pow(m, 7.0) + 0.75 * pow(m, 60.0)); }`;
 export const COMMON = /* glsl */ `${FOG}
-uniform vec3 uSun, uSunCol, uSH[9], uSegA; uniform sampler2D uSky; uniform samplerCube uEnv; uniform samplerCube uEnv2; uniform float uFilm, uEnvMix, uSkyK, uSnow; uniform float uEnvK, uOut, uHi, uHaze, uExposure, uDynOn, uTime; uniform float uNight, uFrame; uniform vec4 uLamp[${LAMPS}], uLampA, uHead; uniform vec3 uHeadDir;
+uniform vec3 uSun, uSunCol, uSH[9], uSegA; uniform sampler2D uSky; uniform samplerCube uEnv; uniform samplerCube uEnv2; uniform float uFilm, uEnvMix, uSkyK, uSnow, uWet; uniform float uEnvK, uOut, uHi, uHaze, uExposure, uDynOn, uTime; uniform float uNight, uFrame; uniform vec4 uLamp[${LAMPS}], uLampA, uHead; uniform vec3 uHeadDir;
 
 #ifdef RAW_SHADOW
 uniform highp sampler2D uShadow, uDyn; float shade(highp sampler2D t, vec3 p) { vec2 n = vec2(textureSize(t, 0)), q = p.xy * n - 0.5, f = fract(q); ivec2 i = ivec2(floor(q)); vec4 z = step(vec4(p.z), vec4(texelFetch(t, i, 0).r, texelFetch(t, i + ivec2(1, 0), 0).r, texelFetch(t, i + ivec2(0, 1), 0).r, texelFetch(t, i + ivec2(1, 1), 0).r)); return mix(mix(z.x, z.y, f.x), mix(z.z, z.w, f.x), f.y); }
@@ -96,6 +98,7 @@ vec3 snowSky(vec3 d, vec3 t) { float l = dot(t, vec3(0.3, 0.59, 0.11)), cl = smo
 vec3 nightSky(vec3 d, vec3 t) { float l = dot(t, vec3(0.3, 0.59, 0.11)), cl = smoothstep(0.18, 0.75, l / (1.0 + l)), up = clamp(d.y, 0.0, 1.0), m = max(dot(d, uSun), 0.0); vec3 c = mix(vec3(0.052, 0.070, 0.128), vec3(0.010, 0.017, 0.046), pow(up, 0.42)) * (0.75 + 0.55 * cl); return c + vec3(0.115, 0.066, 0.034) * exp(-up * 8.0) + vec3(0.20, 0.25, 0.36) * (0.25 + 0.75 * cl) * (0.55 * pow(m, 40.0) + 0.10 * pow(m, 6.0)); }
 vec3 skyAt(vec3 d, float lod) { vec2 uv = vec2(atan(d.z, d.x) * 0.15915494, clamp(asin(clamp(d.y, 0.0, 1.0)) * 0.63661977, 0.004, 0.996)); vec3 t = pow(textureLod(uSky, uv, lod > 0.0 ? lod + uSkyK : 0.0).rgb, vec3(2.2)); t = t / max(vec3(0.06), 1.0 - t); if (uNight > 0.5) return nightSky(d,t);
   if (uSnow > 0.0) return mix(t,snowSky(d,t),uSnow);
+  if (uWet > 0.0) { vec3 g = snowSky(d,t); float l_ = dot(t, vec3(0.3,0.59,0.11)), lump = smoothstep(0.15,0.85,l_ / (1.0 + l_)); g = mix(g, vec3(dot(g, vec3(0.3,0.59,0.11))) * vec3(0.96,1.0,1.05), 0.7); return mix(t, g * (0.17 + 0.26 * lump), 0.95 * uWet); }
   // Cool open sky above the warm layer of haze, leaving the sun core white.
   float clearSky = smoothstep(0.04,0.44,d.y) * (1.0 - smoothstep(0.55,0.99,dot(d,uSun)));
   return t * mix(vec3(1.03,0.98,0.96), vec3(0.52,0.82,1.18), clearSky); }
@@ -108,11 +111,11 @@ float sunlight(vec3 w, vec3 n, float baked) {
         s = 0.25 * (shade(uShadow, vec3(a + d, z)) + shade(uShadow, vec3(a - d, z)) + shade(uShadow, vec3(a + k * 0.6, z)) + shade(uShadow, vec3(a - k * 0.6, z))); }
       else s = shade(uShadow, vec3(a, z)); s = mix(baked, s, smoothstep(0.004, 0.05, min(e.y, 1.0))); } }
   if (uDynOn > 0.5) { vec3 p = (uDynM * vec4(w + n * 0.012, 1.0)).xyz; vec2 e = min(p.xy, 1.0 - p.xy); if (min(e.x, e.y) > 0.01 && p.z < 1.0) { vec2 d = vec2(0.0011, 0.0); s = min(s, 0.25 * (shade(uDyn, vec3(p.xy + d.xy, p.z - 0.0007)) + shade(uDyn, vec3(p.xy - d.xy, p.z - 0.0007)) + shade(uDyn, vec3(p.xy + d.yx, p.z - 0.0007)) + shade(uDyn, vec3(p.xy - d.yx, p.z - 0.0007)))); } }
-  return s * (1.0 - 0.62 * min(1.0, uFog * 40.0)) * (1.0 - 0.66 * uSnow * (1.0 - uNight)); // not much of the sun gets through fog, or snow cloud
+  return s * (1.0 - 0.62 * min(1.0, uFog * 40.0)) * (1.0 - (0.66 * uSnow + 0.74 * uWet) * (1.0 - uNight)); // not much of the sun gets through fog, or snow cloud
 }
 vec3 ambient(vec3 n) { return 1.45 * max(vec3(0.0), uSH[0] + uSH[1] * n.y + uSH[2] * n.z + uSH[3] * n.x + uSH[4] * n.x * n.y + uSH[5] * n.y * n.z + uSH[6] * (3.0 * n.z * n.z - 1.0) + uSH[7] * n.x * n.z + uSH[8] * (n.x * n.x - n.y * n.y)); }
 /** The street was photographed on a clear day. Under snow cloud the same light is greyer, and there is more of it from below. */
-vec3 overcast(vec3 c) { return uSnow > 0.0 && uNight < 0.5 ? mix(c, vec3(dot(c, vec3(0.3, 0.59, 0.11))) * vec3(0.93, 1.0, 1.10), 0.72 * uSnow) * (1.0 + 0.45 * uSnow) : c * (1.0 + 0.5 * uSnow); }
+vec3 overcast(vec3 c) { if (uWet > 0.0 && uNight < 0.5) return mix(c, vec3(dot(c, vec3(0.3, 0.59, 0.11))) * vec3(0.92, 1.0, 1.10), 0.66 * uWet) * (1.0 - 0.12 * uWet); return uSnow > 0.0 && uNight < 0.5 ? mix(c, vec3(dot(c, vec3(0.3, 0.59, 0.11))) * vec3(0.93, 1.0, 1.10), 0.72 * uSnow) * (1.0 + 0.45 * uSnow) : c * (1.0 + 0.5 * uSnow); }
 vec3 mirror(vec3 r, float rough, vec3 amb) { if (uEnvK < 0.5) return mix(vec3(dot(amb, vec3(0.33))) * vec3(1.05, 1.0, 0.94), amb, 0.25) * 0.5; // houses hide most of the sky until the street has been photographed
   float l = sqrt(rough) * 5.5; return overcast(mix(textureLod(uEnv, r, l).rgb, textureLod(uEnv2, r, l).rgb, uEnvMix)); }
 /** Sky light, plus what the street itself throws back: brick warms whatever stands near it. */
@@ -315,7 +318,15 @@ void main() {
       }
       rough = clamp(rough * 1.12 - 0.23 * polish - 0.12 * oil, 0.39, 1.0); }
 #endif
-    base *= (0.62 + 0.50 * m) * (0.80 + 0.34 * big) * (0.88 + 0.24 * grit); float damp = smoothstep(0.50, 0.80, noise(vW.xz * vec2(0.19, 0.83) + 40.0) * 0.65 + m * 0.35); base *= 1.0 - 0.25 * damp; rough = clamp(rough * (1.05 - 0.22 * m) - 0.085 * damp + 0.12 * (grit - 0.5), 0.425, 1.0); }
+    base *= (0.62 + 0.50 * m) * (0.80 + 0.34 * big) * (0.88 + 0.24 * grit); float damp = smoothstep(0.50, 0.80, noise(vW.xz * vec2(0.19, 0.83) + 40.0) * 0.65 + m * 0.35); base *= 1.0 - 0.25 * damp; rough = clamp(rough * (1.05 - 0.22 * m) - 0.085 * damp + 0.12 * (grit - 0.5), 0.425, 1.0);
+#ifndef SPLAT
+    // Rain: dark, shining, and standing in the hollows with rings running over it.
+    if (uWet > 0.0 && G.y > 0.6) { bool dry = false; if (uRoomK > 0.0) { vec3 h = abs((uRoom * vec4(vW, 1.0)).xyz); dry = max(h.x, max(h.y, h.z)) < 1.0; }
+      if (!dry) { float pool = smoothstep(0.50, 0.66, noise(vW.xz * 0.42 + 21.0) * 0.55 + m * 0.45 - 0.05 * grit), film_ = 0.62 + 0.38 * pool, close = 1.0 - smoothstep(4.0, 15.0, distance(vW, cameraPosition));
+        base *= 1.0 - 0.52 * uWet * film_; rough = mix(rough, mix(0.30 + 0.10 * grit, 0.07, pool), uWet); N = normalize(mix(N, G, uWet * mix(0.45, 0.97, pool)));
+        if (close > 0.0 && uHi > 0.5) { vec2 q = vW.xz * 5.5, id = floor(q), f = fract(q) - 0.5; float r = hash(id), u = fract(uTime * 1.7 + r * 7.0), l = length(f - (vec2(r, fract(r * 57.0)) - 0.5) * 0.4), w = sin((l - u * 0.42) * 46.0) * (1.0 - smoothstep(0.0, 0.07, abs(l - u * 0.42))) * (1.0 - u); N = normalize(N + vec3(f.x, 0.0, f.y) * w * 0.9 * close * (0.35 + 0.65 * pool) * uWet); } } }
+#endif
+  }
 #endif
 #ifndef SPLAT
   // Years of weather on the walls: rain streaks, sun-bleached and repainted areas, splash dirt along the foot.
@@ -513,7 +524,7 @@ export function skyMat() {
     vec3 q = n * 190.0, id = floor(q), f = fract(q) - 0.5; float r = hash(id.xy + id.z * 7.13); c += vec3(0.85, 0.92, 1.0) * step(0.985, r) * smoothstep(0.30, 0.0, length(f)) * (0.25 + 1.5 * fract(r * 913.0)) * smoothstep(0.03, 0.35, n.y);
     vec3 e = normalize(cross(uSun, vec3(0.0, 1.0, 0.0))), u = cross(e, uSun); vec2 p = vec2(dot(n, e), dot(n, u)) / 0.052; float d2 = dot(p, p); if (g > 0.9 && d2 < 1.1) { float sea = smoothstep(0.42, 0.62, noise(p * 2.1 + 4.0) * 0.65 + noise(p * 5.3 + 9.0) * 0.35), pit = noise(p * 17.0); float limb = sqrt(max(0.0, 1.0 - d2)); c = mix(c, vec3(1.0, 0.95, 0.84) * (1.45 - 0.62 * sea) * (0.88 + 0.2 * pit) * (0.55 + 0.45 * limb) * 1.5, smoothstep(1.02, 0.97, d2)); }
     c += vec3(0.55, 0.62, 0.78) * (pow(g, 260.0) * 0.16 + pow(g, 40.0) * 0.05); }
-  else c += uSunCol * (smoothstep(0.99965, 0.99988, g) * 26.0 * (1.0 - uSnow) + pow(g, 900.0) * 2.6 * (1.0 - uSnow) + pow(g, 60.0) * 0.16 * (1.0 - 0.8 * uSnow)); float e = uHaze; gl_FragColor = finish(c, cameraPosition + n * 0.01, 1.0, 0.0); }`,
+  else c += uSunCol * (smoothstep(0.99965, 0.99988, g) * 26.0 * (1.0 - uSnow) + pow(g, 900.0) * 2.6 * (1.0 - uSnow) + pow(g, 60.0) * 0.16 * (1.0 - 0.8 * uSnow)) * (1.0 - 0.93 * uWet); float e = uHaze; gl_FragColor = finish(c, cameraPosition + n * 0.01, 1.0, 0.0); }`,
   });
 }
 export function waterMat() {

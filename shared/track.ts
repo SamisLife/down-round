@@ -1,6 +1,7 @@
 // The rideable street: a real centreline with width and height, plus everything you can hit.
 import type { Hill } from './hill.ts';
 import { PLAIN, course, type Course, type Draw, type MovingCar, type Ramp } from './course.ts';
+import { METEOR, QUAKE, WET, storm } from './storm.ts';
 
 export interface Loc {
   s: number;
@@ -28,6 +29,9 @@ export function rampAt(ramps: Ramp[], s: number, d: number): number {
   return 0;
 }
 
+/** Metres at which a wary bear sees you, and the seconds it takes to step across. */
+const NOTICE = 34,
+  STEP = 1.1;
 export interface Post {
   s: number;
   d: number;
@@ -80,6 +84,10 @@ export class Track {
   set(draw: Draw) {
     const c = (this.course = course(this.hill.meta, draw));
     this.draw = draw;
+    if (draw.mode === 'hard' && c.startups) {
+      c.storm = storm(c, draw);
+      if (c.storm.rain) c.grip *= WET;
+    }
     this.start = c.start;
     this.finish = c.finish;
     this.ramps = c.ramps;
@@ -235,8 +243,16 @@ export class Track {
         u = t + c.look * 1.7,
         T = go + halt,
         far = (q: number) => {
-          const k = Math.min(1, (q % T) / go);
-          return c.v * go * (Math.floor(q / T) + k * k * (3 - 2 * k));
+          const k = Math.min(1, (q % T) / go),
+            /* away in a fifth of the time, and from full speed to nothing in a twelfth */ top = 1 / 0.86,
+            f = !c.sudden
+              ? k * k * (3 - 2 * k)
+              : k < 0.2
+                ? (top * k * k) / 0.4
+                : k < 0.92
+                  ? top * (k - 0.1)
+                  : 1 - (top * (1 - k) ** 2) / 0.16;
+          return c.v * go * (Math.floor(q / T) + f);
         };
       return clamp(c.s0 + far(u) - far(c.look * 1.7), c.min, c.max);
     }
@@ -256,7 +272,45 @@ export class Track {
       return d + (Math.sign(c.d) * 7.7 - d) * k * k * (3 - 2 * k);
     }
     if (c.wave) return c.d + c.sway! * Math.sin((this.carAt(c, t) / c.wave + c.look * 0.37) * 6.2832);
-    return c.sway ? c.d + c.sway * Math.sin((t / c.beat! + c.look * 0.37) * 6.2832) : c.d;
+    const d = c.sway ? c.d + c.sway * Math.sin((t / c.beat! + c.look * 0.37) * 6.2832) : c.d;
+    if (!c.seen || t < c.seen.t) return d;
+    const k = Math.min(1, (t - c.seen.t) / STEP);
+    return d + (c.seen.d - d) * k * k * (3 - 2 * k);
+  }
+  /** You at this spot: a wary bear ahead makes up its mind, once, and early enough for you to go round the other side. */
+  notice(s: number, d: number, t: number, v = 15) {
+    const W = this.course.storm;
+    if (W) {
+      for (const m of W.meteors)
+        if (!m.fell && m.s - s > 5 && m.s - s < Math.max(7, v) * METEOR.lead)
+          m.fell = { t: t + METEOR.fall, d: clamp(d, -2.3, 2.3) };
+      for (const q of W.cracks) if (q.open === undefined && q.s - s > 0 && q.s - s < QUAKE.from) q.open = t;
+    }
+    for (const c of this.moving) {
+      if (!c.wary || c.seen) continue;
+      const gap = this.carAt(c, t) - s;
+      if (gap < 4 || gap > NOTICE) continue;
+      const from = this.carD(c, t);
+      c.seen = { t, d: from + clamp(clamp(d, -2.4, 2.4) - from, -2.2, 2.2) };
+    }
+  }
+  /** Nobody has been here yet. */
+  forget() {
+    for (const c of this.moving) delete c.seen;
+    for (const m of this.course.storm?.meteors ?? []) delete m.fell;
+    for (const q of this.course.storm?.cracks ?? []) delete q.open;
+  }
+  /** What the street did on one ride, to put back later: watching a friend, it does something else. */
+  memory() {
+    const seen = this.moving.map((c) => c.seen),
+      W = this.course.storm,
+      fell = W?.meteors.map((m) => m.fell),
+      open = W?.cracks.map((q) => q.open);
+    return () => {
+      this.moving.forEach((c, i) => (c.seen = seen[i]));
+      W?.meteors.forEach((m, i) => (m.fell = fell![i]));
+      W?.cracks.forEach((q, i) => (q.open = open![i]));
+    };
   }
   /** The bot's place in the lane, blended between the points in the course. */
   aim(s: number) {

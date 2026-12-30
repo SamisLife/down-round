@@ -1,7 +1,7 @@
 // Tricks to try on the way, for the fun of it. Three are open on each ride. Each pays a bonus the moment it is done, and makes room for the next one on the ride after.
 // Say what a rider can see coming: the sign beside the ramp or what is painted on it. The names of the moves ("Hockey stick growth") only come up after landing.
 // Nothing goes in here that happens by itself: the big ramps are all on the natural line, and whoever finishes has been through the bell. tests/levels.test.ts rides every level to make sure.
-import { board, type Level } from '../shared/course.ts';
+import { board, type Level, type Mode } from '../shared/course.ts';
 import { revalued } from '../shared/money.ts';
 /** `value`: what the run is worth in dollars, after the headline has had its way with it. */
 export interface Tally {
@@ -15,6 +15,8 @@ export interface Tally {
   /** Percent of the company you still own. */
   own?: number;
 }
+/** Matches, each difficulty for itself: a dollar is not worth the same on all of them. */
+type Match = 'match' | `match-${Mode}`;
 /** What a goal adds to the score: a third more valuation. */
 export const BONUS = 250;
 /** `move`: what has to come together in one jump. `of`: how often in one run. */
@@ -131,7 +133,7 @@ const ALL: Record<Level, Goal[]> = {
   },
   KEY = (l: Level) => `hb-goals-${board(l)}`,
   TOP = (l: Level) => `hb-score-${board(l)}`,
-  RICH = (k: Level | 'match') => `hb-worth-${k === 'match' ? k : board(k)}`;
+  RICH = (k: Level | Match) => `hb-worth-${typeof k === 'string' ? k : board(k)}`;
 /** How often it was done. "Over 2 Dashers" are two. */
 const count = (g: Goal, t: Tally) => {
   let n = 0;
@@ -207,7 +209,7 @@ export const goals = {
     return false;
   },
   /** The highest valuation on this device, for a level or at the end of a match. Returns the one before this, or 0. */
-  worth(k: Level | 'match', v: number, was = 0) {
+  worth(k: Level | Match, v: number, was = 0) {
     settle();
     try {
       const b = Math.max(was, Number(localStorage.getItem(RICH(k)) ?? 0) || 0);

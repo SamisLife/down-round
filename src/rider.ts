@@ -227,7 +227,15 @@ export class Rider {
 
   constructor(
     color: string,
-    o: { ghost?: boolean; name?: string; hero?: boolean; partner?: Partner; friend?: boolean; fine?: boolean } = {},
+    o: {
+      ghost?: boolean;
+      name?: string;
+      hero?: boolean;
+      partner?: Partner;
+      friend?: boolean;
+      fine?: boolean;
+      gold?: boolean;
+    } = {},
   ) {
     const w = (this.who = o.partner ?? null);
     geos ??= buildBike(people!.joints.head);
@@ -250,7 +258,7 @@ export class Rider {
         this.mats.push(m);
         return m;
       },
-      paint = mk(deep),
+      paint = mk(o.gold ? '#f2a90a' : deep),
       kit = mk('kit'),
       lid = mk(color),
       g = geos,

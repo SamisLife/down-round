@@ -3,7 +3,7 @@
 import { Sim } from './physics.ts';
 import { drive, type BotSkill } from './bot.ts';
 import { YOU_ID } from './pack.ts';
-import type { Pitch } from './course.ts';
+import type { Mode, Pitch } from './course.ts';
 import type { Track } from './track.ts';
 
 const SKILL: BotSkill = { grip: 7.8, look: 0.46, tuck: true },
@@ -30,6 +30,11 @@ export interface Suit {
 }
 /** Seconds beside you before a pushy one swerves, how fast they come across, and how long anyone keeps it up. */
 export const PUSH = { wait: 0.9, rate: 1.6, stay: 3.2, reach: 1.05, brakes: 3.5 };
+const PUSHY: Record<Mode, typeof PUSH> = {
+  easy: { ...PUSH, wait: 1.5, rate: 1.0 },
+  medium: PUSH,
+  hard: { ...PUSH, wait: 0.7, rate: 2.0 },
+};
 
 export class Chasers {
   readonly riders: Sim[];
@@ -57,6 +62,7 @@ export class Chasers {
   step(you: Sim) {
     const tr = this.track,
       S = tr.course.startups!,
+      push = PUSHY[tr.draw.mode ?? 'medium'],
       P = S.pitches ?? [],
       t = you.t,
       y = you.loc,
@@ -117,23 +123,23 @@ export class Chasers {
           to = q.to;
         } else {
           want = 1.1;
-          if (u > PUSH.wait && !tight)
+          if (u > push.wait && !tight)
             /* nobody pushes you into a parked car */ q.to += clamp(
-              clamp(y.d + q.side * (PUSH.reach - 0.2), -park, park) - q.to,
-              -PUSH.rate * TICK,
-              PUSH.rate * TICK,
+              clamp(y.d + q.side * (push.reach - 0.2), -park, park) - q.to,
+              -push.rate * TICK,
+              push.rate * TICK,
             );
           to = q.to;
         }
         const near =
           lead > -1 &&
           lead < 2.7 &&
-          Math.abs(off) < (q.p!.good ? 1.95 : PUSH.reach) &&
+          Math.abs(off) < (q.p!.good ? 1.95 : push.reach) &&
           you.y - r.y - tr.grade(y.s) * -lead < (q.p!.good ? 1.7 : 0.95);
-        if (near && !this.quiet && !you.crash && !you.finished && (q.p!.good || u > PUSH.wait * 0.6)) {
+        if (near && !this.quiet && !you.crash && !you.finished && (q.p!.good || u > push.wait * 0.6)) {
           you.sign(q.p!.good, q.p!.terms);
           stop(true);
-        } else if (u > PUSH.stay || s > end + 14 || you.crash > 0) stop(false);
+        } else if (u > push.stay || s > end + 14 || you.crash > 0) stop(false);
       } else if (q.phase === 'leave') {
         want = -14;
         to = clamp(y.d + (Math.sign(off) || q.side) * 2.6, -park, park);
@@ -153,7 +159,7 @@ export class Chasers {
       // Being an investor means always having a little more in the tank: they make up ground faster than legs could.
       const fast = clamp(you.v + (want - lead) * (q.phase === 'pitch' ? 1.4 : 0.75), 3, 27);
       if (!r.air && !r.crash)
-        r.v += clamp(fast - r.v, -(q.phase === 'pitch' && !q.p!.good ? PUSH.brakes : 8) * TICK, 9 * TICK); // brake hard and a pushy one sails past
+        r.v += clamp(fast - r.v, -(q.phase === 'pitch' && !q.p!.good ? push.brakes : 8) * TICK, 9 * TICK); // brake hard and a pushy one sails past
       k.tuck = r.v > 12;
       k.brake = false;
       r.step(k);

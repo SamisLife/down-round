@@ -350,7 +350,13 @@ export function start(o: { port?: number; data?: string | null; dist?: string; h
       return;
     }
     wss.handleUpgrade(q, sock, head, (ws) =>
-      rooms.join(code, ws, u.searchParams.get('name') ?? '', u.searchParams.get('seat') ?? ''),
+      rooms.join(
+        code,
+        ws,
+        u.searchParams.get('name') ?? '',
+        u.searchParams.get('seat') ?? '',
+        u.searchParams.has('gold'),
+      ),
     );
   });
   return new Promise<{ port: number; close: () => Promise<void> }>((ok) =>

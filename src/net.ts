@@ -1,7 +1,7 @@
 // Talks to the server. Every call fails soft: the game works fully offline, minus the shared leaderboard.
 import { decodeGhost, encodeGhost, fromB64, toB64, type Ghost } from '../shared/ghost.ts';
 import { COURSE } from '../shared/physics.ts';
-import { LEVELS, board, type Level, type News } from '../shared/course.ts';
+import { LEVELS, board, modeFrom, type Level, type Mode, type News } from '../shared/course.ts';
 
 export interface Challenge {
   id: string | null;
@@ -113,6 +113,13 @@ export const me = {
     if (l <= LEVELS.length && l > (Number(store.get('hb-level')) || 1)) store.set('hb-level', String(l));
     return me.level > was;
   },
+  /** Finished all five levels of a match on hard: yours to keep. */
+  get gold() {
+    return !!store.get('hb-gold');
+  },
+  earn() {
+    store.set('hb-gold', '1');
+  },
   /** The last headline, so that you never get the same one twice running. Null before your first run. */
   get news() {
     return store.get('hb-news') as News | null;
@@ -196,11 +203,15 @@ export interface Peer {
   total: number;
   ready: boolean;
   wins: number;
+  gold: boolean;
   away: boolean;
 }
 export interface RoomState {
   code: string;
   level: Level;
+  /** How hard this match is, and what the host has picked for the next one. */
+  mode: Mode;
+  want: Mode;
   /** Settles everything random in this level, for somebody who only looks on. */
   seed: number;
   you: number;
@@ -216,8 +227,15 @@ export interface RoomState {
 export class Room {
   state: RoomState | null = null;
   onState: (s: RoomState) => void = () => {};
-  onCount: (start: { ms: number; lane: number; of: number; level: Level; seed: number; base: number }) => void =
-    () => {};
+  onCount: (start: {
+    ms: number;
+    lane: number;
+    of: number;
+    level: Level;
+    mode: Mode;
+    seed: number;
+    base: number;
+  }) => void = () => {};
   /** The line dropped, and is back. */
   onLine: (up: boolean) => void = () => {};
   /** Where everybody is, and the investors after those who have any. */
@@ -238,7 +256,7 @@ export class Room {
   }
   private open() {
     const ws = (this.ws = new WebSocket(
-      `${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/ws?room=${this.code}&name=${encodeURIComponent(me.name)}&seat=${me.seat}`,
+      `${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/ws?room=${this.code}&name=${encodeURIComponent(me.name)}&seat=${me.seat}${me.gold ? '&gold' : ''}`,
     ));
     ws.onopen = () => {
       if (this.down) this.onLine(true);
@@ -257,6 +275,7 @@ export class Room {
           lane: m.lane,
           of: Number(m.of) || 1,
           level: isLevel(m.level),
+          mode: modeFrom(m.mode),
           seed: Number(m.seed) || 1,
           base: Number(m.base) || 0,
         });

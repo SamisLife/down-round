@@ -2,9 +2,12 @@ import type { WebGLRenderer } from 'three';
 import type { Input, Sim } from '../shared/physics.ts';
 import type { Pack } from '../shared/pack.ts';
 import { Chasers } from '../shared/investors.ts';
+import { REVEAL } from '../shared/course.ts';
 import { QUESTIONS, STRIKES } from '../shared/questions.ts';
 import { first, pictured, portrait, type Partner } from './partners.ts';
 import { ui, type Skill, type State } from './ui.ts';
+
+const LOOK = (touch: boolean) => `old ${touch ? 'the eye' : 'Q'} to look behind you`;
 
 export class Guidance {
   gradedUntil = 0;
@@ -30,12 +33,13 @@ export class Guidance {
     gate.doors.forEach((d, k) => {
       if (Math.abs(d - sim.loc.d) < Math.abs(gate.doors[lane] - sim.loc.d)) lane = k;
     });
+    const shut = sim.track.draw.mode === 'hard' && !answer && gate.s - sim.loc.s > REVEAL;
     ui.quiz({
-      key: `${index}${seed}${mood}${!!face}`,
+      key: `${index}${seed}${mood}${!!face}${shut}`,
       name: who ? first(who) : 'Question',
       face,
       ask: question.ask,
-      say: gate.order.map((k) => question.say[k]),
+      say: gate.order.map((k) => (shut ? '?' : question.say[k])),
       lane: answer ? answer.door : lane,
       right: answer ? gate.right : -1,
       left: STRIKES - sim.wrong,
@@ -80,10 +84,15 @@ export class Guidance {
     }
     if (after && !known.back && !sim.air && this.told < 5) {
       this.told += 1 / 60;
-      ui.hint(touch ? 'Hold the eye to look behind you' : 'Hold C to look behind you');
+      ui.hint(`H${LOOK(touch)}`);
       return;
     }
     ui.hint('');
+  }
+
+  /** While a match counts down: something you would not find out by yourself. Before every match, and before every level until you have tried it. */
+  tip(level: number, touch: boolean) {
+    ui.hint(level === 1 || !this.known.back ? `Tip: h${LOOK(touch)}` : '');
   }
 
   /** Seconds the hint about looking behind has been up. */

@@ -11,9 +11,11 @@ import {
   newsOf,
   popAt,
   type Level,
+  type Mode,
   type News,
 } from '../shared/course.ts';
 import { QUESTIONS, STRIKES } from '../shared/questions.ts';
+import { careful } from './careful.ts';
 import { Sim } from '../shared/physics.ts';
 import { drive } from '../shared/bot.ts';
 import { Pack } from '../shared/pack.ts';
@@ -742,4 +744,26 @@ test('letters for going public, and for the ways of not quite getting there', as
     for (const k of [0, 0.4, 0.9]) all.push(rejection('Sam', why, { value: 9e5, mph: 31 }, k));
   }
   for (const m of all) for (const p of [m.subject, ...m.body]) assert.ok(p && !/—|undefined|NaN/.test(p), p);
+});
+test('hard is new on every level and can be ridden down; medium is the street as it was', () => {
+  for (const level of LEVELS) {
+    const of = (mode?: Mode) => course(base.hill.meta, { level, news: '', seed: 3, mode });
+    assert.deepEqual(of('medium'), of());
+    const n = (c: ReturnType<typeof of>) => c.moving.filter((q) => q.scooter).length;
+    assert.ok(n(of('easy')) < n(of()) && n(of()) < n(of('hard')), `level ${level}`);
+    // In a match you get up again. Even so, somebody careful gets down without a scratch, storm and all.
+    const t = at(level),
+      falls: string[] = [];
+    let clean = false;
+    for (const seed of [1, 2, 3]) {
+      t.set({ level, news: '', seed, mode: 'hard' });
+      assert.ok(t.course.storm!.meteors.length > 1, `level ${level}, seed ${seed}: asteroids`);
+      const s = new Sim(t);
+      s.final = true;
+      careful(s);
+      if ((clean = !!s.finished)) break;
+      falls.push(`${s.why} at ${s.loc.s.toFixed(0)}`);
+    }
+    assert.ok(clean, `level ${level} on hard: ${falls}`);
+  }
 });

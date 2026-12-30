@@ -150,7 +150,20 @@ async function live() {
   await b.until(() => /Warming up/.test(document.querySelector('#peers').textContent));
   assert.equal(await text(b, 'roomGo'), 'Sami W starts the match');
   ok('the host rides about until a friend is there');
+  // The host picks how hard it is, for both of them.
+  const picked = (g) => g.page.$eval('#roomMode [aria-pressed=true]', (e) => e.textContent);
+  assert.equal(await b.page.$eval('#mode-hard', (e) => e.disabled), true);
+  assert.equal(await picked(b), 'Medium');
+  await a.page.evaluate(() => document.querySelector('#mode-hard').click());
+  await b.until(() => document.querySelector('#mode-hard').getAttribute('aria-pressed') === 'true', 3000);
+  assert.equal(await picked(a), 'Hard');
+  // The rest of this match goes by the book, on the street everybody knows.
+  await a.page.evaluate(() => document.querySelector('#mode-medium').click());
+  await b.until(() => window.game.track.draw.mode === 'medium' && !window.game.track.course.storm, 3000);
   await a.page.keyboard.press('Enter');
+  await b.until(() => window.game.debug.state === 'count', 4000);
+  assert.equal(await text(b, 'hint'), 'Tip: hold Q to look behind you');
+  assert.equal(await b.page.$eval('#hint', (e) => e.classList.contains('on')), true);
   await Promise.all([a, b].map((g) => g.until(() => window.game.debug.state === 'race', 9000)));
   await sleep(2500);
   const [x, y] = await Promise.all([a.dbg(), b.dbg()]);
@@ -167,14 +180,14 @@ async function live() {
       return -(e[8] * at.tx + e[10] * at.tz);
     });
   await a.page.evaluate(() => (window.game.auto = false));
-  await a.page.keyboard.down('c');
+  await a.page.keyboard.down('q');
   await sleep(150);
   const back = await facing();
-  await a.page.keyboard.up('c');
+  await a.page.keyboard.up('q');
   await sleep(150);
   assert.ok(back < -0.7 && (await facing()) > 0.7, `${back}`);
   await a.page.evaluate(() => (window.game.auto = true));
-  ok('hold C to look behind you');
+  ok('hold Q to look behind you, as the countdown says');
   // A hard push from a friend: down, and it says who did it.
   await b.until(() => window.game.sim.t > 4.3, 4000);
   await b.page.evaluate(() => (window.game.sim.score = 3000));
@@ -260,6 +273,12 @@ async function finale() {
     list = (g) => g.page.$$eval('#peers b', (e) => e.map((q) => q.textContent).sort()),
     all = (f, ms, ...v) => Promise.all(two.map((g) => g.until(f, ms, ...v)));
   await all(() => window.game?.room?.state?.players.length === 2 && window.game.debug.state === 'lobby', 15000);
+  await all(
+    () =>
+      window.game.you.group.position.lengthSq() > 0 &&
+      [...window.game.peers.values()][0].rider.group.position.lengthSq() > 0,
+    4000,
+  ); // drawn once
   // Beside each other on the line, and the camera down there with them.
   const [high, apart] = await a.page.evaluate(() => {
     const G = window.game,
@@ -343,6 +362,84 @@ async function finale() {
     [1, false, true],
   );
   ok('a rematch puts the stage away');
+  assert.deepEqual([...a.errors, ...b.errors], []);
+  Rooms.prototype.join = join;
+  await Promise.all(two.map((g) => g.browser.close()));
+  await s.close();
+}
+/** A match in a down market: the same storm for both, a bell in the dry, and a gold bike at the end of it. */
+async function hard() {
+  const join = Rooms.prototype.join;
+  let room;
+  Rooms.prototype.join = function (code, ...rest) {
+    join.call(this, code, ...rest);
+    if (code === 'STORM') room = this.rooms.get(code);
+  };
+  const s = await serve({ port: 0, data: null, hurry: true }),
+    two = await Promise.all([0, 1].map(() => open({ url: `http://localhost:${s.port}/?debug&room=STORM` }))),
+    [a, b] = two,
+    all = (f, ms, ...v) => Promise.all(two.map((g) => g.until(f, ms, ...v))),
+    both = (f) => Promise.all(two.map((g) => g.page.evaluate(f)));
+  await all(() => window.game?.room?.state?.players.length === 2 && window.game.debug.state === 'lobby', 15000);
+  await both(() => document.querySelector('#mode-hard').click()); // only the host's counts
+  await all(() => window.game.room.state.mode === 'hard' && !!window.game.track.course.storm, 3000);
+  await both(() => window.game.hosting && window.game.press());
+  await all(() => window.game.debug.state === 'race', 12000);
+  const street = () => {
+    const { draw, moving, course } = window.game.track,
+      W = course.storm;
+    return JSON.stringify([
+      draw,
+      moving,
+      W.rain,
+      W.meteors.map((m) => m.s),
+      W.floods,
+      W.gusts,
+      W.cracks.map((q) => q.s),
+    ]);
+  };
+  const [x, y] = await both(street);
+  assert.equal(x, y);
+  assert.ok(x.includes('"wrong":true'));
+  ok('hard: the same storm for everybody');
+  // An asteroid comes down where you are heading, and the picture of it raises no error.
+  await a.page.evaluate(() => {
+    const G = window.game,
+      m = G.track.course.storm.meteors[0];
+    G.auto = true;
+    for (let n = 0; n < 900 && !m.fell; n++) {
+      G.warp(G.sim.t + 0.05);
+      G.sim.grace = 9;
+    }
+  });
+  await sleep(1900);
+  assert.ok(await a.page.evaluate(() => window.game.sim.t > window.game.track.course.storm.meteors[0].fell.t));
+  const end = () => {
+    const G = window.game;
+    G.done = { k: 'fin', t: 40, p: 3000, f: 0, at: performance.now() };
+    G.run = { time: 40, frames: G.rec.frames };
+    G.report();
+    G.coast = 0.2;
+    G.state = 'coast';
+  };
+  await both(end);
+  await all(() => window.game.room.state.phase === 'break', 5000);
+  room.level = 4;
+  for (const q of room.players.values()) {
+    assert.equal(q.hard, 1);
+    q.hard = 4;
+  }
+  await both(() => window.game.room.send({ k: 'ready' }));
+  await all(() => window.game.debug.state === 'race' && window.game.level === 5, 15000);
+  await sleep(300);
+  await both(end);
+  await all(() => window.game.debug.state === 'stage', 8000);
+  assert.deepEqual(await b.page.evaluate(() => [window.game.storm.o.visible, window.game.world.root.visible]), [
+    false,
+    true,
+  ]);
+  await all(() => localStorage.getItem('hb-gold') === '1', 12000);
+  ok('all five on hard: the sky clears for the bell, and the bike is gold');
   assert.deepEqual([...a.errors, ...b.errors], []);
   Rooms.prototype.join = join;
   await Promise.all(two.map((g) => g.browser.close()));
@@ -1245,7 +1342,7 @@ let bad = 0;
 for (const r of [
   ...(await group(solo, live, phone, offline)),
   ...(await group(startups, letters, tasks, finale)),
-  ...(await group(levels, rejects)),
+  ...(await group(levels, rejects, hard)),
   ...(await group(onward, lessons, fresh)),
 ])
   if (r.status === 'rejected') {

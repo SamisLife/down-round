@@ -1,8 +1,8 @@
 import type { Task } from './goals.ts';
 import { clock } from '../shared/money.ts';
 import type { BoardRow, RoomState } from './net.ts';
-import { LEVEL, money, worth, type Letter } from './place.ts';
-import { LEVELS, type Level } from '../shared/course.ts';
+import { LEVEL, money, worth, type Letter, MODE } from './place.ts';
+import { LEVELS, MODES, type Level, type Mode } from '../shared/course.ts';
 import { MIN_PLAYERS, SPREAD, nextLevel, points, weight } from '../shared/match.ts';
 export const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 export { clock };
@@ -67,6 +67,7 @@ const el = (html: string) => {
 export const ui = {
   /** What the headline does to every dollar on screen. */
   rate: 1,
+  /** In a match: what a dollar is worth on this difficulty. */ pays: 1,
   /** In a match: the points you came into this level with, and how much this level counts. */
   held: null as { base: number; level: Level } | null,
   stake(base: number | null, level: Level = 1) {
@@ -123,7 +124,7 @@ export const ui = {
   },
   /** What a score is worth on screen. */
   value(score: number) {
-    return ui.held ? worth((ui.held.base + score * weight(ui.held.level)) / SPREAD) : worth(score) * ui.rate;
+    return ui.held ? worth((ui.held.base + score * weight(ui.held.level)) / SPREAD) * ui.pays : worth(score) * ui.rate;
   },
   /** The valuation of the friend you are watching. */
   money(score: number) {
@@ -277,7 +278,7 @@ export const ui = {
   crew(
     list: { name: string; face: HTMLCanvasElement | null }[],
     head = '',
-    line = 'Your YC partners today. One fall and it’s over',
+    line = list.length ? 'Your YC partners today. One fall and it’s over' : '',
     paper: { head: string; sub: string } | null = null,
   ) {
     const e = $('crew');
@@ -304,7 +305,7 @@ export const ui = {
     const h = document.createElement('h2');
     h.textContent = head;
     e.prepend(h);
-    if (list.length) {
+    if (line) {
       const p = document.createElement('p');
       p.textContent = line;
       e.append(p);
@@ -633,6 +634,17 @@ export const ui = {
   rung() {
     $('lobby').classList.remove('wait');
   },
+  /** How hard the next match is. Everybody sees it, the host picks it. */
+  modes(now: Mode, yours: boolean, on: boolean) {
+    $('roomMode').hidden = !on;
+    if (!on) return;
+    for (const m of MODES) {
+      const b = $<HTMLButtonElement>(`mode-${m}`);
+      b.disabled = !yours;
+      b.setAttribute('aria-pressed', String(m === now));
+    }
+    text('modeLine', MODE[now].line + (now === 'hard' ? ' Finish all five for a gold bike.' : ''));
+  },
   /** Everybody in the match. `live`: how somebody still riding is doing right now. `typed`: the name you are still writing. `best`: no match of yours ended higher. */
   room(
     s: RoomState,
@@ -649,7 +661,7 @@ export const ui = {
       lobby = s.phase === 'lobby',
       few = here.length < MIN_PLAYERS,
       names = (l: { name: string }[]) => (l.length > 2 ? `${l.length} friends` : l.map((p) => p.name).join(' and ')),
-      worthOf = (pts: number) => worth(pts / SPREAD);
+      worthOf = (pts: number) => worth(pts / SPREAD) * ui.pays;
     const rows = s.players.map((p) => {
       const on = s.phase === 'race' && p.racing && !p.fin && !p.out,
         l = on || lobby ? live(p.id) : null,
@@ -699,7 +711,7 @@ export const ui = {
         go = `${off ? `Waiting for ${names(others.filter((p) => !p.ready))}` : 'Rematch'}${secs}`;
       }
     } else {
-      title = `Level ${s.level} of ${LEVELS.length}`;
+      title = `Level ${s.level} of ${LEVELS.length}${s.mode === 'medium' ? '' : `, ${MODE[s.mode].name}`}`;
       const late = !mine?.racing && s.phase === 'race';
       line = late
         ? 'You are in from the next level.'
@@ -722,6 +734,7 @@ export const ui = {
     const b = $<HTMLButtonElement>('roomGo');
     text('roomGo', go);
     b.disabled = off;
+    ui.modes(s.want, s.host === s.you, lobby || (s.phase === 'final' && !few));
     $('roomNick').hidden = !lobby;
     $('roomWarm').hidden = !lobby;
     $('roomWatch').hidden = s.phase !== 'race' || !riding.length;

@@ -1,8 +1,9 @@
 // Every word on the page that belongs to 20th Street: names, prices, and the emails.
-import type { HillId, Level, News } from '../shared/course.ts';
+import type { HillId, Level, Mode, News } from '../shared/course.ts';
 import { board } from '../shared/course.ts';
 import { beyond, money } from '../shared/money.ts';
 import type { Why } from '../shared/physics.ts';
+import type { Storm } from '../shared/storm.ts';
 import type { Tally } from './goals.ts';
 
 export const HILL: HillId = '20th';
@@ -24,6 +25,25 @@ export const LEVEL: Record<Level, { name: string; dare: string; where: string }>
   4: { name: 'Series A', dare: 'Sign green, dodge red, mind the fog', where: 'through the fog to my Series A' },
   5: { name: 'IPO', dare: 'Night ride. Jump the bears, ring the bell', where: 'down the stock chart to my IPO' },
 };
+/** How hard a match is: what it is called, and what the lobby says about it. */
+export const MODE: Record<Mode, { name: string; line: string }> = {
+  easy: { name: 'Easy', line: 'Friends and family round. Quieter streets, politer investors, smaller valuations.' },
+  medium: { name: 'Medium', line: 'Seed round. The street you know.' },
+  hard: {
+    name: 'Hard',
+    line: 'Down market. Rain, floods, earthquakes and asteroids. Pays 1.5 times as much.',
+  },
+};
+/** On hard, said while it counts down: fair warning. The first word is what falls, `storm` names the rest. */
+const TWIST: Record<Level, string> = {
+  1: 'a wrong-way Dasher',
+  2: 'answers that show up late',
+  3: 'whales that brake for nothing',
+  4: 'green sheets with fine print',
+  5: 'bears that see you coming',
+};
+export const twist = (l: Level, w?: Storm) =>
+  `Asteroids, ${[...(w?.floods.length ? ['a flood'] : []), ...(w?.cracks.length ? ['an earthquake'] : []), ...(w?.gusts.length ? ['crosswinds'] : [])].slice(0, 2).join(', ')} and ${TWIST[l]}`;
 /** The front page of the day, and what it does to your ride. */
 export const PAPER: Record<Exclude<News, ''>, { head: string; sub: (l: Level) => string }> = {
   winter: {
@@ -583,6 +603,47 @@ const FALLS: Record<
         `It said to sell. You were worth ${v} at the time.`,
       ],
       ['A red candle means the price closed lower than it opened.', 'So did you.'],
+    ],
+  },
+  meteor: {
+    subject: 'An act of God',
+    mood: 'meh',
+    reason: 'Hit by an asteroid',
+    pop: 'Extinct!',
+    own: 'was hit by an asteroid',
+    tip: 'When a red ring lights up on the road, be somewhere else.',
+    say: (mph, v) => [
+      [
+        `An asteroid hit 20th Street at forty thousand miles an hour. You hit the asteroid at ${mph}.`,
+        'We checked our notes. Under “What could kill the company?” you had written “competitors”.',
+      ],
+      [
+        'The dinosaurs also had product-market fit.',
+        `You were worth ${v} when it landed. Your insurance does not cover space.`,
+      ],
+      ['We tell founders to aim for the stars.', 'We should have mentioned that they aim back.'],
+    ],
+  },
+  quake: {
+    subject: 'You were disrupted',
+    mood: 'meh',
+    reason: 'Rode into an earthquake',
+    pop: 'Disrupted!',
+    own: 'was disrupted by an earthquake',
+    tip: 'Jump over the crack, or ride round the end of it.',
+    say: (mph, v) => [
+      [
+        `You said you would find a gap in the market. You found it at ${mph}, front wheel first.`,
+        'The city says it will be filled by spring.',
+      ],
+      [
+        'For years you told us you were moving the ground under the incumbents.',
+        'It turns out that was the San Andreas Fault.',
+      ],
+      [
+        `The ground opened at a valuation of ${v}.`,
+        'It was a small earthquake. Several people in the office thought it was a launch.',
+      ],
     ],
   },
   desk: {

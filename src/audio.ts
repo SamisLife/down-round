@@ -450,6 +450,64 @@ export class Sound {
     this.hit(300, 0.25, 0.9);
     this.clang();
   }
+  private drops: GainNode | null = null;
+  /** Rain on a street and on a helmet, for as long as it is asked for. */
+  rain(k: number) {
+    const c = this.ctx;
+    if (!c || !this.out || (!k && !this.drops)) return;
+    if (!this.drops) {
+      this.drops = c.createGain();
+      this.drops.gain.value = 0;
+      for (const [f, q, g] of [
+        [5200, 0.5, 0.5],
+        [1300, 0.4, 0.32],
+      ]) {
+        const s = c.createBufferSource(),
+          b = c.createBiquadFilter(),
+          a = c.createGain();
+        s.buffer = this.noise;
+        s.loop = true;
+        s.playbackRate.value = f > 3000 ? 1 : 0.83;
+        b.type = 'bandpass';
+        b.frequency.value = f;
+        b.Q.value = q;
+        a.gain.value = g;
+        s.connect(b).connect(a).connect(this.drops);
+        s.start();
+      }
+      this.drops.connect(this.out);
+    }
+    const t = c.currentTime;
+    this.drops.gain.cancelScheduledValues(t);
+    this.drops.gain.setTargetAtTime(0.16 * k, t, 0.2);
+    this.drops.gain.setTargetAtTime(0, t + 0.8, 0.2); // never left sounding if the game stops drawing
+  }
+  /** Something very large on its way down, then arriving. */
+  falling(dur: number) {
+    this.tone(1500, dur, 0.1, 0, 'sawtooth', 190);
+    this.hit(900, dur, 0.5, 'bandpass', 0, dur * 0.85);
+  }
+  boom() {
+    this.tone(74, 1.5, 0.6, 0, 'sine', 24);
+    this.hit(210, 1.3, 1.1);
+    this.hit(1500, 0.35, 0.6, 'bandpass');
+    this.hit(620, 0.9, 0.3, 'bandpass', 0.12);
+  }
+  thunder(k = 1) {
+    this.hit(140, 2.6, 0.75 * k, 'lowpass', 0, 0.12);
+    this.hit(330, 0.9, 0.3 * k, 'lowpass', 0.25, 0.05);
+    this.hit(95, 2.2, 0.6 * k, 'lowpass', 0.7, 0.3);
+  }
+  /** The ground giving way. */
+  rumble() {
+    this.tone(41, 1.6, 0.5, 0, 'sine', 29);
+    this.hit(120, 1.7, 0.9, 'lowpass', 0, 0.08);
+    for (let i = 0; i < 6; i++) this.hit(700 + 500 * Math.random(), 0.12, 0.35, 'bandpass', 0.05 + i * 0.07);
+  }
+  splash() {
+    this.hit(900, 0.7, 0.8, 'bandpass', 0, 0.03);
+    this.hit(3600, 0.45, 0.35, 'highpass', 0.02, 0.05);
+  }
   private horn: { level: GainNode; bend: ConstantSourceNode } | null = null;
   /** The horn of a car whose alarm is going, held for as long as its lamps are lit. `k`: how loud it is from here. */
   honk(on: boolean, k: number) {

@@ -47,6 +47,7 @@ export interface Peer {
   rider: Rider;
   name: string;
   color: string;
+  gold: boolean;
   buf: number[][];
   /** Their clock minus ours, in seconds. */
   off: number | null;

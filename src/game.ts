@@ -47,14 +47,40 @@ import {
   type RoomState,
 } from './net.ts';
 import { $, clock, ui, type Feat, type State } from './ui.ts';
-import { LEVEL, PAPER, PLACE, email, fall, money, rejection, worth, type Crash, type Letter } from './place.ts';
+import {
+  LEVEL,
+  PAPER,
+  PLACE,
+  email,
+  fall,
+  money,
+  rejection,
+  worth,
+  type Crash,
+  type Letter,
+  MODE,
+  twist,
+} from './place.ts';
 import { Podium, BEEPS } from './world/podium.ts';
 import { RING, strikes } from './world/bell-motion.ts';
-import { LEVELS, board, newsOf, popAt, type Level, type News } from '../shared/course.ts';
+import {
+  LEVELS,
+  MODES,
+  PAYS,
+  board,
+  newsOf,
+  popAt,
+  type Level,
+  type Mode,
+  type MovingCar,
+  type News,
+} from '../shared/course.ts';
 import { LEVEL_WITH, MIN_PLAYERS, SPREAD, Splits, nextLevel, slot } from '../shared/match.ts';
 import { Guidance } from './guidance.ts';
 import { build, fetchBlob, fetchBytes, progress } from './loading.ts';
 import { Snow } from './world/snow.ts';
+import { Storm, type Bang } from './world/storm.ts';
+import { METEOR } from '../shared/storm.ts';
 import { Chat } from './chat.ts';
 import { Pack } from '../shared/pack.ts';
 import { Chasers } from '../shared/investors.ts';
@@ -158,6 +184,7 @@ export class Game {
   private peak = 0;
   private paces = new Map<Level, Ghost | null>();
   private snow = new Snow();
+  private storm = new Storm();
   private tracks = new Tracks();
   private chat = new Chat($('chat'));
   private guidance = new Guidance();
@@ -208,7 +235,7 @@ export class Game {
       (s, c) => {
         if (film) this.lens.prime(s, c);
       },
-      [this.snow.o, this.tracks.o],
+      [this.snow.o, this.tracks.o, ...this.storm.parts],
     );
     const shaded = shaders.rest((k) => progress('shaders', k));
     shaded.catch(() => {}); // reported where it is awaited, below
@@ -239,9 +266,10 @@ export class Game {
     this.lens.visibility = this.world.visibility;
     this.scene.matrixWorldAutoUpdate = true;
     this.chase = new Chase(this.cam, this.track);
-    this.chase.calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
+    this.chase.calm = this.storm.calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
     this.fx = new Fx(this.scene);
-    this.scene.add(this.snow.o, this.tracks.o);
+    this.scene.add(this.snow.o, this.tracks.o, this.storm.o);
+    this.storm.on = (e, at) => this.bang(e, at);
     this.ctl = new Controls(canvas);
     this.you = new Rider(YOU, { hero: true }).addTo(this.scene);
     this.challenge = ch.challenge;
@@ -338,7 +366,9 @@ export class Game {
               this.track,
               i,
               k,
-              this.scene.children.filter((o) => o !== this.world.root && o !== this.snow.o && o !== this.tracks.o),
+              this.scene.children.filter(
+                (o) => o !== this.world.root && o !== this.snow.o && o !== this.tracks.o && o !== this.storm.o,
+              ),
               this.quality.tier === 0,
               night,
             ),
@@ -403,6 +433,7 @@ export class Game {
     Rider.contact = t ? 0.55 : 1;
     this.world.quality(t);
     this.snow.quality(t);
+    this.storm.quality(t);
     this.fx.lineShare = [0.45, 0.75, 1][t];
   }
   private resize() {
@@ -610,11 +641,24 @@ export class Game {
     this.movers.length = n;
     this.props.update(time, this.movers, true);
   }
+  /** How hard the match is. Alone it is always medium. */
+  private mode: Mode = 'medium';
+  private play(m: Mode) {
+    const same = m === this.mode;
+    this.mode = m;
+    ui.pays = PAYS[m];
+    if (!same && this.state === 'lobby') this.lay('', 1);
+  }
+  /** What points come to in a match. */
+  private sum(points: number) {
+    return worth(points / SPREAD) * ui.pays;
+  }
   /** Lay the street out for one run. Only a change of level has to redraw the shadows. */
   private lay(news: News, seed: number) {
     this.news = news;
     this.seed = seed;
-    this.track.set({ level: this.level, news, seed });
+    this.mine = null;
+    this.track.set({ level: this.level, news, seed, mode: this.mode });
     if (this.world.yc!.show(this.level, news)) {
       this.world.freeze();
       this.sun.street();
@@ -627,6 +671,9 @@ export class Game {
     ui.rate = news === 'ai' ? 10 : news === 'down' ? 0.5 : 1;
     ui.bubble(news === 'ai');
     this.snow.o.visible = this.tracks.o.visible = this.fx.winter = news === 'winter';
+    this.storm.set(this.track);
+    this.fx.wet = !!this.track.course.storm?.rain;
+    this.told.clear();
   }
   /** Going on from the email: the next level, straight away. */
   private onward = () => {
@@ -814,12 +861,16 @@ export class Game {
         name: m.who.name,
         face: pictured(m.who, 'happy') ? portrait(this.renderer, m.who, 'happy') : null,
       })),
-      `Level ${this.level}, ${LEVEL[this.level].name}`,
-      this.level === 4
-        ? 'Sign the green paper. Dodge the red'
-        : this.level === 5
-          ? 'Ride up green, steer round red. Then jump through the bell'
-          : undefined,
+      `Level ${this.level}, ${LEVEL[this.level].name}${this.mode === 'medium' ? '' : `, ${MODE[this.mode].name}`}`,
+      this.mode === 'hard'
+        ? twist(this.level, this.track.course.storm)
+        : !this.mates.length
+          ? undefined
+          : this.level === 4
+            ? 'Sign the green paper. Dodge the red'
+            : this.level === 5
+              ? 'Ride up green, steer round red. Then jump through the bell'
+              : undefined,
       this.news ? { head: PAPER[this.news].head, sub: PAPER[this.news].sub(this.level) } : null,
     );
   }
@@ -908,6 +959,11 @@ export class Game {
       $('roomGo').blur();
       this.press();
     });
+    for (const m of MODES)
+      $(`mode-${m}`).addEventListener('click', () => {
+        $(`mode-${m}`).blur();
+        this.room?.send({ k: 'mode', mode: m });
+      });
     $('roomWarm').addEventListener('click', () => {
       this.sound.unlock();
       $('roomWarm').blur();
@@ -1137,6 +1193,11 @@ export class Game {
             : (star?.s ?? this.sim.loc.s),
       y = this.state === 'stage' ? this.podium!.spot : (star?.rider ?? this.you).group.position;
     this.sun.near(near);
+    if (this.storm.o.visible) {
+      this.storm.update(near, shared.uTime.value, now / 1000, dt, this.cam, this.renderer.domElement.height);
+      const out = this.track.course.storm?.rain && near < this.track.course.startups!.hall[0];
+      this.sound.rain(out ? (this.state === 'race' || this.state === 'count' ? 1 : 0.5) : 0);
+    }
     if (this.state === 'stage') this.podium!.lamp(this.staged);
     else {
       const h = shared.uHead.value,
@@ -1646,6 +1707,14 @@ export class Game {
       if (this.matched && s.tick % 12 < 2) this.rivalry();
       ui.chain(Math.max(0, s.chainT / 4.5), s.score, s.chain);
       this.guidance.hint(s, this.pack, this.after, this.ctl.touch);
+      this.forecast(s);
+      const wrong = this.track.moving.find((c) => c.wrong),
+        off = wrong ? this.track.carAt(wrong, s.t) - s.loc.s : -1;
+      if (off > 20 && off < 75 && this.honked !== wrong) {
+        this.honked = wrong;
+        ui.pop('Wrong-way Dasher!');
+        this.sound.beep();
+      }
     }
     this.legs(t);
     if (s.tick % 6 < 2)
@@ -1661,6 +1730,49 @@ export class Game {
     }
     if (this.state === 'coast' && (this.coast -= dt) <= 0) this.beginReplay();
   }
+  /** What the storm has announced already on this ride. */
+  private told = new Set<object>();
+  /** Fair warning, once each: the word for it as it comes into view, and spray off a wet road. */
+  private forecast(s: Sim) {
+    const W = this.track.course.storm;
+    if (!W) return;
+    const say = (q: object, at: number, from: number, word: string) => {
+      const gap = at - s.loc.s;
+      if (gap < 3 || gap > from || this.told.has(q)) return false;
+      this.told.add(q);
+      ui.pop(word);
+      return true;
+    };
+    for (const f of W.floods) say(f, f.s, 62, 'Liquidity event!');
+    for (const g of W.gusts) if (say(g, g.s, 16, 'Headwinds!')) this.sound.whoosh();
+    if (W.rain && !s.air && !s.crash && s.v > 7 && s.tick % 6 < 2 && s.loc.s < this.track.course.startups!.hall[0]) {
+      const c = Math.cos(s.travel),
+        z = Math.sin(s.travel);
+      this.fx.puff(s.x - c * 0.6, s.y + 0.02, s.z - z * 0.6, 1, c * s.v * 0.5, z * s.v * 0.5, 0.34);
+    }
+  }
+  /** Something in the storm goes off, on your ride, in the film of it or on a friend's. */
+  private bang(e: Bang, at: THREE.Vector3) {
+    const near = Math.max(0, 1 - at.distanceTo(this.cam.position) / 70),
+      race = this.state === 'race';
+    if (e === 'fall') {
+      if (race) ui.pop('Asteroid!');
+      this.sound.falling(METEOR.fall);
+    } else if (e === 'land') {
+      this.sound.boom();
+      this.chase.bump(0.35 + 0.75 * near);
+      this.fx.burst('crash', at.x, at.y + 0.3, at.z, 26);
+      this.fx.burst('sparks', at.x, at.y + 0.5, at.z, 22);
+      if (race) navigator.vibrate?.(60);
+    } else if (e === 'open') {
+      if (race) ui.pop('Disruption!');
+      this.sound.rumble();
+      this.chase.bump(1);
+      this.fx.puff(at.x, at.y + 0.2, at.z, 9, 0, 0, 1.6);
+    } else if (e === 'thunder') this.sound.thunder(race ? 0.8 : 0.4);
+  }
+  /** The one that has already made itself heard. */
+  private honked?: MovingCar;
   private get myColor() {
     const st = this.room?.state;
     return st?.players.find((p) => p.id === st.you)?.color ?? YOU;
@@ -1864,6 +1976,11 @@ export class Game {
           this.you.jolt(s.t, 0.9);
           navigator.vibrate?.(40);
         }
+      } else if (e === 'splash') {
+        this.sound.splash();
+        this.chase.bump(0.55);
+        this.fx.puff(s.x, s.y + 0.3, s.z, 12, vx * 0.8, vz * 0.8, 1.3);
+        if (this.state === 'race') ui.pop('Under water!');
       } else if (e === 'bump') {
         this.shove(0.45);
         this.you.jolt(s.t, 0.6);
@@ -2386,8 +2503,9 @@ export class Game {
     this.report();
     const ahead = this.room!.state!.players.filter((p) => p.fin && p.id !== this.room!.state!.you).length;
     ui.pop(['First one down!', 'Second down', 'Third down'][ahead] ?? 'You made it');
-    this.pb = s.crashes ? 0 : (me.best(board(this.level))?.time ?? 0);
+    this.pb = s.crashes || this.mode !== 'medium' ? 0 : (me.best(board(this.level))?.time ?? 0);
     if (s.crashes || this.auto) return;
+    if (this.mode !== 'medium') return void me.unlock(this.level + 1); // times only compare on the same street
     if (!this.pb || time < this.pb) me.saveBest(board(this.level), g);
     me.unlock(this.level + 1);
     void net.post(board(this.level), g).catch(() => {});
@@ -2399,9 +2517,10 @@ export class Game {
   private feat(s: RoomState) {
     const you = s.players.find((p) => p.id === s.you),
       first = s.players.find((p) => p.place === 0);
-    if (s.phase === 'final' && you && !this.before) this.before = goals.worth('match', worth(you.total / SPREAD)) || -1;
+    if (s.phase === 'final' && you && !this.before)
+      this.before = goals.worth(this.mode === 'medium' ? 'match' : `match-${this.mode}`, this.sum(you.total)) || -1;
     if (!you || !this.run || this.state !== 'replay') return ui.mark(null);
-    const total = worth(you.total / SPREAD),
+    const total = this.sum(you.total),
       t = this.done ? this.fast(this.run.time, this.pb, null) : null;
     if (!t || !this.done) return ui.mark(null); // ran out of time
     ui.mark({
@@ -2417,7 +2536,7 @@ export class Game {
       worth: {
         v: total,
         best: false,
-        note: `Up ${money(total - worth(you.base / SPREAD))} on this level`,
+        note: `Up ${money(total - this.sum(you.base))} on this level`,
       },
     });
   }
@@ -2436,6 +2555,8 @@ export class Game {
     const p = (this.podium ??= this.build()),
       top = Math.max(...s.players.map((q) => q.total));
     this.staged = 0;
+    this.storm.clear(); // the sky clears for the ceremony
+    this.sound.rain(0);
     this.sound.endPodium();
     void this.sound.preparePodium();
     // Freeze the traffic and pedestrians in the background for the whole ceremony.
@@ -2451,7 +2572,7 @@ export class Game {
           id: q.id,
           name: q.name,
           color: q.color,
-          worth: worth(q.total / SPREAD),
+          worth: this.sum(q.total),
           won: q.total === top,
         })),
     );
@@ -2477,6 +2598,12 @@ export class Game {
       ui.rung();
       navigator.vibrate?.(45);
     }
+    if (past(RING + 4) && this.room?.state?.players.find((q) => q.id === this.room!.state!.you)?.gold && !me.gold) {
+      me.earn();
+      this.paintYou();
+      this.you.visible = false;
+      ui.toast('All five levels on Hard. The gold bike is yours', 6000);
+    }
     this.keep();
     this.world.yc?.ipo?.salute(calm ? -1 : t - RING);
     p.update(t, calm, this.cam.aspect < 1);
@@ -2489,6 +2616,8 @@ export class Game {
     if (this.warming) return this.lobby();
     if (this.room && !this.aside && this.watch()) return;
     if (this.room?.state?.phase === 'final') return this.crown(this.room.state);
+    this.mine?.();
+    this.mine = null;
     this.shots = planReplay(this.track, this.rec.frames, {
       duration: this.run!.time,
       lost: !!this.lost,
@@ -2641,12 +2770,14 @@ export class Game {
     r.onState = (s) => {
       const old = was;
       was = s;
+      this.play(s.mode);
       this.seats(s, old);
       this.paintYou();
       this.follow(s, old);
       this.standings();
     };
-    r.onCount = ({ ms, lane, of, level, seed, base }) => {
+    r.onCount = ({ ms, lane, of, level, mode, seed, base }) => {
+      this.play(mode);
       this.warming = this.aside = false;
       this.before = 0;
       this.done = null;
@@ -2661,6 +2792,7 @@ export class Game {
       this.lastBeep = 9;
       this.chase.snap(this.target());
       this.set('count');
+      this.guidance.tip(level, this.ctl.touch);
       this.standings();
     };
     r.onPush = (from, a) => {
@@ -2792,9 +2924,10 @@ export class Game {
       let q = this.peers.get(p.id);
       if (!q) {
         q = {
-          rider: new Rider(p.color, { name: p.name, friend: true }).addTo(this.scene),
+          rider: new Rider(p.color, { name: p.name, friend: true, gold: p.gold }).addTo(this.scene),
           name: p.name,
           color: p.color,
+          gold: p.gold,
           buf: [],
           off: null,
           slot: at,
@@ -2807,6 +2940,11 @@ export class Game {
         }
       }
       q.slot = at;
+      if (p.gold && !q.gold) {
+        q.gold = true;
+        q.rider.remove();
+        q.rider = new Rider(p.color, { name: p.name, friend: true, gold: true }).addTo(this.scene);
+      }
       if (q.name !== p.name) {
         q.name = p.name;
         q.rider.setName(p.name, p.color);
@@ -2941,6 +3079,10 @@ export class Game {
       this.you.visible = false;
     }
     const p = this.peers.get(who.id)!;
+    if (this.watching !== who.id || this.state !== 'watch') {
+      this.mine ??= this.track.memory();
+      this.track.forget();
+    }
     this.watching = who.id;
     this.lull = 0;
     this.aside = false;
@@ -2959,6 +3101,8 @@ export class Game {
     this.caption();
     return true;
   }
+  /** Puts back what the street did on your own ride. */
+  private mine: (() => void) | null = null;
   /** The next friend along. */
   private turn(by: number) {
     const out = this.out,
@@ -2990,6 +3134,7 @@ export class Game {
     if (this.done) this.poseYou(dt, this.target());
     for (const r of [this.you, ...[...this.peers.values()].map((q) => q.rider)]) r.duck(this.cam.position);
     this.props?.update(t, [], false);
+    this.track.notice(p.s, p.loc.d, t, v.speed);
     this.host(p, dt);
     for (const m of this.mates) m.rider.visible = false;
     this.chase.update(v, dt);
@@ -3047,7 +3192,7 @@ export class Game {
         return { score: a[9] ?? 0, down: Math.max(0, Math.min(0.99, (at - this.track.start) / L)) };
       },
       s.phase === 'lobby' ? (document.activeElement === nick && nick.value.trim()) || me.name : null,
-      s.phase === 'final' && !!you && this.before > 0 && worth(you.total / SPREAD) > this.before,
+      s.phase === 'final' && !!you && this.before > 0 && this.sum(you.total) > this.before,
     );
     const mates = s.players.filter((p) => p.id !== s.you && !p.away);
     ui.call(
@@ -3062,11 +3207,13 @@ export class Game {
   }
   private painted = YOU;
   private paintYou() {
-    const c = this.myColor;
-    if (c === this.painted) return;
-    this.painted = c;
+    const c = this.myColor,
+      gold = !!this.room && me.gold,
+      look = c + (gold ? ' gold' : '');
+    if (look === this.painted) return;
+    this.painted = look;
     this.you.remove();
-    this.you = new Rider(c, { hero: true }).addTo(this.scene);
+    this.you = new Rider(c, { hero: true, gold }).addTo(this.scene);
   }
   private lobby() {
     const s = this.room?.state;
@@ -3085,6 +3232,7 @@ export class Game {
   private leave() {
     this.room?.leave();
     this.room = null;
+    this.play('medium');
     this.warming = false;
     this.done = null;
     ui.stake(null);
@@ -3115,6 +3263,7 @@ export class Game {
     const t = this.target();
     this.poseYou(dt, t);
     this.chase.update({ ...t, speed: 0 }, dt);
+    this.glance(t); // try it right away
     this.world.update(t.s, 0);
     this.fx.update(dt, this.cam, t.travel, 0, 0, false);
     ui.hud(0, 0, null);
