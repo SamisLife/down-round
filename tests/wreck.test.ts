@@ -53,20 +53,52 @@ test('arms and legs keep their length', () =>
         }
     }
   }));
-test('the front wheel always comes off, and rolls on ahead of the rider', () => {
-  let ahead = 0,
-    all = 0;
-  each((w, t, s, v) => {
-    assert.ok(w.has('front'));
-    if (v < 6) return;
-    const o = w.seek(9),
-      at = N * 3 + BITS.indexOf('front') * 7,
-      a = t.locateGlobal(o[at], o[at + 2]).s,
-      b = t.locateGlobal(o[0], o[2]).s;
-    all++;
-    if (a > b + 4) ahead++;
+test('a slow topple and a fast low-side both keep the wheels and bars attached', () => {
+  const t = hills[0];
+  for (const speed of [2, 16]) {
+    const w = fall(t, 200, 0, speed, 42, speed > 4);
+    assert.equal(w.kind, speed > 4 ? 'slide' : 'topple');
+    assert.ok(!w.has('front') && !w.has('rear') && !w.has('bars'));
+    w.seek(5.5);
+    assert.equal(w.flying(5.5).length, 2);
+  }
+});
+test('a glancing hit keeps the bike together and carries the rider along the wall', () => {
+  const t = hills[0],
+    { tx, tz } = t.at(200);
+  const w = fall(t, 200, 0, 16, 42, false, 0.1, null, {
+    why: 'wall',
+    impact: { vx: 16 * tx, vy: 0, vz: 16 * tz, nx: -tz, nz: tx, speed: 7 },
   });
-  assert.ok(ahead / all > 0.6, `${ahead} of ${all}`);
+  assert.equal(w.kind, 'slide');
+  assert.ok(!w.has('front'));
+  const o = w.seek(5.2);
+  assert.ok(t.locateGlobal(o[0], o[2]).s > 202);
+});
+test('a hard frontal hit releases a spinning wheel independently of the frame', () => {
+  const t = hills[0];
+  for (const seed of [17, 42, 73]) {
+    const w = fall(t, 200, 0, 14, seed);
+    assert.ok(w.has('front') && !w.has('rear') && !w.has('bars'));
+    const i = N * 3 + BITS.indexOf('front') * 7,
+      a = Float32Array.from(w.seek(5)),
+      b = w.seek(5.08);
+    assert.ok(Math.hypot(b[i] - a[i], b[i + 2] - a[i + 2]) > 0.5);
+    const dot = a.slice(i + 3, i + 7).reduce((sum, x, k) => sum + x * b[i + 3 + k], 0);
+    assert.ok(Math.abs(dot) < 0.95);
+    assert.equal(w.flying(5.08).length, 3);
+  }
+});
+test('a hard vertical landing loads both wheels without a forward launch', () => {
+  const t = hills[0],
+    { tx, tz } = t.at(200);
+  const w = fall(t, 200, 0, 8, 42, false, 0.1, null, {
+    why: 'landing',
+    impact: { vx: 8 * tx, vy: -13, vz: 8 * tz, nx: 0, nz: 0, speed: 13 },
+  });
+  assert.ok(w.has('front') && w.has('rear') && !w.has('bars'));
+  const y = w.seek(5)[1];
+  assert.ok(w.seek(5.08)[1] < y);
 });
 test('everyone comes to rest', () =>
   each((w) => {
@@ -80,6 +112,28 @@ test('a replay shows the very same fall', () => {
   w.seek(8);
   w.seek(5.1);
   assert.deepEqual(w.seek(5.7), a);
+});
+test('the hood and windshield cannot accelerate a falling rider down a steep hill', () => {
+  const t = hills[0],
+    car = t.parked[2],
+    s = car.s - 2.7,
+    v = 15.5,
+    a = t.at(s);
+  const w = fall(t, s, car.d, v, 2, false, 0, null, {
+    why: 'car',
+    impact: {
+      vx: v * a.tx,
+      vy: t.grade(s) * v,
+      vz: v * a.tz,
+      nx: -a.tx,
+      nz: -a.tz,
+      speed: v,
+    },
+  });
+  const o = w.seek(5.5),
+    l = t.locateGlobal(o[0], o[2]);
+  assert.ok(l.s > s + 2 && l.s < s + v * 0.5, 'no extra impulse from roof overlap');
+  assert.ok(o[1] - t.height(l.s, l.d) < 3.2, 'the rider stays close to the roof');
 });
 test('hitting a car sends you over it', () => {
   const t = hills[0],

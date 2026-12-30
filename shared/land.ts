@@ -12,6 +12,7 @@ export interface Box {
   hd: number;
   h: number;
   vs: number;
+  car?: boolean;
   /** A mattress or an airbag: it gives, and throws you back up. */ soft?: boolean;
 }
 /** The street around one point: a tilted plane, how far across it is, and where the wall stands. */
@@ -71,7 +72,7 @@ export class Land {
     const T = this.track,
       out: Box[] = [],
       near = (q: number) => Math.abs(q - s) < 24;
-    for (const c of T.parked) if (near(c.s)) out.push({ s: c.s, d: c.d, hs: 2.2, hd: 0.9, h: 1.4, vs: 0 });
+    for (const c of T.parked) if (near(c.s)) out.push({ s: c.s, d: c.d, hs: 2.2, hd: 0.9, h: 1.4, vs: 0, car: true });
     T.moving.forEach((c, i) => {
       // What has been knocked over slides a little way and lies there.
       const hit = down?.i === i && t > down.t ? t - down.t : 0,
@@ -91,6 +92,7 @@ export class Land {
         hd,
         h: hit && !c.beast && !c.whale ? 0.5 : h,
         vs: hit ? 0 : T.carV(c, t),
+        car: !c.beast && !c.cart && !c.scooter && !c.whale && !hit,
       });
     });
     for (const c of T.fixed) if (near(c.s)) out.push({ ...c, vs: 0 });
@@ -150,17 +152,24 @@ export function inside(g: Spot, B: Box[], x: number, y: number, z: number, r: nu
       dd = d - b.d,
       a = b.hs + r - Math.abs(ds),
       c = b.hd + r - Math.abs(dd),
-      top = b.h + r - high;
+      // Lower deck at either end of a car with sloping glass up to the roof.
+      deck = b.car ? clamp((Math.abs(ds) - 0.84) / 0.84, 0, 1) : 0,
+      top = b.h - deck * 0.56 + r - high;
     if (a <= 0 || c <= 0 || top <= 0) continue;
-    if (over && top > 0.4) continue; // on the way over a car: only its roof counts
+    const crossing = over && b.car;
+    if (crossing && top > 0.4) continue; // legs can trail over the bumper
     hit.soft = !!b.soft;
     hit.vx = l.tx * b.vs;
     hit.vz = l.tz * b.vs;
-    if (over || (top < a && top < c)) {
-      hit.nx = g.nx;
-      hit.ny = g.ny;
-      hit.nz = g.nz;
-      hit.deep = top;
+    if (crossing || (top < a && top < c)) {
+      const slope = deck > 0 && deck < 1 ? Math.sign(ds) * (0.56 / 0.84) : 0,
+        nx = slope * l.tx - g.gx,
+        nz = slope * l.tz - g.gz,
+        ny = slope ? 1 / Math.hypot(nx, 1, nz) : g.ny;
+      hit.nx = nx * ny;
+      hit.ny = ny;
+      hit.nz = nz * ny;
+      hit.deep = top * ny;
     } else if (a < c) {
       const q = Math.sign(ds) || -1;
       hit.nx = l.tx * q;

@@ -104,7 +104,18 @@ export type Why =
   | 'bear'
   | 'bull'
   | 'candle';
+// Incoming motion before touch() redirects the bike. The wreck needs the
+// approach velocity and outward normal, including motion of the other rider.
+export interface Impact {
+  vx: number;
+  vy: number;
+  vz: number;
+  nx: number;
+  nz: number;
+  speed: number;
+}
 export class Sim {
+  impact: Impact | null = null;
   x = 0;
   y = 0;
   z = 0;
@@ -230,6 +241,7 @@ export class Sim {
     if (this.shoved > 0 && !this.crash && (this.shoved -= dt) <= 0) this.style('Networking', 80); // bumped an investor and stayed up
     this.twist -= clamp(this.twist * dt * 8, -dt * 8.5, dt * 8.5);
     if (this.crash > 0) return this.tumble(dt);
+    this.impact = null;
     if (this.chainT > 0 && !this.air && !this.sliding && (this.chainT -= dt) <= 0) {
       this.chain = 0;
       this.lastStyle = '';
@@ -476,6 +488,7 @@ export class Sim {
     this.bumpV += Math.min(16, Math.max(0, fall) * 3.4);
     this.press = 1.6;
     if ((err > 1.3 || fall > 10.5) && this.grace <= 0) {
+      this.impact = { ...this.contact(0, 0, Math.max(0, fall)), vy: down };
       this.wipeout('landing');
       return false;
     }
@@ -748,6 +761,7 @@ export class Sim {
       vd = this.v * Math.sin(rel);
     const into = -(vs * ns + vd * nd);
     if (into <= 0) return 0;
+    this.impact = this.contact(ns, nd, into);
     vs += ns * into * (1 + bounce);
     vd += nd * into * (1 + bounce);
     const ts = -nd,
@@ -988,6 +1002,8 @@ export class Sim {
       into = -((A[0] - B[0]) * ns + (A[1] - B[1]) * nd);
     if (into <= 0.05) return;
     const j = into * 0.68 + (into > 0.4 && Math.abs(nd) > 0.5 ? 0.45 : 0);
+    this.impact = this.contact(ns, nd, into);
+    o.impact = o.contact(-ns, -nd, into);
     this.knock(A[0] + ns * j, A[1] + nd * j, into);
     o.knock(B[0] - ns * j, B[1] - nd * j, into);
     if (into < 0.5) return;
@@ -1022,6 +1038,18 @@ export class Sim {
     this.bumpV += Math.min(4, into);
   }
 
+  private contact(ns: number, nd: number, speed: number): Impact {
+    const { tx, tz } = this.loc;
+    return {
+      vx: this.v * Math.cos(this.travel),
+      vy: this.vy,
+      vz: this.v * Math.sin(this.travel),
+      nx: tx * ns - tz * nd,
+      nz: tz * ns + tx * nd,
+      speed,
+    };
+  }
+
   private wipeout(why: Why) {
     if (this.finished) {
       this.v *= 0.5;
@@ -1035,6 +1063,7 @@ export class Sim {
       this.felledBy = this.shover;
       this.shoved = 0;
     }
+    this.impact ??= this.contact(0, 0, 0);
     this.why = why;
     this.twist = wrap(this.twist + this.slip + this.spin + this.steer * 0.05);
     this.crash = CRASH_TIME;

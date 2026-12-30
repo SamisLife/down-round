@@ -220,7 +220,7 @@ async function lose() {
     }),
     true,
   );
-  ok('20th: both riders are on the road, front wheels gone');
+  ok('20th: both riders stay down in the replay');
   assert.match(await text(g, 'deal'), /\$0/);
   assert.equal(await g.page.$eval('#share', (e) => e.hidden), true);
   await sleep(600);

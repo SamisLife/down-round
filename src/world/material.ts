@@ -40,7 +40,7 @@ export const shared = {
     value: 0,
   },
   uFogA: { value: new THREE.Vector3(0.5, 0.56, 0.63) },
-  uFogB: { value: new THREE.Vector3(2.6, 1.62, 0.78) },
+  uFogB: { value: new THREE.Vector3(2.62, 1.49, 0.71) },
   /** After dark: the lamps (where, and how bright), how to find the nearest from a place on the street, and the light on your handlebars. */
   uNight: { value: 0 },
   uLamp: { value: Array.from({ length: LAMPS }, () => new THREE.Vector4()) },
@@ -73,7 +73,7 @@ export const DECODE = 'vec3 lin(vec3 e) { e *= e; return e / max(vec3(0.004), 1.
 export const GRADE = /* glsl */ `
 vec3 aces(vec3 c) { c = mat3(0.59719, 0.076, 0.0284, 0.35458, 0.90834, 0.13383, 0.04823, 0.01566, 0.83777) * c; c = (c * (c + 0.0245786) - 0.000090537) / (c * (0.983729 * c + 0.4329510) + 0.238081); return clamp(mat3(1.60475, -0.10208, -0.00327, -0.53108, 1.10813, -0.07276, -0.07367, -0.00605, 1.07602) * c, 0.0, 1.0); }
 uniform vec3 uWB;
-vec3 film(vec3 c) { c *= uWB; c = aces(c * 1.10); c = mix(c, c * c * (3.0 - 2.0 * c), 0.24); float l = dot(c, vec3(0.3, 0.59, 0.11)); c = max(vec3(0.0), mix(vec3(l), c, 1.085)); c = mix(c * vec3(0.91, 1.0, 1.14), c * vec3(1.035, 1.0, 0.955), smoothstep(0.0, 0.55, l)); return mix(c * 12.92, 1.055 * pow(max(c, vec3(0.0031308)), vec3(1.0 / 2.4)) - 0.055, step(0.0031308, c)); }`;
+vec3 film(vec3 c) { c *= uWB; c = aces(c * 1.10); c = mix(c, c * c * (3.0 - 2.0 * c), 0.24); float l = dot(c, vec3(0.3, 0.59, 0.11)); c = max(vec3(0.0), mix(vec3(l), c, 1.15)); c = mix(c * vec3(0.865, 0.99, 1.18), c * vec3(1.035, 1.0, 0.955), smoothstep(0.0, 0.55, l)); return mix(c * 12.92, 1.055 * pow(max(c, vec3(0.0031308)), vec3(1.0 / 2.4)) - 0.055, step(0.0031308, c)); }`;
 /** Clear for the first few metres, then it closes in fast. The low sun lights it up from behind. */
 export const FOG = /* glsl */ `
 uniform float uFog; uniform vec3 uFogA, uFogB;
@@ -94,7 +94,11 @@ float noise(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * 
 vec3 snowSky(vec3 d, vec3 t) { float l = dot(t, vec3(0.3, 0.59, 0.11)), cl = smoothstep(0.10, 0.75, l / (1.0 + l)), up = clamp(d.y, 0.0, 1.0), m = max(dot(d, uSun), 0.0); return mix(vec3(0.70, 0.735, 0.785), vec3(0.42, 0.465, 0.53), pow(up, 0.55)) * (0.86 + 0.24 * cl) + vec3(1.0, 0.68, 0.38) * (0.24 * pow(m, 4.0) + 0.55 * pow(m, 22.0) + 0.5 * pow(m, 160.0)); }
 /** The same clouds with the sun gone: blue-black overhead, the glow of the city low down, silver round the moon. */
 vec3 nightSky(vec3 d, vec3 t) { float l = dot(t, vec3(0.3, 0.59, 0.11)), cl = smoothstep(0.18, 0.75, l / (1.0 + l)), up = clamp(d.y, 0.0, 1.0), m = max(dot(d, uSun), 0.0); vec3 c = mix(vec3(0.052, 0.070, 0.128), vec3(0.010, 0.017, 0.046), pow(up, 0.42)) * (0.75 + 0.55 * cl); return c + vec3(0.115, 0.066, 0.034) * exp(-up * 8.0) + vec3(0.20, 0.25, 0.36) * (0.25 + 0.75 * cl) * (0.55 * pow(m, 40.0) + 0.10 * pow(m, 6.0)); }
-vec3 skyAt(vec3 d, float lod) { vec2 uv = vec2(atan(d.z, d.x) * 0.15915494, clamp(asin(clamp(d.y, 0.0, 1.0)) * 0.63661977, 0.004, 0.996)); vec3 t = pow(textureLod(uSky, uv, lod > 0.0 ? lod + uSkyK : 0.0).rgb, vec3(2.2)); t = t / max(vec3(0.06), 1.0 - t); return uNight > 0.5 ? nightSky(d, t) : uSnow > 0.0 ? mix(t, snowSky(d, t), uSnow) : t; }
+vec3 skyAt(vec3 d, float lod) { vec2 uv = vec2(atan(d.z, d.x) * 0.15915494, clamp(asin(clamp(d.y, 0.0, 1.0)) * 0.63661977, 0.004, 0.996)); vec3 t = pow(textureLod(uSky, uv, lod > 0.0 ? lod + uSkyK : 0.0).rgb, vec3(2.2)); t = t / max(vec3(0.06), 1.0 - t); if (uNight > 0.5) return nightSky(d,t);
+  if (uSnow > 0.0) return mix(t,snowSky(d,t),uSnow);
+  // Cool open sky above the warm layer of haze, leaving the sun core white.
+  float clearSky = smoothstep(0.04,0.44,d.y) * (1.0 - smoothstep(0.55,0.99,dot(d,uSun)));
+  return t * mix(vec3(1.03,0.98,0.96), vec3(0.52,0.82,1.18), clearSky); }
 /** 1 = in sun. Uses the crisp street atlas where it covers, the baked value elsewhere. */
 float sunlight(vec3 w, vec3 n, float baked) {
   float s = baked; vec3 q = w + n * 0.05 + uSun * 0.04; float f = dot(q, uSegA) * uSeg.x + uSeg.y; int i = int(floor(f));
@@ -292,15 +296,21 @@ void main() {
     if (vM.x > 2.5 && vM.x < 4.5) { float d = abs(vUv.x * (vM.x < 3.5 ? 3.4 : 4.5)), s = vUv.y * (vM.x < 3.5 ? 3.4 : 4.5), wob = noise(vec2(s * 0.13, d)) * 0.35, l = abs(d - 1.9 + wob * 0.4), tr = exp(-11.56 * (l - 0.78) * (l - 0.78)), oil = exp(-pow(l * 3.6, 2.0)) * smoothstep(0.25, 0.75, noise(vec2(s * 0.5, 3.0)));
       vec2 q = vW.xz * vec2(0.16, 0.42) + vec2(noise(vW.xz * 1.9), noise(vW.xz * 1.9 + 17.0)) * 0.34 + vec2(noise(vW.xz * 7.7), noise(vW.xz * 7.7 + 9.0)) * 0.13 + vec2(grit, noise(vW.zx * 23.0)) * 0.035; float cr = (1.0 - smoothstep(0.0015, 0.0075, abs(noise(q) - 0.5))) * smoothstep(0.50, 0.72, noise(vW.xz * 0.31 + 60.0)) * (0.35 + 0.65 * grit), patch_ = step(0.80, hash(floor(vec2(s * 0.12, vUv.x * 1.1) + 0.5)));
       base *= (1.0 - 0.20 * tr) * (1.0 - 0.38 * oil) * (1.0 - 0.62 * cr) * (1.0 - 0.42 * smoothstep(4.1, 5.2, d) * (0.4 + noise(vW.xz * 1.3))) * (1.0 - 0.16 * patch_); // Coarse aggregate stays visible under grazing sunlight. Fine grit fades before it aliases.
+      // Traffic burnishes long strips of binder between the aggregate.
+      // Reuse the road coordinates so the polish follows bends and grades.
       float close = 1.0 - smoothstep(5.0, 24.0, distance(vW,cameraPosition));
+      float streak = noise(vec2(d*8.0+wob, s*0.37));
+      float polish = smoothstep(0.29,0.85,0.54*streak+0.38*tr+0.32*m)*(1.0-0.78*cr);
+      base *= mix(vec3(0.91,0.95,1.02),vec3(0.64,0.69,0.76),polish);
+      N = normalize(mix(N,G,0.34*polish));
       if (close > 0.0 && uHi > 0.5) {
         vec3 grain = texture(uNrm,vec3(vUv * 3.87, 4.0)).rgb;
         N = normalize(mix(G,N,0.72) + vec3(grain.x - 0.5,0.0,grain.y - 0.5) * close * 0.46);
         base *= 1.0 + close * ((grit-0.5)*0.38 + (grain.z-0.68)*0.38);
       }
-      rough = clamp(rough * 1.09 - 0.08 * tr - 0.12 * oil, 0.05, 1.0); }
+      rough = clamp(rough * 1.12 - 0.23 * polish - 0.12 * oil, 0.39, 1.0); }
 #endif
-    base *= (0.62 + 0.50 * m) * (0.80 + 0.34 * big) * (0.88 + 0.24 * grit); float damp = smoothstep(0.50, 0.80, noise(vW.xz * vec2(0.19, 0.83) + 40.0) * 0.65 + m * 0.35); base *= 1.0 - 0.25 * damp; rough = clamp(rough * (1.05 - 0.22 * m) - 0.085 * damp + 0.16 * (grit - 0.5), 0.51, 1.0); }
+    base *= (0.62 + 0.50 * m) * (0.80 + 0.34 * big) * (0.88 + 0.24 * grit); float damp = smoothstep(0.50, 0.80, noise(vW.xz * vec2(0.19, 0.83) + 40.0) * 0.65 + m * 0.35); base *= 1.0 - 0.25 * damp; rough = clamp(rough * (1.05 - 0.22 * m) - 0.085 * damp + 0.12 * (grit - 0.5), 0.425, 1.0); }
 #ifndef SPLAT
   // Years of weather on the walls: rain streaks, sun-bleached and repainted areas, splash dirt along the foot.
   if (vM.x < 2.5 && abs(G.y) < 0.3) { float al = dot(vW.xz, vec2(-G.z, G.x)), st = noise(vec2(al * 2.3 + noise(vec2(al, vW.y) * 0.9), vW.y * 0.42)) * 0.6 + noise(vec2(al * 11.0, vW.y * 0.6 + 7.0)) * 0.4, big = noise(vec2(al * 0.31, vW.y * 0.24) + 11.0), fine_ = noise(vec2(al, vW.y) * 6.3);
@@ -543,7 +553,7 @@ export const UNFILM = (() => {
       .elements.map((v) => v.toFixed(6))
       .join(',')})`;
   return `#ifdef BRAND
-uniform vec3 uWB; uniform sampler2D uEye; vec3 unfilm(vec3 e) { vec3 c = pow((e + 0.055) / 1.055, vec3(2.4)), W = vec3(0.3, 0.59, 0.11); float l = dot(c, W); c /= mix(vec3(0.91, 1.0, 1.14), vec3(1.035, 1.0, 0.955), smoothstep(0.0, 0.55, l)); l = dot(c, W); c = clamp(l + (c - l) / 1.085, 0.0, 1.0);
+uniform vec3 uWB; uniform sampler2D uEye; vec3 unfilm(vec3 e) { vec3 c = pow((e + 0.055) / 1.055, vec3(2.4)), W = vec3(0.3, 0.59, 0.11); float l = dot(c, W); c /= mix(vec3(0.865, 0.99, 1.18), vec3(1.035, 1.0, 0.955), smoothstep(0.0, 0.55, l)); l = dot(c, W); c = clamp(l + (c - l) / 1.15, 0.0, 1.0);
   vec3 y = c; for (int i = 0; i < 4; i++) c = clamp(c - (0.76 * c + 0.24 * c * c * (3.0 - 2.0 * c) - y) / (0.76 + 1.44 * c * (1.0 - c)), 0.0, 1.0);
   c = clamp(${inv(1.60475, -0.10208, -0.00327, -0.53108, 1.10813, -0.07276, -0.07367, -0.00605, 1.07602)} * c, 0.0, 0.93); vec3 a = 1.0 - 0.983729 * c, b = 0.0245786 - 0.432951 * c, d = -(0.000090537 + 0.238081 * c); c = (-b + sqrt(b * b - 4.0 * a * d)) / (2.0 * a);
   return max(vec3(0.0), ${inv(0.59719, 0.076, 0.0284, 0.35458, 0.90834, 0.13383, 0.04823, 0.01566, 0.83777)} * c) / (1.10 * uWB * clamp(pow(0.36 / max(texture2D(uEye, vec2(0.5)).r, 0.01), 0.62), 0.50, 1.75)); }

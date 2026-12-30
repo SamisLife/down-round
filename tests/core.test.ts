@@ -106,6 +106,23 @@ test('a tree is not a pole: whatever thin thing you ride into, the email is abou
   assert.equal(ride(true), 'tree');
   assert.equal(ride(false), 'pole');
 });
+test('a parked car records incoming velocity and its outward normal before deflecting the bike', () => {
+  const s = new Sim(t),
+    car = t.parked[2],
+    p = t.point(car.s - 10, car.d),
+    a = t.at(car.s - 10);
+  s.x = p.x;
+  s.y = p.y;
+  s.z = p.z;
+  s.loc = t.locateGlobal(p.x, p.z);
+  s.travel = s.yaw = Math.atan2(a.tz, a.tx);
+  s.v = 15;
+  for (let i = 0; i < 60 && !s.crash; i++) s.step({ steer: 0, tuck: true, slide: false, brake: false });
+  assert.equal(s.why, 'car');
+  const h = s.impact;
+  assert.ok(h && h.speed > 12 && Math.abs(h.nx * h.vx + h.nz * h.vz + h.speed) < 0.01);
+  assert.ok(s.v < h.speed);
+});
 test('a car alarm flashes and honks to one beat, and gives up in the end', async () => {
   const { flasher } = await import('../src/world/hazards.ts');
   let flips = 0,

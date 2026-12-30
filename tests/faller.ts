@@ -1,6 +1,7 @@
 // Somebody on a bike, about to fall off it: the riding pose as plain numbers, so falls can be tested without a browser.
 import { qmul, qrot, type P3, type Quat } from '../shared/body.ts';
 import { Land, PARTS, Wreck, type Joints, type Part, type Xf } from '../shared/wreck.ts';
+import type { Impact, Why } from '../shared/physics.ts';
 import type { track } from './helpers.ts';
 
 export const JOINTS: Joints = {
@@ -42,6 +43,7 @@ export function fall(
   sliding = false,
   lean = 0.1,
   coin: { d: number; r: number; low: number; vy: number; turn: number } | null = null,
+  contact?: { impact: Impact; why: Why },
 ) {
   const a = t.at(s0),
     o = t.point(s0, d),
@@ -80,6 +82,7 @@ export function fall(
   const m = coin && t.point(s0 + 0.5, coin.d),
     face = -yaw - Math.PI / 2 + (coin?.turn ?? 0);
   return new Wreck(new Land(t), {
+    ...contact,
     coin: coin &&
       m && {
         id: 0,

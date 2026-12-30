@@ -32,7 +32,9 @@ export class Quality {
   locked = false;
   onScale: (s: number) => void = () => {};
   onTier: (t: Tier) => void = () => {};
-  constructor(gpu: string) {
+  private readonly film: boolean;
+  constructor(gpu: string, film = true) {
+    this.film = film;
     const saved = JSON.parse(localStorage.getItem('hb-quality') ?? 'null') as {
         v?: number;
         scale: number;
@@ -50,8 +52,9 @@ export class Quality {
     if (known?.wait) this.block = this.wait = known.wait; // more detail was too much last time: do not rush into it again
     this.tier = known?.tier ?? (weak ? 1 : 2);
     const q = new URLSearchParams(location.search).get('q');
+    if (!film) this.tier = 0;
     if (q && /^[012]$/.test(q)) {
-      this.tier = Number(q) as Tier;
+      this.tier = film ? (Number(q) as Tier) : 0;
       this.scale = [Math.min(0.7, this.max), Math.min(1, this.max), this.max][this.tier];
       this.locked = true;
     }
@@ -59,7 +62,7 @@ export class Quality {
   /** Whether to time this frame's work, script and graphics chip together, and report it to `load`. */
   get curious() {
     if (this.locked || this.clock < this.asked) return false;
-    if (this.ema <= 18.4 && this.scale > this.max - 0.01 && this.tier === 2) return false;
+    if (this.ema <= 18.4 && this.scale > this.max - 0.01 && (this.tier === 2 || !this.film)) return false;
     this.asked = this.clock + (this.ema > 18.4 ? 0 : 250);
     return true;
   }
@@ -152,7 +155,7 @@ export class Quality {
       if (easy) this.ceiling = 9; // plenty of time left: whatever was in the way is gone
       const next = Math.min(this.max, easy ? this.scale * 1.25 : this.scale + 0.1);
       if (this.scale > this.max - 0.01) {
-        if (this.tier === 2 || !this.calm || this.clock < this.block) return false;
+        if (!this.film || this.tier === 2 || !this.calm || this.clock < this.block) return false;
         this.tried = { at: this.clock, scale: this.scale, tier: this.tier };
         this.setTier((this.tier + 1) as Tier);
         this.loads.length = 0;

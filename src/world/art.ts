@@ -114,8 +114,8 @@ export async function loadArt(aniso: number) {
   };
   names = light.layers;
   hiGain = light.leafHi;
-  shared.uSunCol.value.set(light.sun[0], light.sun[1], light.sun[2]);
-  light.sh.forEach((v, i) => shared.uSH.value[i].set(v[0], v[1], v[2]));
+  shared.uSunCol.value.set(light.sun[0] * 1.18, light.sun[1] * 1.06, light.sun[2] * 0.95);
+  light.sh.forEach((v, i) => shared.uSH.value[i].set(v[0] * 0.82, v[1] * 0.94, v[2] * 1.12));
   loGain = light.leafLo;
   const [sky, ...img] = await Promise.all([bmp('/art/lo/sky.webp'), ...names.map((n) => bmp(`/art/lo/${n}.webp`))]);
   shared.uSky.value = skyTexture(sky);

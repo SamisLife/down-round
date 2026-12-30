@@ -602,7 +602,7 @@ export class Body {
       for (const c of p.pads) if (c.n > 0 && c.soft && c.ny > 0.7) up = Math.max(up, -c.vn);
     if (up > 1.4 && this.t > this.sprung + 0.3) {
       this.sprung = this.t;
-      for (const p of this.parts) p.v[1] = Math.max(p.v[1], 0) + up * 0.62;
+      for (const p of this.parts) p.v[1] = Math.max(p.v[1], 0) + up * 0.78;
     }
     for (const j of this.joints) this.calm(j);
     for (const p of this.parts) {
@@ -760,8 +760,12 @@ export class Body {
     const n: P3 = [nx, ny, nz],
       r: P3 = [r0[0] - nx * c.r, r0[1] - ny * c.r, r0[2] - nz * c.r],
       before = p.speed(r),
-      l = Math.min(deep, this.vault > this.t && this.t > 0.02 ? 0.004 : 0.02) / (p.give(r, n) + more);
-    c.vn = (before[0] - bx) * nx + (before[1] - c.by) * ny + (before[2] - bz) * nz;
+      into = (before[0] - bx) * nx + (before[1] - c.by) * ny + (before[2] - bz) * nz,
+      // A roof may overlap several pads at contact. Resolving the entire
+      // overlap in one substep would act like a second launch impulse.
+      limit = this.vault > this.t ? Math.max(0, -into) * H + 0.0006 : 0.02,
+      l = Math.min(deep, limit) / (p.give(r, n) + more);
+    c.vn = into;
     // Only what stopped it falling counts for friction, not being lifted out of something it started in.
     c.n = Math.min(l, (Math.max(0, -c.vn) * H + (deep > 0.01 ? 0 : 0.0015)) / (p.give(r, n) + more));
     c.nx = nx;

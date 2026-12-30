@@ -75,6 +75,7 @@ export class Fx {
     const k = new THREE.PlaneGeometry(1, 1);
     k.rotateX(-Math.PI / 2);
     this.marks = new THREE.InstancedMesh(k, flatMat({ color: '#0d0a08', opacity: 0.38, offset: -5 }), MARKS);
+    this.marks.count = 0;
     this.marks.frustumCulled = false;
     this.marks.renderOrder = 1;
     this.m.makeScale(0, 0, 0);
@@ -158,18 +159,35 @@ export class Fx {
     }
     if (this.bits.instanceColor) this.bits.instanceColor.needsUpdate = true;
   }
-  mark(x: number, y: number, z: number, yaw: number, pitch: number, len: number) {
-    this.q.setFromEuler(this.e.set(0, -yaw, pitch, 'YZX'));
+  private lastMark = new THREE.Vector3();
+  private marking = false;
+  lift() {
+    this.marking = false;
+  }
+  mark(x: number, y: number, z: number) {
+    const p = this.lastMark,
+      dx = x - p.x,
+      dy = y - p.y,
+      dz = z - p.z,
+      len = Math.hypot(dx, dy, dz);
+    if (!this.marking || len > 2) {
+      p.set(x, y, z);
+      this.marking = true;
+      return;
+    }
+    if (len < 0.09) return;
+    this.q.setFromEuler(this.e.set(0, -Math.atan2(dz, dx), Math.atan2(dy, Math.hypot(dx, dz)), 'YZX'));
     this.marks.setMatrixAt(
       this.mi++ % MARKS,
-      this.m.compose(this.p.set(x, y + 0.04, z), this.q, this.s.set(len, 1, 0.055)),
+      this.m.compose(this.p.set(x - dx / 2, y - dy / 2 + 0.023, z - dz / 2), this.q, this.s.set(len + 0.012, 1, 0.064)),
     );
+    this.marks.count = Math.min(this.mi, MARKS);
     this.marks.instanceMatrix.needsUpdate = true;
+    p.set(x, y, z);
   }
   clear() {
-    this.m.makeScale(0, 0, 0);
-    for (let i = 0; i < MARKS; i++) this.marks.setMatrixAt(i, this.m);
-    this.marks.instanceMatrix.needsUpdate = true;
+    this.lift();
+    this.mi = this.marks.count = 0;
     this.bp.fill(0);
     this.pp.fill(0);
   }

@@ -96,3 +96,11 @@ test('trying more detail on a laptop that cannot take it is undone at once, and 
   assert.equal(q.scale, q.max);
   assert.ok(tiers.length <= 12, `${tiers.length} changes in ten minutes`);
 });
+
+test('a GPU without floating point render targets stays on direct rendering', () => {
+  const q = new Quality('low power', false);
+  q.calm = true;
+  play(q, 40, HZ, cost(6));
+  assert.equal(q.tier, 0);
+  assert.equal(q.scale, q.max);
+});

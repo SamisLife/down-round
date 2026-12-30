@@ -17,6 +17,8 @@ export interface Target {
   s: number;
   steer: number;
   air: boolean;
+  braking?: boolean;
+  sliding?: boolean;
 }
 
 export class Chase {
@@ -25,6 +27,7 @@ export class Chase {
   private yaw = 0;
   private fov = 52;
   private dist = 4;
+  private brake = 0;
   private shoulder = 0;
   private y = 0;
   private roll = 0;
@@ -60,7 +63,8 @@ export class Chase {
     this.yaw = p.travel;
     this.y = p.y;
     this.fov = 52;
-    this.dist = 3.15;
+    this.dist = 3.55;
+    this.brake = 0;
     this.shoulder = 0;
     this.wide = this.lip = 0;
     this.roll = 0;
@@ -80,29 +84,35 @@ export class Chase {
     const k = Math.min(1, p.speed / 23),
       k2 = k * k;
     // Look into the bend: aim partly at where the street goes next.
-    const ahead = this.track.at(p.s + 5 + p.speed * 0.45),
+    const ahead = this.track.at(p.s + 6 + p.speed * 0.62),
       to = Math.atan2(ahead.tz, ahead.tx);
-    const want = p.travel + wrap(to - p.travel) * 0.38;
+    const want = p.travel + wrap(to - p.travel) * (p.sliding ? 0.56 : 0.4);
     this.yaw += Math.max(-dt * 4, Math.min(dt * 4, wrap(want - this.yaw) * ease(dt, p.crash ? 2 : 6.5))); // never whips round, even if you are knocked sideways
     this.wide += ((p.crash ? 1 : 0) - this.wide) * ease(dt, p.crash ? 5 : 2.2);
-    this.dist += ((p.crash ? 3.7 : p.air ? 3.35 : 3.12 - 0.57 * k) - this.dist) * ease(dt, 4);
+    // Follow the road through a skid. Close up as the rider sheds speed,
+    // then let the bike pull away as the rear tyre finds grip again.
+    const brake = this.calm || p.air || p.crash ? 0 : p.sliding ? 1 : p.braking ? 0.65 : 0;
+    this.brake += (brake - this.brake) * ease(dt, brake > this.brake ? 6 : 3.8);
+    const distance = 3.55 - 0.23 * k - this.brake * 0.48;
+    this.dist += ((p.crash ? 4.1 : p.air ? 3.85 : distance) - this.dist) * ease(dt, 4);
     this.fov +=
       (53 +
-        (this.calm ? 8 : 17) * (0.4 * k + 0.6 * k2) +
+        (this.calm ? 7 : 14) * (0.4 * k + 0.6 * k2) +
         (p.boost > 0 ? (this.calm ? 1 : 4) : 0) +
-        (p.air && !this.calm ? 3 : 0) -
+        (p.air && !this.calm ? 2 : 0) -
+        this.brake * 2 -
         this.fov) *
       ease(dt, 4.5);
     this.y += (p.y - this.y) * ease(dt, p.air ? 9 : 14); // in the air the camera lags a little, so you see the bike rise
     // Lead with a little of the open lane. Ease back to centre in portrait and during tricks.
     const room = THREE.MathUtils.smoothstep(this.cam.aspect, 0.65, 1.5);
-    const side = (this.calm ? 0.32 : 0.64 - p.lean * 0.65) * room * (p.air ? 0.4 : 1);
+    const side = (this.calm ? 0.16 : 0.27 - p.lean * (0.8 + this.brake * 0.65)) * room * (p.air ? 0.4 : 1);
     this.shoulder += (side - this.shoulder) * ease(dt, 3.8);
-    this.roll += (p.lean * (this.calm ? 0.1 : 0.2) - this.roll) * ease(dt, 7);
+    this.roll += (p.lean * (this.calm ? 0.04 : 0.115) - this.roll) * ease(dt, 7);
     this.kick *= Math.exp(-dt * 6);
     const cx = Math.cos(this.yaw),
       cz = Math.sin(this.yaw),
-      h = 1.82 - 0.1 * k + this.wide * 0.2,
+      h = 2.01 - 0.16 * k - 0.16 * this.brake + this.wide * 0.22,
       // Down on the pavement: watch from the pavement, not from behind the trees and the parked cars.
       here = this.track.locate(p.x, p.z, p.s),
       walk = THREE.MathUtils.smoothstep(Math.abs(here.d), here.hw - 0.3, here.hw + 0.8),
@@ -121,12 +131,16 @@ export class Chase {
     const ramp = this.track.ramp(l.s, l.d);
     this.lip += (ramp - this.lip) * ease(dt, ramp > this.lip ? 14 : 2.5); // look over the end of a ramp, not through it
     c.position.set(x, Math.max(this.y + h + lift, this.track.at(l.s).y + 1.15 + this.lip), z);
-    const f5 = 5 - 3.6 * this.wide;
-    this.look.set(p.x + cx * f5, this.y + 0.53 - 0.3 * k + (this.track.grade(p.s) * 2.2 * f5) / 5, p.z + cz * f5);
+    // Aim farther along the road than the fork. Average the grade across
+    // a wheelbase and beyond to keep the horizon steady over sharp crests.
+    const lead = 7 - 5.6 * this.wide,
+      grade = (ahead.y - this.track.at(p.s).y) / (6 + p.speed * 0.62),
+      height = this.y + 0.84 - k * 0.32 + grade * lead * 0.5 - this.wide * 0.63;
+    this.look.set(p.x + cx * lead, height, p.z + cz * lead);
     c.up.set(0, 1, 0);
     c.lookAt(this.look);
     if (!this.calm) {
-      const a = (0.0007 + 0.0045 * k2) * (p.air ? 0.35 : 1 + p.rough) + this.kick * 0.045,
+      const a = (0.00035 + 0.0026 * k2) * (p.air ? 0.35 : 1 + p.rough) + this.kick * 0.028,
         t = this.t;
       c.rotateX((Math.sin(t * 47) + Math.sin(t * 31.7 + 1)) * a * 0.5);
       c.rotateY((Math.sin(t * 41 + 2) + Math.sin(t * 27.3)) * a * 0.4);

@@ -21,6 +21,7 @@ import {
   type Part,
   type Xf,
 } from '../shared/wreck.ts';
+import type { Impact, Why } from '../shared/physics.ts';
 import { helmet } from './helmet.ts';
 import { shirtOf, type Mood, type Partner } from './partners.ts';
 
@@ -45,6 +46,8 @@ export interface Pose {
   time?: number;
   /** Roughly where along the street. */
   s?: number;
+  impact?: Impact | null;
+  why?: Why | '';
 }
 const R = 0.345,
   REAR = -0.5,
@@ -422,6 +425,7 @@ export class Rider {
   private foot = 0;
   private tuck = 0;
   private slide = 0;
+  private brake = 0;
   private air = 0;
   private steer = 0;
   private seat = 1;
@@ -768,6 +772,7 @@ export class Rider {
     this.t += dt;
     this.tuck = ease(this.tuck, p.flags & F_TUCK ? 1 : 0, 5);
     this.slide = ease(this.slide, p.flags & F_SLIDE ? 1 : 0, 8);
+    this.brake = ease(this.brake, p.flags & (F_BRAKE | F_SLIDE) ? 1 : 0, 6);
     this.air = ease(this.air, p.flags & F_AIR ? 1 : 0, 7);
     this.steer = ease(this.steer, p.steer, 9);
     this.lean = ease(this.lean, p.lean, 12);
@@ -842,7 +847,7 @@ export class Rider {
       A = this.air,
       W = this.slide,
       st = this.seat * (1 - T),
-      side = Math.sign(this.steer) || 1,
+      side = Math.max(-1, Math.min(1, this.steer * 2.5)),
       bob = pedalling ? Math.sin(this.pedal * 2) * 0.012 : Math.sin(this.t * 1.9) * 0.004,
       soak = this.hop * 0.02 - C.up * (1 - 0.75 * st);
     // Hips: on the saddle when pedalling, hovering behind it on the way down, low and far back in a tuck.
@@ -851,15 +856,19 @@ export class Rider {
       1.0 * st + (1 - st) * (1.045 - 0.065 * T + 0.03 * A) + bob - soak,
       -this.lean * 0.13 + (pedalling ? 0.015 * Math.cos(this.pedal) : 0) + side * W * 0.07 + C.across,
     );
-    S.H.x += C.on * (1 - 0.6 * st);
-    const fwd = 0.6 * st + (1 - st) * (0.65 + 0.26 * T - 0.05 * A) + soak * 0.85 + C.on * 0.8;
+    // Brace behind the bars under braking and counterbalance the bike
+    // with the hips as the locked rear wheel steps sideways.
+    S.H.x += C.on * (1 - 0.6 * st) - this.brake * 0.096;
+    S.H.y -= this.brake * 0.046 + W * 0.038;
+    S.H.z -= side * W * 0.165;
+    const fwd = 0.6 * st + (1 - st) * (0.65 + 0.35 * T - 0.05 * A + 0.13 * this.brake) + soak * 0.85 + C.on * 0.8;
     const Q = this.reach * (crash ? 0 : 1);
     S.H.x -= 0.34 * Q;
     S.H.y += 0.3 * Q;
     const mid = this.q.copy(J.thighL).add(J.thighR).multiplyScalar(0.5),
       f = fwd + 0.42 * Q,
-      tw = -this.steer * 0.14 - this.lean * 0.14 + (pedalling ? 0.045 * Math.cos(this.pedal) : 0),
-      sd = -this.lean * 0.28 + side * W * -0.12,
+      tw = -this.steer * (0.14 + 0.21 * W) - this.lean * 0.14 + (pedalling ? 0.045 * Math.cos(this.pedal) : 0),
+      sd = -this.lean * 0.28 + side * W * -0.23,
       mx = mid.x,
       my = mid.y;
     {
@@ -919,7 +928,7 @@ export class Rider {
           this.sheet.scale.setScalar(0.35 + 0.65 * H);
         }
       }
-      this.joint(sh, S.h, lu, lf, S.p.set(-0.86, -0.35, z * (0.52 - 0.24 * T)), S.e, S.b);
+      this.joint(sh, S.h, lu, lf, S.p.set(-0.86, -0.35, z * (0.52 - 0.24 * T + 0.18 * W)), S.e, S.b);
       this.aim('arm' + n, sh, S.p.subVectors(S.e, sh), S.b);
       this.aim('fore' + n, S.e, S.p.subVectors(S.h, S.e), S.b);
       this.aim('hand' + n, S.h, crash ? S.p : S.d, H > 0.5 ? S.b.set(1, 0.1, 0) : S.b.set(0.35, 1, 0));
@@ -929,8 +938,10 @@ export class Rider {
         an = this.pedal + (z > 0 ? 0 : Math.PI);
       S.k.set(BB[0] + Math.cos(an) * CRANK - 0.105, BB[1] + Math.sin(an) * CRANK + 0.087 + dive, z * 0.13);
       S.d.set(1, -0.1 - 0.14 * Math.sin(an) * st, z * 0.1).normalize();
-      if (W > 0.02 && z === side) {
-        S.k.lerp(this.q.set(0.36, 0.13, z * 0.5), W);
+      if (W > 0.02 && z * side > 0) {
+        // Lift the inside boot in bike space as the frame banks toward the road.
+        const clearance = (0.12 + z * 0.47 * Math.sin(p.lean)) / Math.max(0.65, Math.cos(p.lean));
+        S.k.lerp(this.q.set(0.31, Math.max(0.12, clearance), z * 0.47), W * Math.abs(side));
       }
       if (kick > 0.01) {
         S.k.lerp(this.q.set(0.3 - z * 0.25, 0.42 + z * 0.1, z * 0.66), kick);
@@ -1103,7 +1114,7 @@ export class Rider {
     if (w === 'new') {
       const bits = {
         frame: this.xf(this.bike),
-        front: this.xf(this.front),
+        front: this.xf(this.wheels[1]),
         rear: this.xf(this.wheels[0]),
         bars: this.xf(this.bars),
         lid:
@@ -1118,6 +1129,8 @@ export class Rider {
         bones: st,
         joints: rested(),
         vel: this.vel,
+        impact: p.impact,
+        why: p.why,
         yaw: p.yaw,
         lean: this.lean,
         sliding: this.slide > 0.4 && this.air < 0.4,
@@ -1125,7 +1138,7 @@ export class Rider {
         bits,
         grip: [GRIP.x + 0.013, GRIP.y - 0.088, 0],
         crown: [c.x, c.y, c.z],
-        seed: Math.random() * 1e9,
+        seed: Math.round(t * 60),
         coin: this.coin,
         down: Rider.felled,
       });
@@ -1154,7 +1167,7 @@ export class Rider {
     const g = this.group,
       fq = new THREE.Quaternion().copy(g.quaternion),
       fp = g.position.clone(),
-      hop = Math.sin(k0 * Math.PI) * 0.45;
+      hop = Math.sin(k0 * Math.PI) * 0.11;
     const base = this.flop(o, k);
     base.y += hop;
     const T = Rider.land!.track,
@@ -1198,7 +1211,7 @@ export class Rider {
       o.visible = s > 0.01;
       o.scale.setScalar(Math.max(0.01, s));
     };
-    back(this.wheels[1], true);
+    back(this.wheels[1], w.off.front);
     back(this.wheels[0], w.off.rear);
     back(this.bars, w.off.bars);
     back(this.front, w.off.bars);
@@ -1243,7 +1256,7 @@ export class Rider {
       L.add(this.spare);
       (this.group.parent ?? this.group).add(L);
     }
-    this.loose.visible = this.group.visible;
+    this.loose.visible = this.group.visible && (w.off.front || w.off.rear || w.off.bars || w.off.lid);
     for (const n of BITS) {
       const m = this.bits[n];
       if (!m) continue;
@@ -1253,6 +1266,8 @@ export class Rider {
       m.position.set(o[i], o[i + 1], o[i + 2]);
       m.quaternion.set(o[i + 3], o[i + 4], o[i + 5], o[i + 6]).normalize();
     }
+    this.spare!.visible = w.off.front;
+    if (!w.off.front) return;
     const f = this.bits.front!,
       T = Rider.land!.track,
       l = T.locateGlobal(f.position.x, f.position.z),
@@ -1280,7 +1295,7 @@ export class Rider {
   }
   /** Where the loose front wheel is, if there is one. */
   get runaway() {
-    return this.loose?.visible ? this.bits.front!.position : null;
+    return this.loose?.visible && this.bits.front?.visible ? this.bits.front.position : null;
   }
   /**
    * Put the skeleton where the fallen body is, in world space; `k` of the way back to the riding pose, limb by limb from the hips out

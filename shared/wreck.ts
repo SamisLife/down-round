@@ -1,5 +1,6 @@
 // What a fall looks like: a loose body thrown off by its own momentum, a bike that comes apart, a front wheel that keeps going.
 // Only for show: the run itself (time, place, getting up again) is decided in physics.ts. Every wreck is taped, so a replay shows the same one.
+import type { Impact, Why } from './physics.ts';
 import { Body, PARTS, qrot, type Joints, type P3, type Part, type Xf } from './body.ts';
 import { hit, inside, spot, type Box, type Land } from './land.ts';
 export { Land } from './land.ts';
@@ -367,6 +368,8 @@ export interface CoinHit {
   vy: number;
 }
 export interface Start {
+  impact?: Impact | null;
+  why?: Why | '';
   /** What you hit, where that matters. */ coin?: CoinHit | null;
   /** The one of the moving things that you knocked over. */ down?: { i: number; t: number } | null;
   t: number;
@@ -445,9 +448,11 @@ export class Wreck {
     const rnd = () => (seed = (seed * 48271) % 2147483647) / 2147483647;
     rnd();
     rnd();
-    const speed = Math.hypot(a.vel[0], a.vel[2]),
+    const hit = a.impact,
+      incoming = hit ? [hit.vx, hit.vy, hit.vz] : a.vel,
+      speed = Math.hypot(incoming[0], incoming[2]),
       k = Math.min(1, 17 / Math.max(1, speed)),
-      V: P3 = [a.vel[0] * k, clamp(a.vel[1], -5, 3), a.vel[2] * k],
+      V: P3 = [incoming[0] * k, clamp(incoming[1], -8, 3), incoming[2] * k],
       v = speed * k,
       T = land.track,
       b0 = a.bones.hips,
@@ -461,51 +466,49 @@ export class Wreck {
         !a.coin &&
         land.boxes(l.s, a.t).some((b) => {
           const s = l.s + (l.tx * V[0] + l.tz * V[2] > 0 ? 1.1 : -1.1);
-          return b.h < 2 && !b.soft && Math.abs(s - b.s) < b.hs + 0.5 && Math.abs(l.d - b.d) < b.hd + 0.5;
+          return b.car && Math.abs(s - b.s) < b.hs + 0.5 && Math.abs(l.d - b.d) < b.hd + 0.5;
         });
-    const vault = blocked && v > 5;
-    this.kind = v < 4 ? 'topple' : a.sliding && !blocked ? 'slide' : 'over';
+    // Ghosts only have poses. Live riders also know the closing speed and
+    // contact normal before the collision response turned the bike away.
+    const landing = a.why === 'landing',
+      skid = a.why === 'slide' || (!hit && a.sliding && !blocked),
+      nx = hit?.nx ?? -fx,
+      nz = hit?.nz ?? -fz,
+      closing = skid ? 0 : (hit?.speed ?? v),
+      headOn = Math.max(0, -nx * fx - nz * fz),
+      across = nx * rx + nz * rz,
+      load = closing * headOn,
+      vault = blocked && load > 5;
+    this.kind = v < 4 && closing < 5 ? 'topple' : skid || (!landing && !a.coin && headOn < 0.46) ? 'slide' : 'over';
     const over = this.kind === 'over',
-      flat = this.kind === 'slide',
-      q = rnd(),
-      big = v > 7;
+      flat = this.kind === 'slide';
     this.off = {
       frame: true,
-      front: true,
-      rear: big && q > 0.72,
-      bars: over && q < 0.36,
-      lid: !!a.bits.lid && (q > 0.3 || v > 11),
+      front: load >= 10 || (landing && closing >= 12),
+      rear: closing >= 13 && (landing || nx * fx + nz * fz > 0.7),
+      bars: load >= 16,
+      lid: !!a.bits.lid && closing >= 8,
     };
-    this.hold = this.off.bars ? 0.22 + rnd() * 0.12 : 0;
-    // Thrown: the bike stops and the rider does not. The bars catch the hips on the way over, which turns the body head first.
-    const up = over
-        ? a.coin
-          ? 0.5
-          : blocked
-            ? clamp(3 + v * 0.09, 3, 4.2)
-            : clamp(1.1 + v * 0.07, 1.2, 2.3)
-        : flat
-          ? 0.15
-          : 0.5,
-      keep = a.coin ? 0.97 : vault ? 0.78 : over ? 0.86 : flat ? 0.94 : 0.85,
-      round = a.coin
-        ? 1.4
-        : over
-          ? (rnd() < 0.5 ? 6.5 + rnd() * 3 : 1.6 + rnd() * 2.2) * clamp(v / 9, 0.45, 1.1)
-          : 0.25,
-      side = Math.sign(a.lean || rnd() - 0.5),
-      roll = over ? (rnd() - 0.5) * 5 : side * (flat ? 2.6 : 1.7),
-      twist = (rnd() - 0.5) * (over ? 2.4 : 1.4);
+    this.hold = this.off.bars ? 0.22 : 0;
+    // The frame takes most of the normal impulse. The rider carries on
+    // past the stopped front axle. Preserve speed parallel to the obstacle.
+    const impulse = Math.min(closing, 19),
+      riderJ = impulse * (vault ? 0.18 : over ? 0.12 : 0.54),
+      up = landing ? 0 : Math.min(vault ? 2.45 : 1.15, load * (vault ? 0.19 : 0.085)),
+      round = a.coin ? 1.4 : landing ? Math.min(4, closing * 0.32) : Math.min(6.4, load * 0.4),
+      side = Math.sign(Math.abs(across) > 0.2 ? across : a.lean || 1),
+      roll = side * (flat ? 2.5 : over ? 0.6 : 1.7) + across * Math.min(2, impulse * 0.15),
+      twist = -across * Math.min(2, impulse * 0.16);
     this.body = new Body(land, {
       t: a.t,
       s: a.s,
       bones: a.bones,
       joints: J,
-      vel: [V[0] * keep, Math.max(V[1], -3) * 0.7 + up, V[2] * keep],
+      vel: [V[0] * 0.97 + nx * riderJ, V[1] + up, V[2] * 0.97 + nz * riderJ],
       spin: [-rx * round + fx * roll, twist, -rz * round + fz * roll],
       rnd,
     });
-    this.body.vault = vault ? 0.6 : 0;
+    this.body.vault = vault ? Math.min(0.54, 4.8 / Math.max(5, closing)) : 0;
     this.body.heard = (part, k, x, y, z) => {
       if (part === 'hips' || part === 'chest' || part === 'head') this.hear('body', k, x, y, z, this);
     };
@@ -526,17 +529,12 @@ export class Wreck {
       this.body.slab = c;
       this.call = rnd() < 0.5 ? 'heads' : 'tails';
     }
-    // The bike. Without its front wheel the fork digs in, so it cartwheels by itself.
     const B = a.bits,
-      tip: P3 = [-rx, 0, -rz],
-      bikeW: P3 = flat
-        ? [fx * side * 5, (rnd() - 0.5) * 7, fz * side * 5]
-        : [
-            tip[0] * (over ? 5 + rnd() * 3 : 1.5) + fx * side * 1.6,
-            (rnd() - 0.5) * 4,
-            tip[2] * (over ? 5 + rnd() * 3 : 1.5) + fz * side * 1.6,
-          ],
-      bikeV: P3 = [V[0] * (flat ? 0.8 : 0.52), over ? 1.6 + rnd() * 1.4 : 0.4, V[2] * (flat ? 0.8 : 0.52)];
+      pitch = Math.min(7, load * 0.49),
+      bank = side * (flat ? 3.6 : 1.8),
+      bikeW: P3 = [fx * bank - rx * pitch, twist * 1.5, fz * bank - rz * pitch],
+      bikeJ = impulse * 0.78,
+      bikeV: P3 = [V[0] * 0.9 + nx * bikeJ, V[1] * 0.65 + up * 0.45, V[2] * 0.9 + nz * bikeJ];
     const frame = new Hard(
       'frame',
       12,
@@ -550,6 +548,7 @@ export class Wreck {
         [-0.13, 0.4, 0],
         [-0.05, -0.17, 0.16],
         [-0.05, -0.17, -0.16],
+        ...(this.off.front ? [] : ring(0.66)),
         ...(this.off.rear ? [[-0.53, -0.16, 0.07] as P3, [-0.53, -0.16, -0.07] as P3] : ring(REAR)),
       ],
       0,
@@ -570,8 +569,8 @@ export class Wreck {
       );
       this.hard.push(w);
     };
-    wheel('front', over ? 0.95 : 1, blocked ? 3.6 : 1.2 + rnd() * 1.5, (rnd() - 0.5) * 0.9);
-    if (this.off.rear) wheel('rear', 0.7, 2.6 + rnd() * 1.5, (rnd() - 0.5) * 2.4);
+    if (this.off.front) wheel('front', vault ? 0.46 : 0.86, V[1] * 0.5 + up * 0.65, across * 2 + side * 0.35);
+    if (this.off.rear) wheel('rear', 0.68, V[1] * 0.5, -side * 0.6);
     if (this.off.bars) {
       const b = new Hard(
         'bars',
@@ -718,17 +717,12 @@ export class Wreck {
     this.disc?.look(this.land);
     if (!limp) this.body.step(B);
     if (this.disc) this.settle(this.disc, t);
-    if (this.worn && this.body.bonk > 1.8) {
+    if (this.worn && this.body.bonk > 4.8) {
       const { v } = this.body.head,
         lid = this.hard.find((h) => h.name === 'lid')!,
         i = BODY + PARTS.indexOf('head') * 7,
         k = Math.min(2.6, this.body.bonk * 0.4);
-      lid.put(
-        [...this.tape.at(-1)!.subarray(i, i + 7)] as unknown as Xf,
-        [v[0] * 1.05, 0.8 + k, v[2] * 1.05],
-        this.worn,
-        this.hint,
-      );
+      lid.put([...this.tape.at(-1)!.subarray(i, i + 7)] as unknown as Xf, [v[0], k * 0.65, v[2]], this.worn, this.hint);
       this.lidAt = this.t0 + t;
       this.worn = null;
     }
@@ -786,7 +780,7 @@ export class Wreck {
       [
         [BODY + PARTS.indexOf('chest') * 7, 78, 0.32],
         [N * 3, 12, 0.4],
-        [N * 3 + BITS.indexOf('front') * 7, 2, 0.12],
+        ...(this.off.front ? [[N * 3 + BITS.indexOf('front') * 7, 2, 0.12] as const] : []),
       ] as const
     ).map(([k, m, r]) => ({
       x: b[k],

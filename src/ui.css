@@ -212,7 +212,7 @@ body:is([data-state='race'], [data-state='coast'], [data-state='count']) #hud {
 }
 #time {
   font-weight: 900;
-  font-size: clamp(27px, 2.8vw, 40px);
+  font-size: clamp(22px, 2vw, 30px);
   line-height: 1;
   font-variant-numeric: tabular-nums;
   letter-spacing: -0.02em;
@@ -245,14 +245,14 @@ body:is([data-state='race'], [data-state='coast'], [data-state='count']) #hud {
     0 0 22px rgb(0 0 0 / 0.35);
 }
 #limit b {
-  font-size: clamp(48px, 4.9vw, 72px);
+  font-size: clamp(36px, 3.4vw, 54px);
   font-weight: 900;
   line-height: 0.8;
   font-variant-numeric: tabular-nums;
   letter-spacing: -0.035em;
 }
 #limit small {
-  font-size: 22px;
+  font-size: clamp(14px, 1.24vw, 19px);
   font-weight: 700;
 }
 #line {
@@ -415,7 +415,7 @@ body:has(#crew.on) #trick {
   font-variant-numeric: tabular-nums;
 }
 #score b {
-  font-size: clamp(28px, 3vw, 40px);
+  font-size: clamp(23px, 2.1vw, 32px);
   font-weight: 900;
   letter-spacing: -0.02em;
 }

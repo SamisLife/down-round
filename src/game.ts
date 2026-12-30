@@ -205,7 +205,8 @@ export class Game {
     this.renderer.debug.checkShaderErrors = new URLSearchParams(location.search).has('debug');
     const gl = this.renderer.getContext(),
       info = gl.getExtension('WEBGL_debug_renderer_info');
-    this.quality = new Quality(info ? String(gl.getParameter(info.UNMASKED_RENDERER_WEBGL)) : '');
+    const film = !!(gl.getExtension('EXT_color_buffer_float') || gl.getExtension('EXT_color_buffer_half_float'));
+    this.quality = new Quality(info ? String(gl.getParameter(info.UNMASKED_RENDERER_WEBGL)) : '', film);
     this.lens = new Film(this.renderer);
     this.lens.riders = Rider.all;
     const shaders = warm(
@@ -215,7 +216,9 @@ export class Game {
         this.lens.tier(this.quality.tier, false);
         this.lens.render(s, c, 0.016, 0);
       },
-      (s, c) => this.lens.prime(s, c),
+      (s, c) => {
+        if (film) this.lens.prime(s, c);
+      },
       [this.snow.o, this.tracks.o],
     );
     const asked = challengeFromUrl().then((c) => {
@@ -406,8 +409,13 @@ export class Game {
   private resize() {
     const w = innerWidth,
       h = innerHeight;
-    const P = this.quality.tier ? Math.min(this.quality.max, this.quality.scale * 1.25) : this.quality.scale;
-    this.lens.res = Math.min(0.8, (this.quality.scale * 0.8) / P);
+    // History, blur and lighting buffers all scale with pixel area. Bound
+    // that allocation on large HiDPI displays before the first frame.
+    const q = this.quality,
+      budget = q.tier === 2 ? 4_200_000 : 2_400_000,
+      cap = Math.min(q.max, Math.sqrt(budget / Math.max(1, w * h))),
+      P = cap * Math.min(1, (q.scale / q.max) * (q.tier ? 1.25 : 1));
+    this.lens.res = Math.min(0.8, (cap * q.scale * 0.8) / (q.max * P));
     /* when time is short, draw fewer points and let the earlier frames fill in the rest */ this.renderer.setPixelRatio(
       P,
     );
@@ -998,7 +1006,9 @@ export class Game {
       this.scene,
       this.cam,
       dt,
-      this.chase.calm || this.state === 'ready' || this.state === 'lobby' ? 0 : slow / 100,
+      this.chase.calm || this.state === 'ready' || this.state === 'lobby'
+        ? 0
+        : slow * (0.008 + 0.007 * Math.min(1, this.sim.v / 23)),
     );
     if (!this.timing && !this.todo.length && this.quality.curious) this.time(began);
     if (this.state === 'replay' && this.clip.active && this.run)
@@ -1035,6 +1045,8 @@ export class Game {
       s: s.loc.s,
       steer: s.steer,
       air: s.air && s.airTime > 0.1,
+      braking: s.braking,
+      sliding: s.sliding,
     };
   }
   private poseYou(dt: number, t: Target) {
@@ -1070,6 +1082,8 @@ export class Game {
         lean: lerp(p.lean, s.lean, a),
         pitch: s.air ? Math.max(-0.32, Math.atan2(s.vy, Math.max(4, s.v)) * 0.7) : on.pitch,
         flags: snapshot(s).flags,
+        impact: s.impact,
+        why: s.why,
         speed: s.v,
         steer: s.steer,
         bump: s.bump,
@@ -1110,10 +1124,6 @@ export class Game {
     };
   }
   private wheel: Loc = { s: 0, d: 0, tx: 1, tz: 0, hw: 0 };
-  private pitch(l: Loc, yaw: number) {
-    return Math.atan(this.track.grade(l.s)) * Math.cos(yaw - Math.atan2(l.tz, l.tx));
-  }
-
   private poseGhost(r: Rival, t: number, dt: number, clearOf?: { x: number; z: number }) {
     const G = r.ghost,
       end = G.frames.length / GHOST_HZ,
@@ -1342,6 +1352,9 @@ export class Game {
     this.poseYou(dt, t);
     if (this.you.busy) {
       t.crash = this.you.down;
+      // Follow the incoming line through impact, before the simulation turns
+      // toward the lane it would use to resume the ride.
+      if (t.crash && s.impact) t.travel = Math.atan2(s.impact.vz, s.impact.vx);
       const q = this.you.spot,
         l = this.track.locate(q.x, q.z, t.s);
       t.x = q.x;
@@ -1362,26 +1375,19 @@ export class Game {
     this.world.update(t.s, time);
     if (this.snow.o.visible) this.powder(dt);
     if (s.sliding && Math.abs(s.steer) > 0.3 && !s.air) {
-      this.fx.mark(
-        t.x - Math.cos(s.yaw) * 0.44,
-        this.track.height(s.loc.s, s.loc.d),
-        t.z - Math.sin(s.yaw) * 0.44,
-        t.travel,
-        this.pitch(s.loc, t.travel),
-        s.v * dt * 1.3 + 0.06,
-      );
-      if ((this.dust += dt) > 0.05) {
-        this.dust = 0;
-        this.fx.puff(
-          t.x - Math.cos(s.yaw) * 0.55,
-          t.y,
-          t.z - Math.sin(s.yaw) * 0.55,
-          1,
-          Math.cos(t.travel) * s.v,
-          Math.sin(t.travel) * s.v,
-        );
+      // Trace the rear contact patch, including its sideways sweep. A mark
+      // based on the centre of the bike floats on steep streets.
+      const x = t.x - Math.cos(s.yaw) * 0.5,
+        z = t.z - Math.sin(s.yaw) * 0.5;
+      this.track.locate(x, z, s.loc.s, this.rear);
+      const y = this.track.height(this.rear.s, this.rear.d);
+      this.fx.mark(x, y, z);
+      if ((this.dust += dt * s.v) > 0.65) {
+        this.dust %= 0.65;
+        const slip = Math.min(1, Math.abs(s.slip));
+        this.fx.puff(x, y, z, 1, Math.cos(t.travel) * s.v * 0.48, Math.sin(t.travel) * s.v * 0.48, 0.55 + slip * 0.8);
       }
-    }
+    } else this.fx.lift();
     this.fx.update(dt, this.cam, t.travel, s.v, s.boost, true);
     this.sound.update(s.v, {
       brick: this.track.isCrooked(s.loc.s),
@@ -1630,9 +1636,23 @@ export class Game {
       if (e === 'crash') {
         if (!this.room) this.slow = this.lost?.rider ? 1.5 : 1;
         this.airborne = true;
-        this.sound.crash(this.was.v, s.why);
-        this.chase.bump(1.1);
-        this.fx.burst('crash', s.x, s.y + 0.4, s.z, 22, vx, vz);
+        const impact = s.impact,
+          speed = impact?.speed || this.was.v,
+          force = Math.min(1, speed / 15);
+        if (s.why !== 'slide') {
+          this.sound.crash(speed, s.why);
+          this.chase.bump(0.24 + force * 0.83);
+          if (impact && impact.speed >= 8)
+            this.fx.burst(
+              'crash',
+              s.x - impact.nx * 0.62,
+              s.y + 0.4,
+              s.z - impact.nz * 0.62,
+              Math.round(9 * force),
+              impact.vx * 0.27,
+              impact.vz * 0.27,
+            );
+        }
         if (this.track.isCrooked(s.loc.s)) this.fx.burst('leaves', s.x, s.y + 0.5, s.z, 18, vx, vz);
         if (this.lost) ui.pop(this.lost.rider ? `You ran over ${first(this.lost.who)}!` : fall(this.lost.why).pop);
         if (this.lost?.why === 'dasher') {
@@ -1660,7 +1680,7 @@ export class Game {
                 0.7,
               );
         } else if (s.why === 'car' && s.hitId < 1000) {
-          this.world.rock(s.hitId, Math.min(1.3, this.was.v / 11), s.t, -Math.sign(s.loc.d) || 1, true);
+          this.world.rock(s.hitId, Math.min(1.3, speed / 11), s.t, -Math.sign(s.loc.d) || 1, true);
         } else if (this.lost?.why === 'answer' || this.lost?.why === 'terms')
           this.fx.burst('paper', s.x, s.y + 1.2, s.z, 40, vx, vz);
         navigator.vibrate?.(120);
@@ -2192,7 +2212,7 @@ export class Game {
       this.shots = [
         { kind: 'pan', from: Math.max(0.3, T - 0.7), to: T + 1.5, rate: 0.5 },
         { kind: 'front', from: Math.max(0.3, T - 0.35), to: T + 1.3, rate: 0.35 },
-        { kind: 'wheel', from: T + 0.7, to: T + 4.6, rate: 0.9 },
+        ...(this.you.wreck?.off.front ? [{ kind: 'wheel' as const, from: T + 0.7, to: T + 3.6, rate: 0.9 }] : []),
       ];
     else this.shots.push({ kind: 'finish', from: T - 0.85, to: Math.min(T + 0.28, at(F.length - 2)), rate: 0.33 });
     this.shot = 0;
@@ -2298,7 +2318,7 @@ export class Game {
     const s0 = this.shotS(sh),
       wheel = sh.kind === 'wheel' ? this.you.runaway : null;
     if (wheel) this.chase.follow(wheel, this.shotT);
-    else this.chase.shot(sh.kind, s0, this.shotT / (sh.to - sh.from), this.film);
+    else this.chase.shot(sh.kind === 'wheel' ? 'pan' : sh.kind, s0, this.shotT / (sh.to - sh.from), this.film);
     if (sh.kind === 'front') this.chase.shot('front', this.replayLoc.s, this.shotT / (sh.to - sh.from), this.film);
     for (const r of [this.you, ...this.mates.map((m) => m.rider)]) r.duck(this.cam.position);
     this.flyer(this.replayLoc, f.h, v);
