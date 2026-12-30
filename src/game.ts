@@ -2106,9 +2106,7 @@ export class Game {
         }
         ui.own(s.own);
       } else if (e === 'ring') {
-        this.sound.dong();
-        this.sound.pops();
-        this.sound.cheer();
+        this.sound.jumpBell(s.v);
         this.chase.bump(0.5);
         if (!this.room) this.slow = 0.85;
         if (this.world.yc?.ipo) this.world.yc.ipo.rang = s.t;

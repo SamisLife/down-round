@@ -701,28 +701,58 @@ export class Sound {
     setTimeout(() => bus.disconnect(), 180);
   }
 
-  /** Seven metres of bell, from the inside. */
-  dong() {
-    for (const [f, g, d] of [
-      [98, 0.5, 4.2],
-      [196, 0.42, 3.6],
-      [233, 0.2, 2.8],
-      [294, 0.17, 2.4],
-      [392, 0.16, 2.0],
-      [523, 0.09, 1.5],
-      [784, 0.07, 1.0],
-      [1175, 0.05, 0.6],
-    ])
-      this.tone(f, d, g);
-    this.hit(1800, 0.08, 0.6, 'bandpass');
-    this.hit(220, 0.4, 0.7);
-  }
-  /** Fireworks, some way off. */
-  pops() {
-    for (const t of [0.12, 0.38, 0.78, 1.18, 1.52, 1.98, 2.42, 2.82]) {
-      this.hit(150, 0.45, 0.75, 'lowpass', t);
-      for (let i = 0; i < 5; i++)
-        this.hit(3600 + 700 * i, 0.05, 0.1, 'bandpass', t + 0.3 + i * 0.07 + Math.random() * 0.05);
+  /** The big street bell. Close pairs of resonances beat as the bronze rings out. */
+  jumpBell(speed: number) {
+    const c = this.ctx;
+    if (!c || !this.out) return;
+    const t = c.currentTime,
+      receding = 1 - Math.min(speed, 36) / 1400;
+    this.hit(3600, 0.034, 0.71, 'bandpass');
+    this.hit(295, 0.26, 0.54);
+    const bell = c.createGain();
+    bell.connect(this.out);
+    // A short reflection from each side of the street.
+    for (const [lag, gain] of [
+      [0.039, 0.26],
+      [0.087, 0.15],
+    ]) {
+      const echo = c.createDelay(0.1),
+        level = c.createGain();
+      echo.delayTime.value = lag;
+      level.gain.value = gain;
+      bell.connect(echo).connect(level).connect(this.out);
+    }
+    for (const [hz, gain, tail] of [
+      [130, 0.075, 3.6],
+      [264, 0.101, 4.1],
+      [265.7, 0.059, 3.65],
+      [319, 0.066, 2.85],
+      [406, 0.042, 2.5],
+      [528, 0.121, 3.6],
+      [531.3, 0.051, 3.2],
+      [785, 0.057, 2.2],
+      [888, 0.072, 2.5],
+      [1167, 0.048, 1.7],
+      [1419, 0.122, 2.13],
+      [1424.1, 0.066, 1.36],
+      [1881, 0.092, 1.42],
+      [2359, 0.06, 0.91],
+      [2953, 0.044, 0.53],
+      [3642, 0.052, 0.43],
+      [4613, 0.039, 0.29],
+      [5630, 0.047, 0.18],
+      [7010, 0.033, 0.11],
+    ]) {
+      const partial = c.createOscillator(),
+        level = c.createGain();
+      partial.frequency.setValueAtTime(hz, t);
+      partial.frequency.setTargetAtTime(hz * receding, t, 0.115);
+      level.gain.setValueAtTime(0, t);
+      level.gain.linearRampToValueAtTime(gain, t + 0.001);
+      level.gain.exponentialRampToValueAtTime(0.0001, t + tail);
+      partial.connect(level).connect(bell);
+      partial.start(t);
+      partial.stop(t + tail);
     }
   }
   /** Air going out of something large. */
