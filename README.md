@@ -41,6 +41,8 @@ A challenge link has its own picture for chat apps and social networks: a backfl
 
 "Race your friends" on the title opens a room and gives you a link. You can ride about while they arrive, and the one who opened the room starts the match once somebody is there. A match is all five levels in a row, and the highest valuation at the IPO wins. The rules are in `shared/match.ts`, the server side in `server/rooms.ts`:
 
+- You wait at the start line. Your name changes in the list as you type it; the others see it after Enter or a click elsewhere.
+- At the end everybody stands on one stage, and the winner rings the opening bell (`src/world/podium.ts`).
 - Your valuation carries over from level to level, and the IPO counts double.
 - Everything on the road pays by how fast you are going and by who gets there first (`pay`): plain at 34 mph, up to 1.3 times that when faster, and 5% less for every second you come after the first rider at that spot, down to half. Going past somebody who was ahead of you pays too, once per level and friend. Getting down first is worth 1500 points, for the others 1200 less 40 for every second.
 - A fall costs a fifth of what you made on that level (at least 400 points) and about three seconds. Then you ride on.

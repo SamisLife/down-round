@@ -611,7 +611,7 @@ export function flatMat(
     vertexShader:
       shader.vertex ??
       (o.face
-        ? `varying vec2 vUv; varying vec3 vP; void main(){ vUv = uv; vP = cameraPosition; vec4 c = modelViewMatrix * vec4(0.0, 0.0, 0.0, 1.0); c.xy += position.xy * min(1.0, -c.z / 11.0); gl_Position = projectionMatrix * c; }`
+        ? `varying vec2 vUv; varying vec3 vP; void main(){ vUv = uv; vP = cameraPosition; vec4 c = modelViewMatrix * vec4(0.0, 0.0, 0.0, 1.0); c.xy += position.xy * vec2(length(modelMatrix[0].xyz), length(modelMatrix[1].xyz)) * min(1.0, -c.z / 11.0); gl_Position = projectionMatrix * c; }`
         : `varying vec2 vUv;${shader.vertexInputs ?? ''} varying vec3 vP; void main(){ ${shader.assignUV ?? 'vUv = uv;'} vec4 p = vec4(position, 1.0);
 #ifdef USE_INSTANCING
 p = instanceMatrix * p;

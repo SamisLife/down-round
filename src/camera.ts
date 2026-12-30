@@ -195,6 +195,29 @@ export class Chase {
     }
   }
 
+  /** At the start line, waiting for the others: over your shoulders, with the street you are about to ride in front of you. `n` riders side by side, you in lane `d`. */
+  line(s: number, n: number, d: number, t: number) {
+    const c = this.cam,
+      T = this.track,
+      a = T.at(s),
+      sway = this.calm ? 0 : Math.sin(t * 0.16),
+      back = 3.7 + Math.max(0, n - 2) * 0.55 + (this.calm ? 0 : 0.25 * Math.sin(t * 0.11)),
+      tall = c.aspect < 1,
+      side = d * (tall ? 0.8 : 0.5) + 1.2 + 0.5 * sway,
+      aim = d * (tall ? 0.7 : 0.3),
+      x = a.x - a.tx * back - a.tz * side,
+      z = a.z - a.tz * back + a.tx * side,
+      b = T.at(s + 14);
+    c.position.set(x, T.at(Math.max(0, s - back)).y + 1.72, z);
+    c.up.set(0, 1, 0);
+    c.lookAt(this.look.set(b.x - b.tz * aim, (a.y + b.y) / 2 + 0.55, b.z + b.tx * aim));
+    const f = this.vfov(50);
+    if (Math.abs(c.fov - f) > 0.05) {
+      c.fov = f;
+      c.updateProjectionMatrix();
+    }
+  }
+
   /** The postcard: the switchbacks from above Hyde St, drifting round to the Golden Gate and back. */
   title(p: Target, t: number) {
     const c = this.cam,

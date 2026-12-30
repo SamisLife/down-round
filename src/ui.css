@@ -154,7 +154,8 @@ body:is([data-state='race'], [data-state='coast'], [data-state='count'], [data-s
 #esc:hover {
   opacity: 1;
 }
-body:is([data-state='race'], [data-state='coast'], [data-state='replay'], [data-state='watch']) #esc {
+body:is([data-state='race'], [data-state='coast'], [data-state='replay'], [data-state='watch'], [data-state='stage'])
+  #esc {
   display: flex;
 }
 body.touch #esc {
@@ -168,11 +169,11 @@ body.touch #esc svg {
   display: block;
 }
 /* No hurry any more once the email is there. */
-body[data-state='replay'] #esc,
+body:is([data-state='replay'], [data-state='stage']) #esc,
 #esc:hover {
   opacity: 0.95;
 }
-body[data-state='replay'] #esc span,
+body:is([data-state='replay'], [data-state='stage']) #esc span,
 #esc:hover span {
   display: inline;
 }
@@ -2533,6 +2534,16 @@ body:not([data-state='ready']):not([data-state='loading']) #film {
 #lobby {
   max-height: calc(100dvh - 24px);
   overflow-y: auto;
+  transition:
+    opacity 0.45s 1.1s,
+    transform 0.6s 1.1s cubic-bezier(0.2, 0.9, 0.3, 1);
+}
+/* Before the bell has rung. Afterwards it leaves the winner a moment alone. */
+#lobby.wait {
+  opacity: 0;
+  transform: translateY(24px);
+  pointer-events: none;
+  transition: none;
 }
 #lobby,
 #board,

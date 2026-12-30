@@ -7,7 +7,7 @@ import { MIN_PLAYERS, SPREAD, nextLevel, points, weight } from '../shared/match.
 export const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 export { clock };
 export type Skill = 'steer' | 'jump' | 'fast' | 'brake' | 'flip' | 'spin';
-export type State = 'loading' | 'ready' | 'race' | 'coast' | 'replay' | 'lobby' | 'count' | 'watch';
+export type State = 'loading' | 'ready' | 'race' | 'coast' | 'replay' | 'lobby' | 'count' | 'watch' | 'stage';
 const last = new Map<string, string>();
 const text = (id: string, v: string) => {
   if (last.get(id) !== v) {
@@ -448,7 +448,8 @@ export const ui = {
     if (s !== 'coast') $('ping').classList.remove('on');
     $('watch').hidden = s !== 'watch';
     if (s === 'watch') $('trick').classList.remove('on', 'bad');
-    $('lobby').hidden = s !== 'lobby' && !(s === 'replay' && live);
+    $('lobby').hidden = s !== 'lobby' && s !== 'stage' && !(s === 'replay' && live);
+    $('lobby').classList.toggle('wait', s === 'stage'); // no word of who won before the bell
     if (s !== 'count') text('count', '');
   },
   text,
@@ -628,8 +629,17 @@ export const ui = {
     e.placeholder = name ? '' : `Your name, or ${made}`;
     if (ask) e.focus({ preventScroll: true });
   },
-  /** Everybody in the match. `live`: how somebody still riding is doing right now. */
-  room(s: RoomState, live: (id: number) => { score: number; down: number } | null) {
+  /** The bell has rung: the results may come in. */
+  rung() {
+    $('lobby').classList.remove('wait');
+  },
+  /** Everybody in the match. `live`: how somebody still riding is doing right now. `typed`: the name you are still writing. `best`: no match of yours ended higher. */
+  room(
+    s: RoomState,
+    live: (id: number) => { score: number; down: number } | null,
+    typed: string | null = null,
+    best = false,
+  ) {
     const mine = s.players.find((p) => p.id === s.you),
       here = s.players.filter((p) => !p.away),
       others = here.filter((p) => p.id !== s.you),
@@ -653,7 +663,14 @@ export const ui = {
       else if (p.fin) what = `${p.place === 0 ? 'First down, ' : ''}${clock(p.fin)}${falls}`;
       else if (p.out) what = `Ran out of time${falls}`;
       else what = 'In from the next level';
-      return { p, pts, what, right: lobby ? won : money(worthOf(pts)), won: s.phase === 'final' ? won : '' };
+      return {
+        p,
+        name: (p.id === s.you && typed) || p.name,
+        pts,
+        what,
+        right: lobby ? won : money(worthOf(pts)),
+        won: s.phase === 'final' ? won : '',
+      };
     });
     if (!lobby) rows.sort((a, b) => b.pts - a.pts || a.p.id - b.p.id);
     const top = rows[0],
@@ -676,6 +693,7 @@ export const ui = {
         : second
           ? `${money(worthOf(top.pts))} at the IPO, ahead of ${second.p.id === s.you ? 'your' : `${second.p.name}’s`} ${money(worthOf(second.pts))}.`
           : `${money(worthOf(top.pts))} at the IPO.`;
+      if (best) line += ' Your best match so far.';
       if (!few) {
         off = !!mine?.ready;
         go = `${off ? `Waiting for ${names(others.filter((p) => !p.ready))}` : 'Rematch'}${secs}`;
@@ -709,11 +727,7 @@ export const ui = {
     $('roomWatch').hidden = s.phase !== 'race' || !riding.length;
     $('roomCopy').hidden = (lobby || s.phase === 'final') && few;
     // The list is only drawn again when something in it has changed.
-    const key = JSON.stringify([
-      s.phase,
-      s.you,
-      rows.map((r) => [r.p.id, r.p.name, r.p.ready, r.what, r.right, r.won]),
-    ]);
+    const key = JSON.stringify([s.phase, s.you, rows.map((r) => [r.p.id, r.name, r.p.ready, r.what, r.right, r.won])]);
     if (key === rowsKey) return;
     rowsKey = key;
     $('peers').replaceChildren(
@@ -725,7 +739,7 @@ export const ui = {
         li.classList.toggle('away', r.p.away);
         li.querySelector('i')!.style.background = r.p.color;
         put('em', lobby ? '' : String(i + 1));
-        put('b', r.p.name + (r.p.id === s.you ? ' (you)' : ''));
+        put('b', r.name + (r.p.id === s.you ? ' (you)' : ''));
         put('small', [r.what, r.p.ready ? 'ready' : '', r.won].filter(Boolean).join(', '));
         put('span', r.right);
         return li;

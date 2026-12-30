@@ -3,6 +3,7 @@
 import assert from 'node:assert/strict';
 import { open } from '../tools/chrome.mjs';
 import { start as serve } from '../server/index.ts';
+import { Rooms } from '../server/rooms.ts';
 import { track } from './helpers.ts';
 const start = track().start;
 const s = await serve({ port: 0, data: null }),
@@ -243,6 +244,108 @@ async function live() {
   ok('leaving goes back to the title');
   assert.deepEqual([...a.errors, ...b.errors], []);
   await Promise.all([a.browser.close(), b.browser.close()]);
+  await s.close();
+}
+/** Waiting at the start line, your name as you type it, and the end of a match: the winner rings the bell. */
+async function finale() {
+  const join = Rooms.prototype.join;
+  let room;
+  Rooms.prototype.join = function (code, ...rest) {
+    join.call(this, code, ...rest);
+    if (code === 'BELLS') room = this.rooms.get(code);
+  };
+  const s = await serve({ port: 0, data: null, hurry: true }),
+    two = await Promise.all([0, 1].map(() => open({ url: `http://localhost:${s.port}/?debug&room=BELLS` }))),
+    [a, b] = two,
+    list = (g) => g.page.$$eval('#peers b', (e) => e.map((q) => q.textContent).sort()),
+    all = (f, ms, ...v) => Promise.all(two.map((g) => g.until(f, ms, ...v)));
+  await all(() => window.game?.room?.state?.players.length === 2 && window.game.debug.state === 'lobby', 15000);
+  // Beside each other on the line, and the camera down there with them.
+  const [high, apart] = await a.page.evaluate(() => {
+    const G = window.game,
+      p = [...G.peers.values()][0].rider.group.position,
+      y = G.you.group.position;
+    return [G.cam.position.y - y.y, Math.hypot(p.x - y.x, p.z - y.z)];
+  });
+  assert.ok(high < 3 && apart > 1 && apart < 2.5, `${high} ${apart}`);
+  ok('the lobby is at the start line, with everybody side by side');
+  const before = await list(b);
+  await a.page.focus('#roomName');
+  await a.page.keyboard.type('Sam');
+  assert.ok((await list(a)).includes('Sam (you)'));
+  await sleep(300);
+  assert.deepEqual(await list(b), before, 'nobody else sees a name before it is finished');
+  await a.page.keyboard.press('Escape');
+  assert.ok(!(await list(a)).includes('Sam (you)'));
+  assert.equal((await a.dbg()).state, 'lobby', 'Esc in the field only takes the name back');
+  await a.page.focus('#roomName');
+  await a.page.keyboard.type('Sam');
+  await a.page.click('#roomTitle');
+  await b.until(() => /Sam/.test(document.querySelector('#peers').textContent), 3000);
+  assert.ok((await list(a)).includes('Sam (you)'));
+  ok('your name changes in the list as you type, and for the others once you are done');
+  await b.page.focus('#roomName');
+  await b.page.keyboard.type('Maya');
+  await b.page.keyboard.press('Enter');
+  for (const g of two) await g.page.evaluate(() => window.game.hosting && window.game.press());
+  const down = async (level) => {
+    await all((l) => window.game.debug.state === 'race' && window.game.level === l, 15000, level);
+    await sleep(300);
+    await Promise.all(
+      two.map((g, i) =>
+        g.page.evaluate(
+          (t, p) => {
+            const G = window.game;
+            G.done = { k: 'fin', t, p, f: 0, at: performance.now() };
+            G.run = { time: t, frames: G.rec.frames };
+            G.report();
+            G.coast = 0.2;
+            G.state = 'coast';
+          },
+          40 + i,
+          3000 - i * 1000,
+        ),
+      ),
+    );
+  };
+  await down(1);
+  await all(() => window.game.room.state.phase === 'break', 5000);
+  room.level = 4; // straight on to the last one
+  for (const g of two) await g.page.evaluate(() => window.game.room.send({ k: 'ready' }));
+  await down(5);
+  await all(() => window.game.debug.state === 'stage', 8000);
+  assert.equal(await b.page.$eval('#lobby', (e) => getComputedStyle(e).opacity), '0', 'not a word before the bell');
+  await b.page.keyboard.press('Enter');
+  await all(() => window.game.staged > 5.2, 15000);
+  assert.ok(room.phase === 'final' && ![...room.players.values()].some((p) => p.ready), 'too early for a rematch');
+  assert.match(await panel(a), /^You win the match .*1 Sam \(you\).*1 win.*2 Maya.*Rematch/);
+  assert.match(await panel(b), /^Sam wins the match .*Rematch/);
+  assert.deepEqual(
+    await b.page.evaluate(() => [
+      window.game.podium.guests.map((g) => [g.name, g.won]),
+      window.game.podium.root.visible,
+      window.game.you.group.visible,
+    ]),
+    [
+      [
+        ['Sam', true],
+        ['Maya', false],
+      ],
+      true,
+      false,
+    ],
+  );
+  ok('the winner rings the bell, and the other one claps');
+  for (const g of two) await g.page.keyboard.press('Enter');
+  await all(() => window.game.debug.state === 'count', 5000);
+  assert.deepEqual(
+    await a.page.evaluate(() => [window.game.level, window.game.podium.root.visible, window.game.you.group.visible]),
+    [1, false, true],
+  );
+  ok('a rematch puts the stage away');
+  assert.deepEqual([...a.errors, ...b.errors], []);
+  Rooms.prototype.join = join;
+  await Promise.all(two.map((g) => g.browser.close()));
   await s.close();
 }
 async function phone() {
@@ -1141,7 +1244,7 @@ if (!only.length || only.includes('cold')) await cold();
 let bad = 0;
 for (const r of [
   ...(await group(solo, live, phone, offline)),
-  ...(await group(startups, letters, tasks)),
+  ...(await group(startups, letters, tasks, finale)),
   ...(await group(levels, rejects)),
   ...(await group(onward, lessons, fresh)),
 ])

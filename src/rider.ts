@@ -183,7 +183,7 @@ export function dressRiders() {
 }
 const tagGeo = new THREE.PlaneGeometry(1.3, 0.245);
 const M = () => new THREE.Matrix4();
-const up = V(0, 1, 0);
+const UP = V(0, 1, 0);
 export class Rider {
   static contact = 0.55; // how dark the soft patch under the wheels is; darker where there are no real shadows
   readonly group = new THREE.Group();
@@ -227,7 +227,7 @@ export class Rider {
 
   constructor(
     color: string,
-    o: { ghost?: boolean; name?: string; hero?: boolean; partner?: Partner; friend?: boolean } = {},
+    o: { ghost?: boolean; name?: string; hero?: boolean; partner?: Partner; friend?: boolean; fine?: boolean } = {},
   ) {
     const w = (this.who = o.partner ?? null);
     geos ??= buildBike(people!.joints.head);
@@ -284,7 +284,7 @@ export class Rider {
       this.bones.push(b);
       this.bone[n] = b.matrix;
     }
-    this.skin = new THREE.SkinnedMesh(w ? suit(w) : o.hero ? P.hero : P.lite, kit);
+    this.skin = new THREE.SkinnedMesh(w ? suit(w) : o.hero || o.fine ? P.hero : P.lite, kit);
     this.skin.add(...this.bones);
     this.skin.bind(
       new THREE.Skeleton(
@@ -714,12 +714,95 @@ export class Rider {
       );
       this.aim('thigh' + n, hip, joints.p.subVectors(joints.e, hip), joints.b);
       this.aim('shin' + n, joints.e, joints.p.subVectors(joints.k, joints.e), joints.b);
-      this.aim('foot' + n, joints.k, joints.d, up);
+      this.aim('foot' + n, joints.k, joints.d, UP);
     }
     this.bike.visible = true;
     this.tossed = null;
     if (hit) this.fall(hit, pose, rideTime);
     else this.whole();
+  }
+
+  /** Off the bike and on both feet. Hands are left and right, in metres from where you stand: x ahead, y up, z to the right. */
+  upright(o: {
+    x: number;
+    y: number;
+    z: number;
+    yaw: number;
+    hands: [V, V];
+    /** Fingers: 0 ahead, 1 straight up. */
+    up: [number, number];
+    /** 1: palms together. */
+    palms: number;
+    sway: number;
+    look: number;
+    nod: number;
+  }) {
+    const rest = people!.joints,
+      j = this.s;
+    this.bike.visible = this.shadow.visible = false;
+    this.group.position.set(o.x, o.y, o.z);
+    this.group.rotation.set(0, o.yaw, 0, 'YZX');
+    this.lid.matrixAutoUpdate = false;
+    const mid = this.q.copy(rest.thighL).add(rest.thighR).multiplyScalar(0.5);
+    j.H.set(mid.x, mid.y - 0.015, mid.z + o.sway);
+    {
+      const b = this.bone.hips.makeRotationFromEuler(this.bendEuler.set(o.sway * 0.8, 0, 0, 'YZX')),
+        q = this.q.applyMatrix4(b);
+      b.setPosition(j.H.x - q.x, j.H.y - q.y, j.H.z - q.z);
+    }
+    j.spine.copy(rest.spine).applyMatrix4(this.bone.hips);
+    this.turn('spine', j.spine, 0.01, -o.look * 0.1, -o.sway);
+    j.chest.copy(rest.chest).applyMatrix4(this.bone.spine);
+    this.turn('chest', j.chest, 0.03, -o.look * 0.25, -o.sway);
+    j.neck.copy(rest.neck).applyMatrix4(this.bone.chest);
+    this.turn('neck', j.neck, 0.05 + o.nod * 0.5, -o.look * 0.6, 0);
+    j.head.copy(rest.head).applyMatrix4(this.bone.neck);
+    this.turn('head', j.head, o.nod, -o.look, 0);
+    this.lid.matrix.copy(this.bone.head);
+    for (const [i, n, z] of [
+      [0, 'L', -1],
+      [1, 'R', 1],
+    ] as const) {
+      const shoulder = j.a.copy(rest['arm' + n]).applyMatrix4(this.bone.chest),
+        up = o.up[i];
+      this.joint(
+        shoulder,
+        o.hands[i],
+        rest['arm' + n].distanceTo(rest['fore' + n]),
+        rest['fore' + n].distanceTo(rest['hand' + n]),
+        j.p.set(-0.5, -0.6, z * 0.75),
+        j.e,
+        j.b,
+      );
+      // No arm is longer than it is.
+      j.h.subVectors(o.hands[i], shoulder);
+      j.h.setLength(
+        Math.min(
+          j.h.length(),
+          0.998 * (rest['arm' + n].distanceTo(rest['fore' + n]) + rest['fore' + n].distanceTo(rest['hand' + n])),
+        ),
+      );
+      j.h.add(shoulder);
+      this.aim('arm' + n, shoulder, j.p.subVectors(j.e, shoulder), j.b);
+      this.aim('fore' + n, j.e, j.p.subVectors(j.h, j.e), j.b);
+      j.d.set(0.35 + 0.4 * (1 - up), up ? up : -0.9, 0).normalize();
+      this.aim('hand' + n, j.h, j.d, j.b.set(0.4 * (1 - o.palms), 0.05, -z));
+      const hip = j.a.copy(rest['thigh' + n]).applyMatrix4(this.bone.hips);
+      j.k.copy(rest['foot' + n]);
+      j.k.z += z * 0.035;
+      this.joint(
+        hip,
+        j.k,
+        rest['thigh' + n].distanceTo(rest['shin' + n]),
+        rest['shin' + n].distanceTo(rest['foot' + n]),
+        j.p.set(1, 0, z * 0.15),
+        j.e,
+        j.b,
+      );
+      this.aim('thigh' + n, hip, j.p.subVectors(j.e, hip), j.b);
+      this.aim('shin' + n, j.e, j.p.subVectors(j.k, j.e), j.b);
+      this.aim('foot' + n, j.k, j.d.subVectors(rest['toe' + n], rest['foot' + n]).normalize(), UP);
+    }
   }
 
   // ---------- falling off ----------

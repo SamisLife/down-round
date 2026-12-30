@@ -66,6 +66,7 @@ export class Ipo {
   private sided: { o: THREE.Object3D; s: number; side: number }[] = [];
   private tape?: { value: number };
   private sky?: THREE.Points;
+  private airbag?: THREE.Object3D;
   private m = new M4();
   private n = new M4();
   private offset = new M4();
@@ -342,7 +343,7 @@ export class Ipo {
       }
       // Where you come down: an airbag, laid flat, because legal insisted.
       const z = S.soft!;
-      k.decal(
+      this.airbag = k.decal(
         z.s,
         z.len,
         0,
@@ -675,10 +676,16 @@ export class Ipo {
       transparent: true,
       depthWrite: false,
       blending: THREE.AdditiveBlending,
-      uniforms: { uFilm: shared.uFilm, uAge: { value: -1 }, uPx: { value: 1 } },
+      uniforms: {
+        uFilm: shared.uFilm,
+        uAge: { value: -1 },
+        uPx: { value: 1 },
+        uK: { value: 3.2 },
+        uDeep: { value: 1 },
+      },
       vertexShader:
         'attribute vec3 aV, aC; attribute float aT; uniform float uAge, uPx; varying vec3 vC; void main(){ float t = uAge - aT, k = 1.0 - exp(-max(t, 0.0) * 1.9); vec4 v = viewMatrix * vec4(position + aV * k / 1.9 * 1.6 - vec3(0.0, 1.3 * t * t, 0.0), 1.0); gl_Position = projectionMatrix * v; float f = clamp(1.0 - t / 2.2, 0.0, 1.0); vC = aC * f * f + vec3(1.2) * exp(-t * 9.0); gl_PointSize = clamp(uPx * 0.34 * (0.4 + f) / max(1.0, -v.z), 1.5, 26.0); if (t < 0.0 || f <= 0.0) gl_Position = vec4(2.0, 2.0, 2.0, 1.0); }',
-      fragmentShader: `${UNFILM}varying vec3 vC; uniform float uFilm; void main(){ float d = 1.0 - min(1.0, length(gl_PointCoord - 0.5) * 2.0); vec3 k = vC * d * d; if (uFilm > 0.5) { k *= 3.2; k = sqrt(k / (1.0 + k)); } gl_FragColor = vec4(k, 1.0); }`,
+      fragmentShader: `${UNFILM}varying vec3 vC; uniform float uFilm, uK, uDeep; void main(){ float d = 1.0 - min(1.0, length(gl_PointCoord - 0.5) * 2.0); vec3 k = vC * d * d; if (uFilm > 0.5) { k = max(vec3(0.0), mix(vec3(dot(k, vec3(0.333))), k, uDeep)) * uK; k = sqrt(k / (1.0 + k)); } gl_FragColor = vec4(k, 1.0); }`,
     });
     const o = (this.sky = new THREE.Points(g, m));
     o.frustumCulled = false;
@@ -686,7 +693,26 @@ export class Ipo {
     this.k.add(o, 'mark-fireworks', B.s, B.s + 400, true);
   }
 
+  /** The fireworks once more, for whoever won a match: `age` seconds after the bell, low enough to be seen beside the screens. The stage covers the landing. */
+  salute(age: number) {
+    if (!this.sky) return;
+    this.sky.position.y = -6;
+    this.sky.updateMatrixWorld();
+    if (this.airbag) this.airbag.visible = false;
+    const u = (this.sky.material as THREE.ShaderMaterial).uniforms;
+    u.uAge.value = age;
+    // The camera is set for a dark stage: as bright as on the road, they would all be white.
+    u.uK.value = 0.4;
+    u.uDeep.value = 2.4;
+  }
   reset() {
+    if (this.sky) {
+      this.sky.position.y = 0;
+      this.sky.updateMatrixWorld();
+      const u = (this.sky.material as THREE.ShaderMaterial).uniforms;
+      u.uK.value = 3.2;
+      u.uDeep.value = 1;
+    }
     this.rang = -1;
   }
   private pose(s: number, d: number, yaw: number, pitch: number, lift: number, out: THREE.Matrix4, size = 1) {

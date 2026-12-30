@@ -48,6 +48,7 @@ import {
 } from './net.ts';
 import { $, clock, ui, type Feat, type State } from './ui.ts';
 import { LEVEL, PAPER, PLACE, email, fall, money, rejection, worth, type Crash, type Letter } from './place.ts';
+import { Podium, BEEPS, RING } from './world/podium.ts';
 import { LEVELS, board, newsOf, popAt, type Level, type News } from '../shared/course.ts';
 import { LEVEL_WITH, MIN_PLAYERS, SPREAD, Splits, nextLevel, slot } from '../shared/match.ts';
 import { Guidance } from './guidance.ts';
@@ -433,10 +434,13 @@ export class Game {
     this.state = s;
     ui.state(s);
     if (s !== 'watch') this.host(null, 0);
-    this.chase?.lift(s === 'ready' || s === 'lobby' || s === 'replay', this.panel(s));
+    if (s !== 'stage') this.podium?.close();
+    this.chase?.lift(s === 'ready' || s === 'lobby' || s === 'replay' || s === 'stage', this.panel(s));
   }
   private panel(s: State) {
-    return s === 'replay' ? Math.min(0.62, $(this.room ? 'lobby' : 'done').offsetWidth / innerWidth) : 0;
+    return s === 'replay' || s === 'lobby' || s === 'stage'
+      ? Math.min(0.62, $(this.room ? 'lobby' : 'done').offsetWidth / innerWidth)
+      : 0;
   }
 
   // ---------- levels and headlines ----------
@@ -857,7 +861,9 @@ export class Game {
         if (this.state === 'watch' && /^(Key[AD]|Arrow(Left|Right))$/.test(k)) this.turn(/A|Left/.test(k) ? -1 : 1);
         else if (this.state === 'lobby' && /^(Key[WASD]|Arrow(Up|Down|Left|Right)|Space)$/.test(k) && !on)
           this.warmUp();
-        else if (k === 'Enter' && !on && (this.warming || /^(lobby|replay|watch)$/.test(this.state))) this.press();
+        else if (k === 'Enter' && !on && (this.warming || /^(lobby|replay|watch|stage)$/.test(this.state)))
+          this.press();
+        else if (k === 'Space' && !on && this.state === 'stage') this.press();
         else if (k === 'Space' && !on && this.state === 'replay' && performance.now() - this.mailed > 700) this.press();
         return;
       }
@@ -931,8 +937,15 @@ export class Game {
       this.invite();
     });
     const nick = $<HTMLInputElement>('roomName');
+    // The list shows it as you type. The others see it once you are done: Enter, or a click somewhere else.
+    nick.addEventListener('input', () => this.standings());
+    nick.addEventListener('blur', () => this.standings());
     nick.addEventListener('keydown', (e) => {
-      if (e.key === 'Enter') nick.blur();
+      if (e.key === 'Escape') {
+        nick.value = me.nameless ? '' : me.name; // never mind
+        e.stopPropagation();
+      }
+      if (e.key === 'Enter' || e.key === 'Escape') nick.blur();
     });
     nick.addEventListener('change', () => {
       if (!nick.value.trim()) return;
@@ -1059,9 +1072,10 @@ export class Game {
         }
       }
     } else {
-      this.quality.calm = this.state === 'ready' || this.state === 'replay' || this.state === 'lobby';
+      const still = /^(ready|replay|lobby|stage)$/.test(this.state);
+      this.quality.calm = still;
       if (!this.resting) this.quality.frame(raw);
-      if (this.state === 'replay' || this.state === 'ready' || this.state === 'lobby') {
+      if (still) {
         if (this.later.length) this.later.shift()!();
         else if (this.more.length) {
           share.ms = 2.5;
@@ -1088,6 +1102,7 @@ export class Game {
     } else if (this.state === 'replay') this.replay(dt);
     else if (this.state === 'watch') this.look(dt);
     else if (this.state === 'count') this.counting(dt);
+    else if (this.state === 'stage') this.celebrate(dt);
     else this.idle(dt, now);
     if (this.free) {
       this.cam.position.set(...(this.free.slice(0, 3) as [number, number, number]));
@@ -1099,7 +1114,12 @@ export class Game {
       const at = this.track.locateGlobal(this.free[0], this.free[2]).s;
       if (this.state !== 'race' || Math.abs(at - this.sim.loc.s) > 30) this.world.update(at, this.sim.t);
     }
-    if (this.room && (this.state === 'replay' || this.state === 'lobby') && now - this.rows > 250) this.standings();
+    if (
+      this.room &&
+      (this.state === 'replay' || this.state === 'lobby' || this.state === 'stage') &&
+      now - this.rows > 250
+    )
+      this.standings();
     this.snow.update(now / 1000, dt, this.cam, this.renderer.domElement.height);
     this.tracks.show(this.state === 'replay' ? this.filmT : Infinity, this.renderer.domElement.height);
     this.lens.carts = this.world.yc?.carts ?? [];
@@ -1108,10 +1128,13 @@ export class Game {
         ? this.track.locateGlobal(this.free[0], this.free[2]).s
         : this.state === 'replay'
           ? this.replayLoc.s
-          : (star?.s ?? this.sim.loc.s),
-      y = (star?.rider ?? this.you).group.position;
+          : this.state === 'stage'
+            ? this.podium!.s
+            : (star?.s ?? this.sim.loc.s),
+      y = this.state === 'stage' ? this.podium!.spot : (star?.rider ?? this.you).group.position;
     this.sun.near(near);
-    {
+    if (this.state === 'stage') this.podium!.lamp(this.staged);
+    else {
       const h = shared.uHead.value,
         a = this.state === 'replay' ? this.filmYaw : (star?.view?.travel ?? this.sim.yaw),
         c = Math.cos(a),
@@ -1143,7 +1166,7 @@ export class Game {
         this.scene,
         this.cam,
         dt,
-        this.chase.calm || this.state === 'ready' || this.state === 'lobby'
+        this.chase.calm || this.state === 'ready' || this.state === 'lobby' || this.state === 'stage'
           ? 0
           : slow * (0.008 + 0.007 * Math.min(1, this.sim.v / 23)),
       );
@@ -1242,8 +1265,11 @@ export class Game {
     for (const r of this.rivals) r.rider.visible = false;
     if (this.room) this.riders.movePeers(this.peers, this.state, 0, dt);
     else for (const p of this.peers.values()) p.rider.visible = false;
-    if (this.world.yc) this.world.yc.thin = 0.42;
-    this.chase.title(t, (now - this.t0) / 1000);
+    // The title looks down on the city. A lobby is at eye level: you, whoever is here, and the street.
+    const lobby = this.state === 'lobby';
+    if (this.world.yc) this.world.yc.thin = lobby ? 1 : 0.42;
+    if (lobby) this.chase.line(this.track.start, this.peers.size + 1, this.lane, (now - this.t0) / 1000);
+    else this.chase.title(t, (now - this.t0) / 1000);
     this.world.update(t.s, 0);
     this.fx.update(dt, this.cam, t.travel, 0, 0, false);
     this.sound.update(0, { brick: false, air: false, scrub: 0, tuck: false });
@@ -2369,12 +2395,10 @@ export class Game {
   private feat(s: RoomState) {
     const you = s.players.find((p) => p.id === s.you),
       first = s.players.find((p) => p.place === 0);
+    if (s.phase === 'final' && you && !this.before) this.before = goals.worth('match', worth(you.total / SPREAD)) || -1;
     if (!you || !this.run || this.state !== 'replay') return ui.mark(null);
-    const last = s.phase === 'final',
-      total = worth(you.total / SPREAD),
+    const total = worth(you.total / SPREAD),
       t = this.done ? this.fast(this.run.time, this.pb, null) : null;
-    if (last && !this.before) this.before = goals.worth('match', total) || -1;
-    const w = last ? this.rich(total, Math.max(0, this.before)) : null;
     if (!t || !this.done) return ui.mark(null); // ran out of time
     ui.mark({
       time: {
@@ -2388,12 +2412,8 @@ export class Game {
       },
       worth: {
         v: total,
-        best: !!w?.best,
-        note: w
-          ? this.before > 0
-            ? w.note
-            : 'Your IPO to beat'
-          : `Up ${money(total - worth(you.base / SPREAD))} on this level`,
+        best: false,
+        note: `Up ${money(total - worth(you.base / SPREAD))} on this level`,
       },
     });
   }
@@ -2403,9 +2423,69 @@ export class Game {
     const { at, ...m } = this.done;
     this.room?.send({ ...m, w: Math.round((performance.now() - at) / 1000) });
   }
+  // ---------- the winner rings the bell ----------
+  private podium: Podium | null = null;
+  /** Seconds since it began. */
+  private staged = 0;
+  /** The match is over: everybody on one stage, and whoever won gets the bell. */
+  private crown(s: RoomState) {
+    const p = (this.podium ??= this.build()),
+      top = Math.max(...s.players.map((q) => q.total));
+    this.staged = 0;
+    this.fx.clear();
+    this.chase.bump(0);
+    for (const r of [this.you, ...this.mates.map((m) => m.rider), ...[...this.peers.values()].map((q) => q.rider)])
+      r.visible = false;
+    p.show(
+      [...s.players]
+        .sort((a, b) => b.total - a.total || a.id - b.id)
+        .map((q) => ({
+          id: q.id,
+          name: q.name,
+          color: q.color,
+          worth: worth(q.total / SPREAD),
+          won: q.total === top,
+        })),
+    );
+    this.set('stage');
+    this.lens.cut();
+    this.standings();
+  }
+  private build() {
+    const p = new Podium(this.track);
+    this.scene.add(p.root);
+    return p;
+  }
+  private celebrate(dt: number) {
+    const p = this.podium!,
+      was = this.staged,
+      t = (this.staged += dt),
+      past = (at: number) => was < at && t >= at,
+      calm = this.chase.calm;
+    if (BEEPS.some(past)) this.sound.beep();
+    if (past(RING)) {
+      this.sound.dong();
+      this.sound.cheer();
+      this.sound.pops();
+      ui.rung();
+      navigator.vibrate?.(60);
+    }
+    for (const at of [0.7, 1.4, 2.1]) if (past(RING + at)) this.sound.bell2();
+    if (past(RING + 3)) this.sound.cheer();
+    this.keep();
+    // The street stands still behind it: nobody walks through the picture.
+    this.world.update(p.s, 0);
+    this.world.yc?.ipo?.salute(t < RING ? -1 : (t - RING) % 6.5);
+    p.update(t, calm, this.cam.aspect < 1);
+    p.shoot(this.cam, t, calm, this.panel('stage'));
+    for (const q of this.peers.values()) q.rider.visible = false;
+    this.fx.update(dt, this.cam, 0, 0, 0, false);
+    this.sound.update(0, { brick: false, air: false, scrub: 0, tuck: false });
+  }
   private beginReplay() {
     if (this.warming) return this.lobby();
     if (this.room && !this.aside && this.watch()) return;
+    if (this.room?.state?.phase === 'final') return this.crown(this.room.state);
     this.shots = planReplay(this.track, this.rec.frames, {
       duration: this.run!.time,
       lost: !!this.lost,
@@ -2696,7 +2776,12 @@ export class Game {
   private seats(s: RoomState, old: RoomState | null) {
     const on = s.players.filter((p) => s.phase !== 'race' || p.racing);
     on.forEach((p, i) => {
-      if (p.id === s.you && this.state === 'lobby') this.lane = slot(i, on.length);
+      const lane = slot(i, on.length);
+      if (p.id !== s.you || this.state !== 'lobby' || lane === this.lane) return;
+      this.lane = lane;
+      if (s.phase !== 'lobby') return;
+      this.sim = new Sim(this.track, lane); // move over for whoever has come
+      this.keep();
     });
     for (const p of s.players) {
       if (p.id === s.you) continue;
@@ -2758,6 +2843,8 @@ export class Game {
     // Come in half-way, or back after a reload: get this street ready and look on.
     if (s.phase === 'race' && this.state === 'lobby' && this.level !== s.level && old?.level !== s.level)
       this.ahead(s.level);
+    // The last one is down while you look at your own ride again.
+    if (s.phase === 'final' && old?.phase === 'race' && this.state === 'replay') this.crown(s);
     // Build the next street while everybody looks at the standings.
     if (s.phase !== old?.phase && (s.phase === 'break' || s.phase === 'final')) this.ahead(nextLevel(s.level) ?? 1);
   }
@@ -2770,7 +2857,10 @@ export class Game {
     this.more = [
       () => yc.raise(l),
       () => {
-        if (l === 5) this.expose(true);
+        if (l === 5) {
+          this.expose(true);
+          this.podium ??= this.build();
+        }
       },
       () => {
         this.more.push(...yc.pictures(l).map((t) => () => up(t)));
@@ -2789,7 +2879,7 @@ export class Game {
   /** The big button, whatever it says right now. */
   private press() {
     const s = this.room?.state;
-    if (!s) return;
+    if (!s || (this.state === 'stage' && this.staged < RING + 0.7)) return; // still looking up at the bell
     if (s.phase === 'lobby') {
       if (this.hosting) this.room!.send({ k: 'go' });
       else if (s.players.length < MIN_PLAYERS && this.state === 'lobby') this.invite();
@@ -2874,8 +2964,10 @@ export class Game {
   }
   /** From watching to the standings, and your own replay if you have one. */
   private table() {
+    const s = this.room?.state;
     this.aside = true;
-    if (this.run && this.done) this.beginReplay();
+    if (s?.phase === 'final') this.crown(s);
+    else if (this.run && this.done) this.beginReplay();
     else this.lobby();
   }
   /** Behind a friend, live. */
@@ -2938,15 +3030,22 @@ export class Game {
     if (!s) return;
     this.rows = performance.now();
     this.feat(s);
-    const L = this.track.finish - this.track.start;
-    ui.room(s, (id) => {
-      const p = this.peers.get(id),
-        a = p?.buf.at(-1);
-      if (!p || !a) return null;
-      // Not where the picture has them: behind the panel runs your own replay.
-      const at = this.track.locateGlobal(a[1], a[2]).s;
-      return { score: a[9] ?? 0, down: Math.max(0, Math.min(0.99, (at - this.track.start) / L)) };
-    });
+    const L = this.track.finish - this.track.start,
+      nick = $<HTMLInputElement>('roomName'),
+      you = s.players.find((p) => p.id === s.you);
+    ui.room(
+      s,
+      (id) => {
+        const p = this.peers.get(id),
+          a = p?.buf.at(-1);
+        if (!p || !a) return null;
+        // Not where the picture has them: behind the panel runs your own replay.
+        const at = this.track.locateGlobal(a[1], a[2]).s;
+        return { score: a[9] ?? 0, down: Math.max(0, Math.min(0.99, (at - this.track.start) / L)) };
+      },
+      s.phase === 'lobby' ? (document.activeElement === nick && nick.value.trim()) || me.name : null,
+      s.phase === 'final' && !!you && this.before > 0 && worth(you.total / SPREAD) > this.before,
+    );
     const mates = s.players.filter((p) => p.id !== s.you && !p.away);
     ui.call(
       !this.warming || this.state !== 'race'
