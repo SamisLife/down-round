@@ -118,7 +118,8 @@ export class Guidance {
       };
     if (!sim.crash) {
       did('steer', !sim.air && !!inp.steer);
-      did('fast', inp.tuck && sim.tucking && sim.v > 8, 0.3);
+      // Holding W does not tell you what it does, so it only counts once you have had time to read the hint.
+      did('fast', (this.shown.fast ?? 0) > 1.4 && inp.tuck && sim.tucking && sim.v > 8, 0.3);
       did('brake', sim.braking);
       did('flip', sim.flip > 5, 0);
       did('spin', Math.abs(sim.spin) > 5, 0);
@@ -160,7 +161,7 @@ export class Guidance {
     this.easing = true;
     return this.lessons[k] > 3 ? 1 : pace;
   }
-  /** On the flat: steering first, then the jump, then speed, then the brake. Each for a few seconds, with the road ahead clear. */
+  /** On the flat: steering first, then speed, then the jump, then the brake. Each for a few seconds, with the road ahead clear. */
   private next(sim: Sim, dt: number): Skill | null {
     const known = this.known,
       track = sim.track,
@@ -177,6 +178,7 @@ export class Guidance {
       near = lips.some((r) => ahead(r.s, sim.v * 3.2));
     if (sim.launching || lips.some((r) => ahead(r.s, sim.v * 1.3))) return null;
     const free: [Skill, boolean, number][] = [
+      ['fast', sim.v > 6, 2.2], // early, as most have just pressed W to start. Again later if they let it go by
       ['jump', sim.t > 2.5 && !sim.rest, 6],
       ['fast', sim.v > 8.5 && (known.jump || (this.shown.jump ?? 0) > 6), 5],
       ['brake', sim.v > 13 && known.fast, 3], // once, ever: most rides do not need it

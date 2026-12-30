@@ -771,6 +771,16 @@ async function lessons() {
   await g.until(() => localStorage.getItem('hb-known-steer'), 2000);
   await g.page.keyboard.up('d');
   ok('asks you to steer until you have');
+  // Holding W from the start: you are still told what it does, for long enough to read it.
+  await g.page.keyboard.down('w');
+  await g.until(() => window.game.guidance.ask === 'fast', 5000);
+  assert.equal(await known('fast'), null);
+  assert.match(await g.page.$eval('#press.on:not(.done)', (e) => e.innerText.replace(/\s+/g, ' ')), /W.* Go faster/);
+  const since = await g.page.evaluate(() => window.game.sim.t);
+  await g.until(() => localStorage.getItem('hb-known-fast'), 5000);
+  assert.ok((await g.page.evaluate(() => window.game.sim.t)) - since > 1.2);
+  await g.page.keyboard.up('w');
+  ok('says that W is faster, even to somebody who is already holding it');
   await g.page.evaluate(() => {
     const G = window.game;
     G.pack = null;
