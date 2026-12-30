@@ -796,16 +796,12 @@ export class Game {
         if (k === 'Escape' && !this.room && this.state !== 'loading') this.toTitle();
         return;
       }
-      if (
-        this.state === 'ready' &&
-        !(
-          (document.activeElement instanceof HTMLButtonElement ||
-            document.activeElement instanceof HTMLAnchorElement) &&
-          (k === 'Enter' || k === 'Space')
-        )
-      )
-        this.start();
-      else if (k === 'KeyR' && !this.room && this.state !== 'loading') this.start();
+      if (this.state === 'ready') {
+        // The keys you ride with, and Enter for the button. Any other key may well be meant for the browser.
+        const at = document.activeElement,
+          busy = at instanceof HTMLButtonElement || at instanceof HTMLAnchorElement;
+        if (/^(Key[WASD]|Arrow(Up|Down|Left|Right))$/.test(k) || (k === 'Enter' && !busy)) this.start();
+      } else if (k === 'KeyR' && !this.room && this.state !== 'loading') this.start();
       else if (
         // Space too, as that is where your thumb is. Not at once: you may still be asking for a jump.
         (k === 'Enter' || (k === 'Space' && performance.now() - this.mailed > 700)) &&

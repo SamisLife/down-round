@@ -91,6 +91,7 @@ export class Guidance {
     return this.known.jump || this.ask === 'jump';
   }
   fresh() {
+    if (this.shown.brake) this.known.brake = true;
     this.ask = null;
     this.praise = 0;
     this.shown = {};
@@ -178,12 +179,13 @@ export class Guidance {
     const free: [Skill, boolean, number][] = [
       ['jump', sim.t > 2.5 && !sim.rest, 6],
       ['fast', sim.v > 8.5 && (known.jump || (this.shown.jump ?? 0) > 6), 5],
-      ['brake', sim.v > 13 && known.fast, 3],
+      ['brake', sim.v > 13 && known.fast, 3], // once, ever: most rides do not need it
     ];
     for (const [k, ok, long] of free) {
       const up = this.shown[k] ?? 0;
       if (known[k] || !ok || up > long || (this.ask !== k && (near || up > long - 1))) continue;
       this.shown[k] = up + dt;
+      if (k === 'brake' && !up) this.note(k);
       return k;
     }
     return null;
@@ -218,6 +220,10 @@ export class Guidance {
   learn(k: Skill | 'answer' | 'mute' | 'terms') {
     if (this.known[k]) return;
     this.known[k] = true;
+    this.note(k);
+  }
+  /** For the next visit. */
+  private note(k: string) {
     try {
       localStorage.setItem('hb-known-' + k, '1');
     } catch {

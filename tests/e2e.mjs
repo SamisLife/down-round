@@ -690,7 +690,6 @@ async function cold() {
 /** A first visit: the clip on the title, then each key on the road until it has been used. */
 async function lessons() {
   const g = await open({ url: `${base}/?debug&level=1&news=` }),
-    coach = () => g.page.evaluate(() => window.game.guidance.ask),
     known = (k) => g.page.evaluate((k) => localStorage.getItem('hb-known-' + k), k),
     film = () =>
       g.page.$eval('#teach video', (v) => ({
@@ -704,10 +703,29 @@ async function lessons() {
   assert.ok(f.on && !f.paused && f.t > 0.3, JSON.stringify(f));
   assert.equal(await g.page.$$eval('.cap.now', (e) => e.length), 1);
   ok('the title plays the controls clip');
+  for (const k of ['F11', 'F5', 'x', '1', 'Space', 'PageDown', 'r'])
+    await g.page.evaluate(
+      (key, code) => dispatchEvent(new KeyboardEvent('keydown', { key, code, bubbles: true })),
+      k,
+      k.length > 1 ? k : k === '1' ? 'Digit1' : `Key${k.toUpperCase()}`,
+    );
+  await sleep(200);
+  assert.equal((await g.dbg()).state, 'ready');
+  for (const k of ['w', 'a', 's', 'd', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight']) {
+    await g.page.keyboard.press(k);
+    assert.equal((await g.dbg()).state, 'race', k);
+    await g.page.keyboard.press('Escape');
+    assert.equal((await g.dbg()).state, 'ready');
+  }
+  ok('only WASD and the arrows start the ride, not F11 or any other key');
+  await g.page.evaluate(() => {
+    localStorage.removeItem('hb-known-steer');
+    window.game.guidance.known.steer = false;
+  });
   await g.page.keyboard.press('Enter');
   await g.until(() => window.game.debug.state === 'race');
   assert.equal((await film()).paused, true);
-  assert.equal(await coach(), 'steer');
+  await g.until(() => window.game.guidance.ask === 'steer', 2000);
   await g.page.keyboard.down('d');
   await g.until(() => localStorage.getItem('hb-known-steer'), 2000);
   await g.page.keyboard.up('d');
@@ -754,6 +772,28 @@ async function lessons() {
   await sleep(200);
   assert.equal(await g.page.$eval('#teach', (e) => e.hidden), true);
   ok('then Space to jump. After that the clip has nothing left to teach, and is gone');
+  // The brake: once, for a moment, and then never again, used or not.
+  assert.equal(await known('brake'), null);
+  const asks = () =>
+    g.page.evaluate(() => {
+      const G = window.game,
+        q = G.guidance;
+      q.known.fast = q.known.jump = q.known.flip = q.known.spin = true;
+      G.start();
+      const sim = Object.create(G.sim, { v: { value: 15 }, launching: { value: false }, air: { value: false } });
+      G.track.ramps.length = 0;
+      let n = 0;
+      for (let i = 0; i < 600; i++) {
+        q.coach(sim, { steer: 0, tuck: false, brake: false }, 1 / 60, true);
+        if (q.ask === 'brake') n++;
+      }
+      return n / 60;
+    });
+  const once = await asks();
+  assert.ok(once > 2 && once < 3.2, `${once} s`);
+  assert.equal(await known('brake'), '1');
+  assert.equal(await asks(), 0);
+  ok('the brake is mentioned once, and never again');
   assert.deepEqual(g.errors, []);
   await g.browser.close();
 }

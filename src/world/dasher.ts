@@ -233,7 +233,9 @@ export function moped() {
     red = '#e02b0c',
     deep = '#8f1a08';
   m.use(L.NONE, 0.78);
-  m.box(0, (y0 + y1) / 2, zc, w * 2, y1 - y0, z1 - z0, red);
+  // The printed cloth hangs clear of the box behind it. Any closer and, from far off, the two show through each other.
+  const gap = 0.03;
+  m.box(0, (y0 + y1) / 2, zc - gap / 2, (w - gap) * 2, y1 - y0, z1 - z0 - gap, red);
   m.box(0, y1 + 0.012, zc, w * 2 + 0.012, 0.045, z1 - z0 + 0.012, red, [0.97, 0.97]);
   m.use(L.NONE, 0.45, 0.3);
   m.box(0, y1 - 0.016, zc, w * 2 + 0.014, 0.008, z1 - z0 + 0.014, '#2a2c2e');

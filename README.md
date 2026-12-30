@@ -39,6 +39,7 @@ It is a fan-made parody, not affiliated with Y Combinator or the companies shown
 
 |                                      | Keyboard               | Touch                       |
 | ------------------------------------ | ---------------------- | --------------------------- |
+| Start                                | WASD, arrows, or enter | tap the button              |
 | Steer                                | arrows or A / D        | hold the left or right side |
 | Tuck (faster)                        | up or W                | let go                      |
 | Brake                                | down or S              | hold both sides             |
@@ -50,7 +51,7 @@ It is a fan-made parody, not affiliated with Y Combinator or the companies shown
 
 While the game loads, the "Drop in" button is the progress bar (`src/loading.ts`): first the code, then the files by the byte, the shaders, and the street piece by piece. It opens only when everything on and beside the road is built, lit and drawn once (`boot` in `src/game.ts`); only sharper versions of pictures that are already there come later. If you add or change a file that must load first, a test tells you to update the total.
 
-The first visit teaches these without a manual. A short clip plays while the game loads and on the title screen, with the keys pressed in time with it (`public/intro.mp4`, filmed from the game by `tools/bake-intro.mjs`, which also writes the key times into `index.html`). On the road one key shows at a time, when it is useful, until you have used it (`coach` in `src/guidance.ts`). The first ramps slow time while you read: hold S for a backflip, then A or D for a 360. The clock slows with the world, so it costs no time. In live rooms the keys show but time does not slow. What you have learnt is kept in `hb-known-*`; use a private window to see it as a newcomer.
+The first visit teaches these without a manual. A short clip plays while the game loads and on the title screen, with the keys pressed in time with it (`public/intro.mp4`, filmed from the game by `tools/bake-intro.mjs`, which also writes the key times into `index.html`). On the road one key shows at a time, when it is useful, until you have used it (`coach` in `src/guidance.ts`). The brake is mentioned only once, as most rides do not need it. The first ramps slow time while you read: hold S for a backflip, then A or D for a 360. The clock slows with the world, so it costs no time. In live rooms the keys show but time does not slow. What you have learnt is kept in `hb-known-*`; use a private window to see it as a newcomer.
 
 ## Links
 
@@ -126,7 +127,7 @@ To regenerate just the sky and sunlight without downloading the surface scans, r
 
 - Crypto winter is `uSnow` in `src/world/material.ts`: snow cloud for a sky, softer light, haze, and lying snow with ruts, slush and wet asphalt. Things that move and boost pads stay clear of it (`uBare`). Everybody's tyre tracks are `src/tracks.ts`: one line per bike that stays for the whole run. The falling flakes are `src/world/snow.ts`, drawn on the finished picture because the smoothing between frames would wipe them out.
 - Ride into a parked car hard enough and its alarm goes off (`src/world/hazards.ts`). `flasher` is the one clock for the lamps and the horn, so they stay together in slow motion too.
-- Dashers are `src/world/dasher.ts`: the riders' own body, baked in two poses, upright and flat over the bars. `Startup.ride` bends them when somebody jumps over. The camera smooths the picture over several frames, so it has to know how each Dasher moves (`Startup.carts`), or the logo on the bag smears. This is only for show: what you can hit is still the box in `shared/physics.ts`.
+- Dashers are `src/world/dasher.ts`: the riders' own body, baked in two poses, upright and flat over the bars. `Startup.ride` bends them when somebody jumps over. The camera smooths the picture over several frames, so it has to know how each Dasher moves (`Startup.carts`), or the logo on the bag smears. The printed cloth also hangs 3 cm clear of the bag behind it (`moped`): at a few millimetres the two show through each other from 20 m on. This is only for show: what you can hit is still the box in `shared/physics.ts`.
 
 ## Physics
 
@@ -152,7 +153,7 @@ After changing physics, traffic or the course, run `node tools/ride.ts <level> -
 
 - The server checks that a ghost is a physically plausible run. It does not replay inputs, so a determined cheat could still fake a fast one.
 - Heights and footprints are real. Colours, window styles, parked cars and the plywood ramps are invented.
-- To do: a visual glitch is still reported after the latest fixes, either the logo on the Dashers' bags (`src/world/film.ts`, `Startup.carts`) or the partners' tyre tracks in the snow (`src/tracks.ts`). It does not show in our own test pictures, so start by noting the browser, screen and `F` counter where it does.
+- To do: the partners' tyre tracks in the snow (`src/tracks.ts`) were once reported to vanish. It does not show in our own test pictures, so start by noting the browser, screen and `F` counter where it does.
 
 ## Data
 
