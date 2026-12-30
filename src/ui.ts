@@ -129,6 +129,12 @@ export const ui = {
     text('legal', `Parody. ${who.name} did not write this and Y Combinator did not send it.`);
     $('letter').scrollTop = 0;
   },
+  /** One more line at the end of the email, for something that was still in the air when it was written. */
+  ps(s: string) {
+    const p = document.createElement('p');
+    p.textContent = s;
+    $('mail').append(p);
+  },
   /** The banner that drops in when the email arrives. */
   ping(name: string, subject: string, face: HTMLCanvasElement) {
     const e = $('ping'),

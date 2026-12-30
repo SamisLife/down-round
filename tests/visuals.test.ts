@@ -1,5 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import type { InstancedBufferGeometry } from 'three';
 import { PerspectiveCamera, Vector3 } from 'three';
 import { Chase } from '../src/camera.ts';
 import { bear, bull } from '../src/world/animals.ts';
@@ -87,4 +88,33 @@ test('a Reddit post gets one vote, from the lane you took, and starts again next
   assert.ok(!post.past(up.s + 20), 'nothing left to settle');
   post.reset('Sami');
   assert.equal(post.way, 0);
+});
+test('a tyre track in the snow is one line without gaps, and all of it stays until the next run', async () => {
+  const { Tracks } = await import('../src/tracks.ts'),
+    k = new Tracks(),
+    g = k.o.geometry as InstancedBufferGeometry,
+    a = g.getAttribute('aA'),
+    b = g.getAttribute('aB');
+  // Three riders, 780 m each at 15 m/s; the second one leaves the ground for a second.
+  for (let i = 0; i < 780 * 4; i++)
+    for (let r = 0; r < 3; r++) {
+      const t = i / 60;
+      if (r === 1 && t > 10 && t < 11) k.lift(r);
+      else k.press(r, i / 4, 0, r * 2 + Math.sin(i / 90), t);
+    }
+  const lines = new Map<number, number[]>();
+  for (let i = 0; i < g.instanceCount; i++) {
+    const r = Math.round(a.getZ(i) / 2 - Math.sin((a.getX(i) * 4) / 90) / 2);
+    lines.set(r, [...(lines.get(r) ?? []), i]);
+  }
+  assert.equal(lines.size, 3);
+  for (const [r, l] of lines) {
+    let gaps = 0;
+    assert.equal(a.getX(l[0]), 0, 'the start is still there');
+    for (let i = 1; i < l.length; i++) if (Math.abs(a.getX(l[i]) - b.getX(l[i - 1])) > 0.01) gaps++;
+    assert.equal(gaps, r === 1 ? 1 : 0);
+    assert.ok(b.getX(l.at(-1)!) > 779, 'and it reaches the wheel');
+  }
+  k.clear();
+  assert.equal(g.instanceCount, 0);
 });

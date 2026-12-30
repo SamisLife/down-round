@@ -17,6 +17,8 @@ export class Film {
   res = 0.8;
   /** Everyone on a bike: each moves in their own way, so each is looked up in the last picture where they were. */
   riders = new Set<THREE.Object3D>();
+  /** The same for traffic: stand-ins with nothing but a place and a pose. */
+  carts: readonly THREE.Object3D[] = [];
   private nearest: THREE.Object3D[] = [];
   private past = new WeakMap<THREE.Object3D, THREE.Matrix4>();
   private hist: THREE.WebGLRenderTarget[] = [];
@@ -104,7 +106,7 @@ export class Film {
     );
     // Lay this frame over the last ones. A point that moved is looked up where it was; anything that no longer fits its surroundings is pulled back to them.
     this.mTaa = mk(
-      `uniform sampler2D t, d, h, ao, air; uniform mat4 M, iv, RM[6]; uniform vec4 RC[6]; uniform vec2 px, jit, hpx, apx, bpx; uniform float cold, rich;
+      `uniform sampler2D t, d, h, ao, air; uniform mat4 M, iv, RM[8]; uniform vec4 RC[8]; uniform vec2 px, jit, hpx, apx, bpx; uniform float cold, rich;
       vec4 past(vec2 q) { vec2 p = q / hpx - 0.5, i = floor(p), f = p - i, w0 = f * (-0.5 + f * (1.0 - 0.5 * f)), w1 = 1.0 + f * f * (-2.5 + 1.5 * f), w2 = f * (0.5 + f * (2.0 - 1.5 * f)), w3 = f * f * (-0.5 + 0.5 * f), w12 = w1 + w2; i += 0.5; vec2 a = (i - 1.0) * hpx, b = (i + w2 / w12) * hpx, c = (i + 2.0) * hpx;
         vec4 s = texture2D(h, vec2(b.x, a.y)) * (w12.x * w0.y) + texture2D(h, vec2(a.x, b.y)) * (w0.x * w12.y) + texture2D(h, b) * (w12.x * w12.y) + texture2D(h, vec2(c.x, b.y)) * (w3.x * w12.y) + texture2D(h, vec2(b.x, c.y)) * (w12.x * w3.y); return s / (w12.x * w0.y + w0.x * w12.y + w12.x * w12.y + w3.x * w12.y + w12.x * w3.y); }
       vec3 enc(vec3 c) { return sqrt(c / (1.0 + c)); }
@@ -112,7 +114,7 @@ export class Film {
         for (int y = -1; y <= 1; y++) for (int x = -1; x <= 1; x++) { ivec2 k = clamp(c + ivec2(x, y), ivec2(0), hi); vec4 s = texelFetch(t, k, 0); vec2 o = vec2(k) - p; float w = exp(-2.65 * dot(o, o)); sum += s * w; ws += w; best = max(best, w); m1 += s.rgb; m2 += s.rgb * s.rgb; near = min(near, texelFetch(d, k, 0).r); still = min(still, s.a); most = max(most, s.a); }
         sum /= ws; m1 /= 9.0; vec3 sd = sqrt(max(vec3(0.0), m2 / 9.0 - m1 * m1)); vec3 cur = sum.rgb;
         if (rich > 0.5) { float o = 0.25 * (texture2D(ao, u + apx * vec2(0.5, 1.5)).r + texture2D(ao, u + apx * vec2(1.5, -0.5)).r + texture2D(ao, u - apx * vec2(0.5, 1.5)).r + texture2D(ao, u - apx * vec2(1.5, -0.5)).r); vec3 l = lin(cur), g = 0.25 * (texture2D(air, u + bpx).rgb + texture2D(air, u - bpx).rgb + texture2D(air, u + vec2(bpx.x, -bpx.y)).rgb + texture2D(air, u - vec2(bpx.x, -bpx.y)).rgb), was = cur; cur = enc(l * mix(vec3(o), vec3(1.0), clamp(l * 0.16, 0.0, 0.65)) + g); m1 += cur - was; }
-        vec4 w0 = vec4(vec3(u, near) * 2.0 - 1.0, 1.0), q = M * w0; bool known = false; if (still < 0.8) { vec4 a = iv * w0; a.xyz /= a.w; float far = 2.4; for (int i = 0; i < 6; i++) { float D = distance(a.xyz, RC[i].xyz); if (RC[i].w > 0.0 && D < far) { far = D; q = RM[i] * w0; known = true; } } } vec2 from = still < 0.8 && !known ? u : q.xy / q.w * 0.5 + 0.5; float move = length((u - from) / hpx), out_ = step(1.0, max(abs(from.x * 2.0 - 1.0), abs(from.y * 2.0 - 1.0)));
+        vec4 w0 = vec4(vec3(u, near) * 2.0 - 1.0, 1.0), q = M * w0; bool known = false; if (still < 0.8) { vec4 a = iv * w0; a.xyz /= a.w; float far = 2.4; for (int i = 0; i < 8; i++) { float D = distance(a.xyz, RC[i].xyz); if (RC[i].w > 0.0 && D < far) { far = D; q = RM[i] * w0; known = true; } } } vec2 from = still < 0.8 && !known ? u : q.xy / q.w * 0.5 + 0.5; float move = length((u - from) / hpx), out_ = step(1.0, max(abs(from.x * 2.0 - 1.0), abs(from.y * 2.0 - 1.0)));
         vec4 old = past(from); float quick = clamp(move * 0.08, 0.0, 1.0), slack = mix(1.35, 0.62, quick) + (rich > 0.5 ? 0.12 : 0.0); vec3 e = sd * slack + mix(0.004, 0.001, quick), v = old.rgb - m1, a = abs(v / e); float k = max(a.r, max(a.g, a.b)); if (k > 1.0) old.rgb = m1 + v / k;
         float w = mix(0.05, 0.14, best) * mix(1.0, 1.6, clamp(move * 0.03, 0.0, 1.0)); if (still < 0.8) w = max(w, known ? 0.24 : 0.49); w = max(w, max(cold, out_)); gl_FragColor = vec4(max(vec3(0.0), mix(old.rgb, cur, w)), mix(clamp(old.a, still, most), sum.a, max(w, 0.22))); }`,
       {
@@ -123,8 +125,8 @@ export class Film {
         air: tex(),
         M: { value: new THREE.Matrix4() },
         iv: { value: this.inv },
-        RM: { value: Array.from({ length: 6 }, () => new THREE.Matrix4()) },
-        RC: { value: Array.from({ length: 6 }, () => new THREE.Vector4()) },
+        RM: { value: Array.from({ length: 8 }, () => new THREE.Matrix4()) },
+        RC: { value: Array.from({ length: 8 }, () => new THREE.Vector4()) },
         px: v2(),
         jit: v2(),
         hpx: v2(),
@@ -153,7 +155,7 @@ export class Film {
     this.mAir = mk(
       `uniform sampler2D d; uniform mat4 iv; uniform vec3 eye; float beam(vec3 q) { float f = dot(q, uSegA) * uSeg.x + uSeg.y; int i = int(floor(f)); if (f < 0.0 || i >= 6) return 1.0; vec3 p = (uSM[i] * vec4(q, 1.0)).xyz; vec2 e = min(p.xy, 1.0 - p.xy); if (min(e.x, e.y) < 0.004 || p.z >= 1.0) return 1.0; return shade(uShadow, vec3((vec2(float(i % 3), float(i / 3)) + p.xy) / vec2(3.0, 2.0), p.z)); }
       void main(){ vec4 w = iv * vec4(vec3(u, texture2D(d, u).r) * 2.0 - 1.0, 1.0); vec3 v = w.xyz / w.w - eye; float L = length(v); v /= L; float far = min(L, 110.0), j = ign(gl_FragCoord.xy + uFrame * 5.588), s = 0.0, q = 0.0; for (int i = 0; i < 16; i++) { float t = (float(i) + j) / 16.0; t = t * t * far; float st = t - q; q = t; s += beam(eye + v * t) * st * exp(-t * uFog * 1.3); }
-      float mu = max(0.0, dot(v, uSun)), ph = 0.05 + 0.30 * pow(mu, 8.0) + 0.85 * pow(mu, 48.0); gl_FragColor = vec4(uSunCol * vec3(1.0, 0.86, 0.62) * s * (0.00125 + min(0.0035, uFog * 0.14)) * ph * uExposure, 1.0); }`,
+      float mu = max(0.0, dot(v, uSun)), ph = 0.05 + 0.30 * pow(mu, 8.0) + 0.85 * pow(mu, 48.0); gl_FragColor = vec4(uSunCol * vec3(1.0, 0.86, 0.62) * (1.0 - 0.8 * uSnow) * s * (0.00125 + min(0.0035, uFog * 0.14)) * ph * uExposure, 1.0); }`,
       { ...shared, d: tex(), iv: { value: this.inv }, eye: { value: new THREE.Vector3() } },
       HEAD.replace(DECODE, '') + COMMON,
       defs(),
@@ -346,8 +348,9 @@ export class Film {
       near.length = 0;
       for (const o of this.riders)
         if (o.visible && o.parent && o.position.distanceToSquared(cam.position) < 3600) near.push(o);
+      for (const o of this.carts) if (o.position.distanceToSquared(cam.position) < 3600) near.push(o);
       near.sort((a, b) => a.position.distanceToSquared(cam.position) - b.position.distanceToSquared(cam.position));
-      for (let i = 0; i < 6; i++) {
+      for (let i = 0; i < 8; i++) {
         const o = near[i],
           c = T.RC.value[i] as THREE.Vector4;
         if (!o) {
@@ -363,11 +366,12 @@ export class Film {
           .multiply(this.mI.copy(m).invert())
           .multiply(this.inv);
       }
-      for (const o of this.riders) {
-        const p = this.past.get(o);
-        if (p) p.copy(o.matrixWorld);
-        else this.past.set(o, o.matrixWorld.clone());
-      }
+      for (const l of [this.riders, this.carts])
+        for (const o of l) {
+          const p = this.past.get(o);
+          if (p) p.copy(o.matrixWorld);
+          else this.past.set(o, o.matrixWorld.clone());
+        }
     }
     T.rich.value = this.rich ? 1 : 0;
     this.pass(this.mTaa, now);

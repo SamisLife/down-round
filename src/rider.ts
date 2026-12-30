@@ -9,18 +9,16 @@ import { label, shirtPrint } from './world/textures.ts';
 import { PLACE } from './place.ts';
 import {
   BITS,
-  ELB,
-  FOOT,
-  HAND,
-  HEAD,
-  HIP,
-  KNEE,
+  BODY,
+  COIN,
   Land,
   N,
-  NECK,
-  SHO,
+  PARTS,
   Wreck,
+  type CoinHit,
   type Hit,
+  type Joints,
+  type Part,
   type Xf,
 } from '../shared/wreck.ts';
 import { helmet } from './helmet.ts';
@@ -56,6 +54,8 @@ const R = 0.345,
   CRANK = 0.17;
 type V = THREE.Vector3;
 const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
+/** The standing figure's joints, as plain numbers. */
+const rested = () => Object.fromEntries(Object.entries(people!.joints).map(([n, v]) => [n, v.toArray()])) as Joints;
 
 // ---------- people ----------
 interface People {
@@ -141,6 +141,8 @@ export async function loadPeople() {
   };
 }
 export const crowd = () => people!.crowd;
+/** The body itself, for anyone who needs to sit it on something. */
+export const folk = () => people!;
 const suits = new Map<string, THREE.BufferGeometry>();
 /** Share geometry and weights. Only skin and hair colours differ between riders. */
 function suit(w: Partner) {
@@ -383,7 +385,7 @@ function build() {
 
 let blob: THREE.Texture | null = null,
   print: THREE.Texture | null = null;
-const bare = new THREE.DataTexture(new Uint8Array(4), 1, 1),
+export const bare = new THREE.DataTexture(new Uint8Array(4), 1, 1),
   plain: Rider[] = [];
 bare.needsUpdate = true;
 /** The opening shot shows the rider from far away, so folds in the cloth and the print on the shirt come right after it. */
@@ -952,12 +954,19 @@ export class Rider {
       this.aim('foot' + n, S.k, S.d, up);
     }
     this.bike.visible = true;
+    this.tossed = null;
     if (hit) this.fall(hit, p, T0);
     else this.whole();
   }
 
   // ---------- falling off ----------
   static land: Land | null = null;
+  /** The giant coin you have just ridden into, for the fall that is about to start. */
+  coin: CoinHit | null = null;
+  /** Which of the moving things lies on the road. */
+  static felled: { i: number; t: number } | null = null;
+  /** Where that coin is now, while the fall goes on; `back` is how far it has got up again. */
+  tossed: { id: number; at: Float32Array; back: number } | null = null;
   static onHit: ((r: Rider, h: Hit) => void) | null = null;
   /** Stay on the ground after this fall. */
   stay = false;
@@ -972,8 +981,6 @@ export class Rider {
   private jolts: { t: number; k: number; side: number }[] = [];
   private last = { t: -1, x: 0, y: 0, z: 0 };
   private vel: [number, number, number] = [0, 0, 0];
-  private pt = new Float32Array(N * 3);
-  private rest: Float32Array | null = null;
   private loose: THREE.Group | null = null;
   private bits: Partial<Record<(typeof BITS)[number], THREE.Object3D>> = {};
   private spare: THREE.Mesh | null = null;
@@ -985,6 +992,7 @@ export class Rider {
   }
   clear() {
     this.wrecks = [];
+    this.coin = this.tossed = null;
     this.jolts = [];
     this.stay = false;
     this.last.t = -1;
@@ -1029,7 +1037,7 @@ export class Rider {
       const T = Rider.land.track,
         a = T.locate(p.x, p.z, p.s ?? this.near(p.x, p.z)),
         b = T.locateGlobal((o[0] + o[3]) / 2, (o[2] + o[5]) / 2);
-      this.lag.set(w, Math.abs(b.s - a.s) < 22 ? [b.s - a.s, b.d - a.d] : [0, 0]);
+      this.lag.set(w, Math.abs(b.s - a.s) < 34 ? [b.s - a.s, b.d - a.d] : [0, 0]);
     }
     this.follow(w, p, t);
     return w;
@@ -1067,42 +1075,12 @@ export class Rider {
   private near(x: number, z: number) {
     return Rider.land!.track.locateGlobal(x, z).s;
   }
-  /** The joints of the pose just drawn, in the world. */
-  private stand(o: Float32Array) {
-    const J = people!.joints,
-      g = this.group;
-    g.updateMatrix();
-    const S: [string, string, number][] = [
-      ['hips', 'thighL', HIP],
-      ['hips', 'thighR', HIP + 1],
-      ['chest', 'armL', SHO],
-      ['chest', 'armR', SHO + 1],
-      ['chest', 'neck', NECK],
-      ['head', 'top', HEAD],
-      ['foreL', 'foreL', ELB],
-      ['foreR', 'foreR', ELB + 1],
-      ['handL', 'handL', HAND],
-      ['handR', 'handR', HAND + 1],
-      ['shinL', 'shinL', KNEE],
-      ['shinR', 'shinR', KNEE + 1],
-      ['footL', 'footL', FOOT],
-      ['footR', 'footR', FOOT + 1],
-    ];
-    if (!this.rest) {
-      this.rest = new Float32Array(N * 3);
-      for (const [, j, i] of S) {
-        const q = j === 'top' ? this.q.copy(J.head).add(this.x.set(0.02, 0.09, 0)) : J[j];
-        this.rest.set([q.x, q.y, q.z], i * 3);
-      }
-    }
-    for (const [b, , i] of S) {
-      const q = this.q
-        .fromArray(this.rest, i * 3)
-        .applyMatrix4(this.bone[b])
-        .applyMatrix4(g.matrix);
-      o.set([q.x, q.y, q.z], i * 3);
-    }
-    return o;
+  /** Every part of the pose just drawn, in the world. */
+  private stand() {
+    this.group.updateMatrix();
+    return Object.fromEntries(
+      PARTS.map((n) => [n, this.xf(this.body, this.M2.multiplyMatrices(this.group.matrix, this.bone[n]))]),
+    ) as Record<Part, Xf>;
   }
   private xf(o: THREE.Object3D, off?: THREE.Matrix4): Xf {
     o.updateWorldMatrix(true, false);
@@ -1121,7 +1099,7 @@ export class Rider {
     return V(J.x + 0.018, J.y + 0.098, 0);
   }
   private fall(w: Wreck | 'new', p: Pose, t: number) {
-    const st = this.stand(this.pt);
+    const st = this.stand();
     if (w === 'new') {
       const bits = {
         frame: this.xf(this.bike),
@@ -1137,8 +1115,8 @@ export class Rider {
       w = new Wreck(Rider.land!, {
         t,
         s: p.s ?? this.near(p.x, p.z),
-        pts: st,
-        rest: this.rest!,
+        bones: st,
+        joints: rested(),
         vel: this.vel,
         yaw: p.yaw,
         lean: this.lean,
@@ -1148,7 +1126,10 @@ export class Rider {
         grip: [GRIP.x + 0.013, GRIP.y - 0.088, 0],
         crown: [c.x, c.y, c.z],
         seed: Math.random() * 1e9,
+        coin: this.coin,
+        down: Rider.felled,
       });
+      this.coin = null;
       this.wrecks.push(w);
       if (this.wrecks.length > 5) this.wrecks.shift();
       this.seen = t;
@@ -1158,7 +1139,11 @@ export class Rider {
       k = k0 * k0 * (3 - 2 * k0);
     for (const h of w.hits) if (h.t > this.seen && h.t <= t) Rider.onHit?.(this, h);
     this.seen = t;
-    this.pieces(w, o, k0);
+    if (w.coin) {
+      const u = w.end === null ? 0 : Math.min(1, Math.max(0, (t - w.end) / 0.9));
+      this.tossed = u < 1 ? { id: w.coin.id, at: o.subarray(COIN, COIN + 7), back: u * u * (3 - 2 * u) } : null;
+    }
+    this.pieces(w, o, k0, t);
     if (k >= 1) {
       this.whole(false);
       return;
@@ -1166,18 +1151,16 @@ export class Rider {
     this.busy = true;
     this.down = w.end === null;
     // Bring the rider's joints, and then the bike, from where they fell to where they ride on. A hop in between.
-    const P = this.pt,
-      ride = Float32Array.from(st),
-      g = this.group,
+    const g = this.group,
       fq = new THREE.Quaternion().copy(g.quaternion),
-      fp = g.position.clone();
-    for (let i = 0; i < N * 3; i++) P[i] = o[i] + (ride[i] - o[i]) * k;
-    const hop = Math.sin(k0 * Math.PI) * 0.45;
-    for (let i = 0; i < N; i++) P[i * 3 + 1] += hop;
+      fp = g.position.clone(),
+      hop = Math.sin(k0 * Math.PI) * 0.45;
+    const base = this.flop(o, k);
+    base.y += hop;
     const T = Rider.land!.track,
-      hx = (P[0] + P[3]) / 2,
-      hy = (P[1] + P[4]) / 2,
-      hz = (P[2] + P[5]) / 2,
+      hx = base.x,
+      hy = base.y,
+      hz = base.z,
       l = T.locate(hx, hz, p.s !== undefined ? T.locate(p.x, p.z, p.s).s : this.near(hx, hz)),
       gy = T.height(l.s, l.d),
       ax = hx,
@@ -1185,10 +1168,11 @@ export class Rider {
       az = hz;
     g.position.set(ax, ay, az);
     g.rotation.set(0, 0, 0, 'YZX');
-    for (let i = 0; i < N; i++) {
-      P[i * 3] -= ax;
-      P[i * 3 + 1] -= ay;
-      P[i * 3 + 2] -= az;
+    for (const n in this.bone) {
+      const e = this.bone[n].elements;
+      e[12] -= ax;
+      e[13] -= ay - hop;
+      e[14] -= az;
     }
     const fly = Math.max(0, hy - gy - 1.1) * 0.7,
       e = Math.min(1, (t - w.t0) / 0.3),
@@ -1218,8 +1202,8 @@ export class Rider {
     back(this.wheels[0], w.off.rear);
     back(this.bars, w.off.bars);
     back(this.front, w.off.bars);
-    this.lid.visible = !w.off.lid || k0 > 0.7;
-    this.flop(P);
+    this.lid.visible = w.lidAt === null || t < w.lidAt || k0 > 0.7;
+    this.lid.matrix.copy(this.bone.head);
   }
   private torn = false;
   /** Everything back where it belongs. */
@@ -1233,7 +1217,7 @@ export class Rider {
     this.torn = false;
     if (all && this.loose) this.loose.visible = false;
   }
-  private pieces(w: Wreck, o: Float32Array, k: number) {
+  private pieces(w: Wreck, o: Float32Array, k: number, t: number) {
     this.torn = true;
     const G = geos!;
     if (!this.loose) {
@@ -1263,7 +1247,8 @@ export class Rider {
     for (const n of BITS) {
       const m = this.bits[n];
       if (!m) continue;
-      m.visible = w.off[n] && (n === 'front' || n === 'rear' || k < 0.7);
+      m.visible =
+        w.off[n] && (n !== 'lid' || (w.lidAt !== null && t >= w.lidAt)) && (n === 'front' || n === 'rear' || k < 0.7);
       const i = N * 3 + BITS.indexOf(n) * 7;
       m.position.set(o[i], o[i + 1], o[i + 2]);
       m.quaternion.set(o[i + 3], o[i + 4], o[i + 5], o[i + 6]).normalize();
@@ -1297,101 +1282,57 @@ export class Rider {
   get runaway() {
     return this.loose?.visible ? this.bits.front!.position : null;
   }
-  /** Bend the body to a set of joints (relative to the group). */
-  private flop(P: Float32Array) {
+  /**
+   * Put the skeleton where the fallen body is, in world space; `k` of the way back to the riding pose, limb by limb from the hips out
+   * so that nothing comes apart on the way. Returns the middle of the hips.
+   */
+  private flop(o: Float32Array, k: number) {
     const J = people!.joints,
       B = this.bone,
-      v = (i: number, o = V()) => o.fromArray(P, i * 3),
-      r = this.rest!,
-      rv = (i: number) => V().fromArray(r, i * 3),
-      mid = (a: V, b: V) => a.clone().add(b).multiplyScalar(0.5);
-    const hL = v(HIP),
-      hR = v(HIP + 1),
-      sL = v(SHO),
-      sR = v(SHO + 1),
-      nk = v(NECK),
-      hd = v(HEAD),
-      H = mid(hL, hR),
-      S = mid(sL, sR),
-      up = S.clone().sub(H),
-      RH = mid(rv(HIP), rv(HIP + 1)),
-      RS = mid(rv(SHO), rv(SHO + 1)),
-      rup = RS.clone().sub(RH);
-    const base = (y: V, z: V) => {
-        const Y = y.clone().normalize(),
-          X = Y.clone().cross(z).normalize();
-        return M().makeBasis(X, Y, X.clone().cross(Y));
-      },
-      Z = V(0, 0, 1);
-    const set = (n: string, y: V, z: V, ry: V, from: V, to: V) => {
-      const m = B[n].multiplyMatrices(base(y, z), base(ry, Z).transpose()),
-        q = this.q.copy(from).applyMatrix4(m);
-      m.setPosition(to.x - q.x, to.y - q.y, to.z - q.z);
+      root = this.group.matrix,
+      q = new THREE.Quaternion(),
+      one = V(1, 1, 1);
+    const part = (n: Part) => {
+      const i = BODY + PARTS.indexOf(n) * 7;
+      return {
+        p: V(o[i], o[i + 1], o[i + 2]),
+        q: new THREE.Quaternion(o[i + 3], o[i + 4], o[i + 5], o[i + 6]).normalize(),
+      };
     };
-    const zh = hR.clone().sub(hL),
-      zs = sR.clone().sub(sL),
-      fw = up.clone().cross(zh.clone().add(zs)).normalize(),
-      a = Math.acos(Math.min(1, up.length() / rup.length())) * 0.85,
-      u = up.clone().normalize(),
-      low = u.clone().multiplyScalar(Math.cos(a)).addScaledVector(fw, -Math.sin(a)),
-      high = u.clone().multiplyScalar(Math.cos(a)).addScaledVector(fw, Math.sin(a)); // a folded spine leans back at the hips and forward at the chest
-    set('hips', low, zh, rup, RH, H);
-    set('spine', u, zh.clone().add(zs), rup, J.spine, J.spine.clone().applyMatrix4(B.hips));
-    set('chest', high, zs, rup, RS, S);
-    const rn = rv(HEAD).sub(rv(NECK)),
-      hn = hd.clone().sub(nk);
-    set(
-      'neck',
-      hn.clone().normalize().add(high).normalize(),
-      zs,
-      rn.clone().normalize().add(rup.clone().normalize()),
-      J.neck,
-      J.neck.clone().applyMatrix4(B.chest),
-    );
-    set('head', hn, zs, rn, J.head, J.head.clone().applyMatrix4(B.neck));
-    this.lid.matrix.copy(B.head);
-
-    for (const [n, s] of [
-      ['L', 0],
-      ['R', 1],
-    ] as const) {
-      const sh = J['arm' + n].clone().applyMatrix4(B.chest),
-        e = v(ELB + s),
-        h = v(HAND + s),
-        hp = J['thigh' + n].clone().applyMatrix4(B.hips),
-        k = v(KNEE + s),
-        f = v(FOOT + s);
-      const pole = (p: V, x: V, y: V, way: number) =>
-        p
-          .clone()
-          .sub(mid(x, y))
-          .addScaledVector(fw, 0.05 * way);
-      const pa = pole(e, sh, h, -1),
-        lu = J['arm' + n].distanceTo(J['fore' + n]),
-        lt = J['thigh' + n].distanceTo(J['shin' + n]),
-        ls = J['shin' + n].distanceTo(J['foot' + n]),
-        lf = J['fore' + n].distanceTo(J['hand' + n]);
-      const d1 = e.clone().sub(sh).normalize(),
-        E = sh.clone().addScaledVector(d1, lu),
-        d2 = h.clone().sub(E).normalize();
-      this.aim('arm' + n, sh, d1, pa);
-      this.aim('fore' + n, E, d2, pa);
-      this.aim('hand' + n, E.clone().addScaledVector(d2, lf), d2, V(0.2, 1, 0.1));
-      const pk = pole(k, hp, f, 1),
-        d3 = k.clone().sub(hp).normalize(),
-        K = hp.clone().addScaledVector(d3, lt),
-        d4 = f.clone().sub(K).normalize();
-      this.aim('thigh' + n, hp, d3, pk);
-      this.aim('shin' + n, K, d4, pk);
-      this.aim(
-        'foot' + n,
-        K.clone().addScaledVector(d4, ls),
-        fw
-          .clone()
-          .addScaledVector(d4, 0.45 - fw.dot(d4))
-          .normalize(),
-        d4.clone().negate(),
-      );
+    const turned = {} as Record<string, THREE.Quaternion>,
+      rode = {} as Record<string, THREE.Matrix4>;
+    for (const n in B) {
+      rode[n] = M().multiplyMatrices(root, B[n]);
+      turned[n] = new THREE.Quaternion().setFromRotationMatrix(rode[n]);
     }
+    /** Set bone `n` to turn `w`, with its rest-space point `j` at `to`. */
+    const put = (n: string, w: THREE.Quaternion, j: V, to: V) =>
+      B[n].compose(to.clone().sub(j.clone().applyQuaternion(w)), w, one);
+    const spot = (n: Part, j: V) => {
+      const a = part(n);
+      return j.clone().applyQuaternion(a.q).add(a.p).lerp(j.clone().applyMatrix4(rode[n]), k);
+    };
+    const w = {} as Record<Part, THREE.Quaternion>;
+    for (const n of PARTS) w[n] = part(n).q.slerp(turned[n], k);
+    const half = (a: Part, b: Part, own: string) => q.copy(w[a]).slerp(w[b], 0.5).slerp(turned[own], k).clone(),
+      mid = J.thighL.clone().add(J.thighR).multiplyScalar(0.5),
+      hips = spot('hips', mid);
+    put('hips', w.hips, mid, hips);
+    const waist = spot('chest', J.chest);
+    put('spine', half('hips', 'chest', 'spine'), J.chest, waist);
+    put('chest', w.chest, J.chest, waist);
+    put('neck', half('chest', 'head', 'neck'), J.neck, J.neck.clone().applyMatrix4(B.chest));
+    put('head', w.head, J.head, spot('head', J.head));
+    for (const s of ['L', 'R'] as const) {
+      const on = (n: string, from: string, turn: THREE.Quaternion) =>
+        put(n + s, turn, J[n + s], J[n + s].clone().applyMatrix4(B[from]));
+      on('arm', 'chest', w[`arm${s}`]);
+      on('fore', 'arm' + s, w[`fore${s}`]);
+      on('hand', 'fore' + s, w[`fore${s}`].clone().slerp(turned['hand' + s], k));
+      on('thigh', 'hips', w[`thigh${s}`]);
+      on('shin', 'thigh' + s, w[`shin${s}`]);
+      on('foot', 'shin' + s, w[`foot${s}`]);
+    }
+    return hips;
   }
 }

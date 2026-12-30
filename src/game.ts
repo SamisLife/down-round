@@ -32,6 +32,7 @@ import { Fx } from './fx.ts';
 import { Sound } from './audio.ts';
 import { Controls } from './input.ts';
 import { Quality } from './quality.ts';
+import { Tracks } from './tracks.ts';
 import { ClipRecorder } from './clip.ts';
 import { Room, challengeFromUrl, challengeLink, me, net, type Challenge, type Posted } from './net.ts';
 import { $, clock, ui, type State } from './ui.ts';
@@ -159,6 +160,7 @@ export class Game {
   private peak = 0;
   private paces = new Map<Level, Ghost | null>();
   private snow = new Snow();
+  private tracks = new Tracks();
   private chat = new Chat($('chat'));
   private graded = 0;
   private lit = true;
@@ -214,6 +216,7 @@ export class Game {
         this.lens.render(s, c, 0.016, 0);
       },
       (s, c) => this.lens.prime(s, c),
+      [this.snow.o, this.tracks.o],
     );
     const asked = challengeFromUrl().then((c) => {
         this.level = this.entry(c.challenge);
@@ -240,7 +243,7 @@ export class Game {
     this.chase = new Chase(this.cam, this.track);
     this.chase.calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
     this.fx = new Fx(this.scene);
-    this.scene.add(this.snow.o);
+    this.scene.add(this.snow.o, this.tracks.o);
     this.ctl = new Controls(canvas);
     this.you = new Rider(YOU, { hero: true }).addTo(this.scene);
     this.challenge = ch.challenge;
@@ -282,7 +285,16 @@ export class Game {
           .catch(() => {}),
     ];
     this.quality.onScale = () => this.resize();
-    this.quality.onTier = (t) => this.applyTier(t);
+    let filmed = this.quality.tier > 0;
+    this.quality.onTier = (t) => {
+      if (!t || filmed) return this.applyTier(t);
+      filmed = true;
+      void shaders
+        .later([...this.lens.materials, ...this.lens.later])
+        .then(() => this.applyTier(this.quality.tier))
+        .then(sharp)
+        .catch(() => {});
+    };
     this.applyTier(this.quality.tier);
     addEventListener('resize', () => this.resize());
     this.resize();
@@ -324,7 +336,7 @@ export class Game {
               this.track,
               i,
               k,
-              this.scene.children.filter((o) => o !== this.world.root && o !== this.snow.o),
+              this.scene.children.filter((o) => o !== this.world.root && o !== this.snow.o && o !== this.tracks.o),
               this.quality.tier === 0,
               night,
             ),
@@ -351,6 +363,23 @@ export class Game {
       };
       setTimeout(look, 8);
     });
+  }
+  private timing = false;
+  /** How long this frame really takes, from the first line of script until the graphics chip is done with it. */
+  private time(from: number) {
+    const gl = this.renderer.getContext() as WebGL2RenderingContext,
+      f = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
+    if (!f) return;
+    this.timing = true;
+    gl.flush();
+    const look = () => {
+      const ms = performance.now() - from;
+      if (gl.clientWaitSync(f, 0, 0) === gl.TIMEOUT_EXPIRED && ms < 200) return void setTimeout(look, 1);
+      gl.deleteSync(f);
+      this.timing = false;
+      if (!document.hidden) this.quality.load(ms);
+    };
+    setTimeout(look, 1);
   }
   /** Resolves on a frame where a small hitch would not be felt. */
   private calm() {
@@ -509,11 +538,12 @@ export class Game {
     const p = (this.props = new Props(this.track));
     this.scene.add(p.root);
     p.onKnock = (kind, k, q) => {
-      const far = Math.hypot(q.x - this.sim.x, q.z - this.sim.z),
+      const at = this.you.down ? this.you.spot : this.sim,
+        far = Math.hypot(q.x - at.x, q.z - at.z),
         y = this.track.height(this.track.locateGlobal(q.x, q.z).s, 0);
       if (far > 40) return;
       this.sound.knock(kind, k / (1 + far * 0.12));
-      if (far < 2.2) {
+      if (far < 2.2 && !this.you.down) {
         const w = kind === 'bin' || kind === 'barrier' ? 1 : 0.45;
         this.you.jolt(this.sim.t, 0.55 * w);
         this.chase.bump(0.45 * w);
@@ -539,6 +569,8 @@ export class Game {
     const add = (s: Sim) => {
       if (s.crash > 0 || (s.finished && s !== this.sim)) return;
       const m = (this.movers[n++] ??= { x: 0, y: 0, z: 0, vx: 0, vz: 0, r: 0.24 });
+      m.r = 0.24;
+      m.m = 86;
       m.x = s.x;
       m.y = s.y;
       m.z = s.z;
@@ -547,6 +579,9 @@ export class Game {
     };
     add(this.sim);
     for (const m of this.mates) add(m.sim);
+    // A rider sliding along on their back takes the bins with them, and so do the bike and the loose wheel.
+    for (const r of [this.you, ...this.mates.map((m) => m.rider)])
+      if (r.down) for (const f of r.wreck?.flying(time) ?? []) this.movers[n++] = f;
     this.movers.length = n;
     this.props.update(time, this.movers, true);
   }
@@ -566,7 +601,7 @@ export class Game {
     this.peak = 0;
     ui.rate = news === 'ai' ? 10 : news === 'down' ? 0.5 : 1;
     ui.bubble(news === 'ai');
-    this.snow.o.visible = news === 'winter';
+    this.snow.o.visible = this.tracks.o.visible = this.fx.winter = news === 'winter';
   }
   /** Going on from the email: the next level, straight away. */
   private onward = () => {
@@ -684,6 +719,8 @@ export class Game {
     this.mail = null;
     ui.crew([]);
     this.world.yc?.reset(me.name);
+    this.world.settle();
+    this.called = this.wrote = false;
     this.demo = 0;
     if (ride) this.enlist();
     else {
@@ -692,6 +729,7 @@ export class Game {
       this.pack = null;
     }
     this.fx.clear();
+    this.tracks.clear();
     this.clip.cancel();
     this.keep();
     this.ctl.reset();
@@ -878,6 +916,7 @@ export class Game {
 
   // ---------- frame loop ----------
   private frame(now: number) {
+    const began = performance.now();
     const raw = now - this.last;
     this.last = now;
     if (raw <= 0) return;
@@ -895,6 +934,7 @@ export class Game {
         }
       }
     } else {
+      this.quality.calm = this.warm && (this.state === 'ready' || this.state === 'replay' || this.state === 'lobby');
       this.quality.frame(raw);
       if (this.warm && (this.state === 'replay' || this.state === 'ready')) {
         if (this.later.length) this.later.shift()!();
@@ -920,7 +960,9 @@ export class Game {
       this.cam.updateProjectionMatrix();
       this.world.update(this.track.locateGlobal(this.free[0], this.free[2]).s + 60, this.sim.t);
     }
-    this.snow.update(now / 1000, this.cam, this.renderer.domElement.height);
+    this.snow.update(now / 1000, dt, this.cam, this.renderer.domElement.height);
+    this.tracks.show(this.state === 'replay' ? this.filmT : Infinity, this.renderer.domElement.height);
+    this.lens.carts = this.world.yc?.carts ?? [];
     const near = this.free
         ? this.track.locateGlobal(this.free[0], this.free[2]).s
         : this.state === 'replay'
@@ -942,6 +984,15 @@ export class Game {
       this.fresh = false;
       this.todo.push(...this.bakeLight());
     }
+    {
+      // The horn is wired to the lamps. The film of the crash has it further off, and only the first time round.
+      const h = this.world.hazards,
+        film = this.state === 'replay';
+      this.sound.honk(
+        h.on && !(film && this.loop),
+        (film ? 0.34 : 1) / (1 + 0.05 * this.cam.position.distanceTo(h.at)),
+      );
+    }
     const slow = this.state === 'replay' ? this.shots[this.shot].rate : 1;
     this.lens.render(
       this.scene,
@@ -949,6 +1000,7 @@ export class Game {
       dt,
       this.chase.calm || this.state === 'ready' || this.state === 'lobby' ? 0 : slow / 100,
     );
+    if (!this.timing && !this.todo.length && this.quality.curious) this.time(began);
     if (this.state === 'replay' && this.clip.active && this.run)
       this.clip.frame(this.renderer.domElement, {
         time: clock(this.run.time),
@@ -1125,6 +1177,7 @@ export class Game {
 
   private idle(dt: number, now: number) {
     const t = this.target();
+    Rider.felled = this.world.yc?.down ?? null;
     this.poseYou(dt, t);
     for (const r of this.rivals) r.rider.visible = false;
     for (const p of this.peers.values()) p.rider.visible = false;
@@ -1302,9 +1355,12 @@ export class Game {
     for (const r of this.rivals) this.poseGhost(r, time, dt, t);
     this.movePeers(time, dt);
     this.strike(time);
+    this.verdict();
+    this.world.yc!.tossed = this.you.tossed;
     this.chase.update(t, dt);
-    this.flyer(s.loc, s.air ? s.y - this.track.height(s.loc.s, s.loc.d) : 0);
+    this.flyer(s.loc, s.air ? s.y - this.track.height(s.loc.s, s.loc.d) : 0, s.v);
     this.world.update(t.s, time);
+    if (this.snow.o.visible) this.powder(dt);
     if (s.sliding && Math.abs(s.steer) > 0.3 && !s.air) {
       this.fx.mark(
         t.x - Math.cos(s.yaw) * 0.44,
@@ -1373,9 +1429,47 @@ export class Game {
     const st = this.room?.state;
     return st?.players.find((p) => p.id === st.you)?.color ?? YOU;
   }
+  private trail = [0, 0, 0];
+  private rear: Loc = { s: 0, d: 0, tx: 1, tz: 0, hw: 0 };
+  /** Everybody's tyres press a line into the snow and throw a little of it up behind. */
+  private powder(dt: number) {
+    [this.sim, ...this.mates.map((m) => m.sim)].slice(0, 3).forEach((s, i) => {
+      const c = Math.cos(s.travel),
+        z = Math.sin(s.travel),
+        h = this.track.height(s.loc.s, s.loc.d);
+      // Nothing to press while in the air, on the ramps or indoors.
+      if (
+        s.air ||
+        s.crash > 0 ||
+        s.loc.s > this.track.course.startups!.hall[0] - 1 ||
+        this.track.ramp(s.loc.s, s.loc.d) > 0.02
+      )
+        return this.tracks.lift(i);
+      this.track.locate(s.x - c * 0.52, s.z - z * 0.52, s.loc.s, this.rear);
+      this.tracks.press(
+        i,
+        s.x - c * 0.52,
+        this.track.height(this.rear.s, this.rear.d) + 0.03,
+        s.z - z * 0.52,
+        this.sim.t,
+      );
+      if ((this.trail[i] += s.v * dt) < 0.42) return;
+      this.trail[i] = 0;
+      if (s.v > 5 && Math.random() < 0.55)
+        this.fx.puff(
+          s.x - c * 0.62,
+          h - 0.04,
+          s.z - z * 0.62,
+          1,
+          c * s.v * 0.55,
+          z * s.v * 0.55,
+          0.1 + Math.min(0.2, s.v * 0.011),
+        );
+    });
+  }
   /** Where you are in the air, so whoever is underneath can duck. */
-  private flyer(l: Loc, up: number) {
-    if (this.world.yc) this.world.yc.over = up > 0.45 ? { s: l.s, d: l.d } : null;
+  private flyer(l: Loc, up: number, v: number) {
+    if (this.world.yc) this.world.yc.over = up > 0.45 ? { s: l.s, d: l.d, v } : null;
   }
   /** The AI bubble pops: the same company, a tenth of the money. */
   private burst() {
@@ -1535,6 +1629,7 @@ export class Game {
       if (e === 'crash' && !this.lost && this.state === 'race') this.lose(this.mates[s.felledBy] ?? null);
       if (e === 'crash') {
         if (!this.room) this.slow = this.lost?.rider ? 1.5 : 1;
+        this.airborne = true;
         this.sound.crash(this.was.v, s.why);
         this.chase.bump(1.1);
         this.fx.burst('crash', s.x, s.y + 0.4, s.z, 22, vx, vz);
@@ -1547,6 +1642,25 @@ export class Game {
         else if (this.lost?.why === 'cart') {
           this.fx.burst('lunch', s.x + Math.cos(s.travel), s.y + 0.9, s.z + Math.sin(s.travel), 34, vx * 0.6, vz * 0.6);
           this.world.yc?.knock(s.hitId - 1000, s.t);
+        } else if (s.why === 'whale' || s.why === 'desk' || s.why === 'candle')
+          this.world.yc?.knock(s.hitId - 1000, s.t);
+        else if (s.why === 'investors') this.world.yc?.judge(0, s.t);
+        else if (s.why === 'tree') {
+          // Whatever was sitting in the crown comes down: leaves, or in winter a good deal of snow.
+          this.fx.burst('crown', s.x + vx * 0.06, s.y + 2.7, s.z + vz * 0.06, this.snow.o.visible ? 8 : 26, 0, 0);
+          if (this.snow.o.visible)
+            for (let i = 0; i < 16; i++)
+              this.fx.puff(
+                s.x + Math.random() * 2 - 1,
+                s.y + 0.6 + Math.random() * 2,
+                s.z + Math.random() * 2 - 1,
+                1,
+                0,
+                0,
+                0.7,
+              );
+        } else if (s.why === 'car' && s.hitId < 1000) {
+          this.world.rock(s.hitId, Math.min(1.3, this.was.v / 11), s.t, -Math.sign(s.loc.d) || 1, true);
         } else if (this.lost?.why === 'answer' || this.lost?.why === 'terms')
           this.fx.burst('paper', s.x, s.y + 1.2, s.z, 40, vx, vz);
         navigator.vibrate?.(120);
@@ -1584,11 +1698,13 @@ export class Game {
           navigator.vibrate?.(40);
         }
       } else if (e === 'bump') {
+        this.shove(0.45);
         this.you.jolt(s.t, 0.6);
         this.tally.bumps++;
         this.sound.bump();
         this.chase.bump(0.5);
       } else if (e === 'roof') {
+        this.shove(0.8);
         this.sound.roof();
         this.chase.bump(0.5);
       } else if (e === 'sketchy') {
@@ -1726,8 +1842,18 @@ export class Game {
         this.chase.bump(0.5);
         this.fx.puff(s.x, s.y, s.z, 10, vx, vz, 1.5);
       } else if (e === 'coin') {
-        this.sound.clang();
         this.chase.bump(0.6);
+        const yc = this.world.yc!,
+          c = yc.coinHit(l0, s.t);
+        if (s.events.includes('crash')) {
+          this.you.coin = c;
+          this.sound.gong();
+          this.fx.burst('gold', s.x + vx * 0.04, s.y + 1.3, s.z + vz * 0.04, 46, vx * 0.5, vz * 0.5);
+        } else {
+          this.sound.clang();
+          yc.spin(c.id, s.t, Math.sign(s.loc.d - this.track.course.startups!.coins[c.id].d) || 1);
+          this.fx.burst('gold', s.x, s.y + 1.3, s.z, 12, vx, vz);
+        }
       } else if (e === 'judges') {
         this.sound.bump();
         this.chase.bump(0.5);
@@ -1745,14 +1871,59 @@ export class Game {
 
   /** Real seconds of slow motion left. The clock slows with the world, so it never costs time. */
   private slow = 0;
+  /** You have come off the bike and not hit the ground yet. */
+  private airborne = false;
+  /** You have leaned on whichever parked car is right beside you, or landed on it. */
+  private shove(k: number) {
+    const l = this.sim.loc,
+      i = this.track.parked.findIndex((c) => Math.abs(c.s - l.s) < 3 && Math.abs(c.d - l.d) < 1.7);
+    if (i >= 0) this.world.rock(i, k, this.sim.t, Math.sign(this.track.parked[i].d - l.d) || 1);
+  }
+  /** Which way up the coin came to rest, once it has. It is worked out a little ahead, so the email knows in time. */
+  private called = false;
+  private verdict() {
+    const w = this.you.wreck;
+    if (!w?.coin || !this.lost || this.room) return;
+    if (!w.toss) w.ahead(3);
+    else if (!this.wrote) {
+      this.wrote = true;
+      ui.ps(
+        {
+          heads: 'P.S. The coin came up heads. That was our side.',
+          tails: 'P.S. The coin came up tails. You were meant to call it in the air.',
+          edge: 'P.S. The coin landed on its edge. We have never seen that before. Still no.',
+        }[w.toss.up],
+      );
+    }
+    if (w.toss && !this.called && this.sim.t >= w.toss.t) {
+      this.called = true;
+      ui.pop({ heads: 'Heads. We win.', tails: 'Tails. You lose.', edge: 'On its edge. Still no.' }[w.toss.up]);
+    }
+  }
+  private wrote = false;
   /** Something hit the road: a body, a wheel, a frame. */
   private clatter(r: Rider, h: Hit) {
     const far = Math.hypot(h.x - this.cam.position.x, h.z - this.cam.position.z);
     if (far > 45) return;
     const k = Math.min(1, h.k / 7) / (1 + far * 0.09),
       y = this.track.height(this.track.locateGlobal(h.x, h.z).s, 0);
+    if (h.what === 'slide') {
+      // Sliding along on your back: dust, and the sound of a jacket wearing out.
+      this.fx.puff(h.x, y, h.z, 1, 0, 0, 0.16 + Math.min(0.3, h.k * 0.025));
+      this.sound.rasp(Math.min(1, h.k / 12) / (1 + far * 0.09));
+      return;
+    }
+    if (h.what === 'grind') {
+      if (h.k > 5) this.fx.burst('sparks', h.x, y, h.z, 2, 0, 0);
+      return;
+    }
     this.sound.clatter(h.what, k);
     if (h.what === 'body') {
+      // The moment you meet the road is the one to see: time nearly stops for it, once.
+      if (r === this.you && this.airborne && this.state !== 'replay') {
+        this.airborne = false;
+        if (!this.room) this.slow = Math.max(this.slow, 0.6);
+      }
       for (let i = Math.min(6, 2 + Math.round(h.k * 0.7)); i > 0; i--)
         this.fx.puff(h.x + Math.random() * 1.4 - 0.7, y - 0.05, h.z + Math.random() * 1.4 - 0.7, 1, 0, 0, 0.42);
       if (r === this.you) this.chase.bump(Math.min(0.5, h.k * 0.07));
@@ -2057,6 +2228,7 @@ export class Game {
   private film: Pose = { x: 0, y: 0, z: 0, ground: 0, yaw: 0, lean: 0, pitch: 0, flags: 0, speed: 0, steer: 0 };
   private filmF = blank();
   private filmYaw = 0;
+  private filmT = 0;
   private replay(dt: number) {
     let sh = this.shots[this.shot];
     this.shotT += dt * sh.rate;
@@ -2082,6 +2254,7 @@ export class Game {
       a = G.frames[k],
       b = G.frames[k + 1],
       v = Math.hypot(b.x - a.x, b.z - a.z) * GHOST_HZ;
+    this.filmT = t;
     if (!this.shotT || Math.hypot(f.x - this.film.x, f.z - this.film.z) > 4) {
       this.replayLoc = this.track.locateGlobal(f.x, f.z);
       this.filmYaw = f.yaw;
@@ -2106,6 +2279,7 @@ export class Game {
       s: this.replayLoc.s,
     });
     this.you.pose(this.film, sd);
+    this.world.yc!.tossed = this.you.tossed;
     if (this.you.busy) {
       const q = this.you.spot;
       Object.assign(this.film, { x: q.x, y: q.y, z: q.z });
@@ -2127,7 +2301,7 @@ export class Game {
     else this.chase.shot(sh.kind, s0, this.shotT / (sh.to - sh.from), this.film);
     if (sh.kind === 'front') this.chase.shot('front', this.replayLoc.s, this.shotT / (sh.to - sh.from), this.film);
     for (const r of [this.you, ...this.mates.map((m) => m.rider)]) r.duck(this.cam.position);
-    this.flyer(this.replayLoc, f.h);
+    this.flyer(this.replayLoc, f.h, v);
     this.world.update(this.replayLoc.s, t);
     this.fx.update(sd, this.cam, f.yaw, 0, 0, false);
     this.sound.update(v * 0.8, {

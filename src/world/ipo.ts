@@ -1,5 +1,6 @@
 // Level 5, the IPO: 20th Street by night as a stock chart. Red and green candles, bears, bulls, and a bell that opens when you jump through it.
 // Everything that moves goes by ride time or by how far along you are, so a replay shows what you saw.
+import { CANDLE } from '../../shared/land.ts';
 import * as THREE from 'three';
 import { candleAt, type MovingCar, type Ramp } from '../../shared/course.ts';
 import { rampAt } from '../../shared/track.ts';
@@ -752,7 +753,10 @@ export class Ipo {
     if (this.sticks?.visible && S.candles) {
       S.candles.forEach((c, i) => {
         const h = candleAt(c, time),
-          m = this.pose(c.s, c.d, 0, -Math.atan(t.grade(c.s)), -0.05, this.m),
+          hit = this.k.down?.i === CANDLE + i && time > this.k.down.t ? time - this.k.down.t : 0,
+          // It is planted in the road: struck, it bends away from you and quivers.
+          bend = hit ? 0.2 * Math.exp(-hit * 2) * Math.sin(hit * 13) : 0,
+          m = this.pose(c.s, c.d, 0, -Math.atan(t.grade(c.s)) - bend, -0.05, this.m),
           put = (o: THREE.InstancedMesh, x: number, y: number, up = 0) => {
             this.n
               .copy(m)

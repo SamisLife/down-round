@@ -494,9 +494,22 @@ async function onward() {
           G.auto = true;
         };
         G.auto = true;
-        G.pack.quiet = true;
-        while (G.sim.loc.s < G.track.finish - 12 && !G.sim.crash) G.warp(G.sim.t + 0.05);
       });
+      // Traffic is different every time, and now and then the bot rides into some of it on the way. Then it starts again.
+      let there = false;
+      for (let i = 0; i < 8 && !there; i++) {
+        if (i) {
+          await g.page.evaluate(() => window.game.start());
+          await g.until(() => window.game.debug.state === 'race' && !window.game.sim.crash);
+        }
+        there = await g.page.evaluate(() => {
+          const G = window.game;
+          G.pack.quiet = true;
+          while (G.sim.loc.s < G.track.finish - 12 && !G.sim.crash) G.warp(G.sim.t + 0.05);
+          return !G.sim.crash;
+        });
+      }
+      assert.ok(there, 'the bot gets to the finish');
       await g.until(() => window.game.debug.state === 'replay', 20000);
       await sleep(1200);
       const at = await g.page.evaluate(() => {

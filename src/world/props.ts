@@ -39,6 +39,7 @@ export interface Mover {
   vx: number;
   vz: number;
   r: number;
+  /** Kilos, if it is not someone on a bicycle. */ m?: number;
 }
 
 function shapes(): Record<PropKind, THREE.BufferGeometry> {
@@ -346,7 +347,7 @@ export class Props {
       o = new Float32Array(n * 7),
       [hx, hy, hz] = K.h,
       r = rng(Math.floor(p.s * 100) + Math.floor(t * 60)),
-      share = 86 / (86 + K.m),
+      share = (m.m ?? 86) / ((m.m ?? 86) + K.m),
       push = sp * share * (1 + K.bounce) * (0.72 + 0.34 * (1 - Math.abs(off))),
       way = Math.abs(off) > 0.08 ? Math.sign(off) : r() < 0.5 ? -1 : 1,
       aside = way * (1.3 + sp * (0.12 + 0.2 * Math.abs(off))),
@@ -517,7 +518,9 @@ export function* fixtures(t: Track, root: THREE.Object3D): Generator {
     const sd = r() < 0.5 ? -1 : 1,
       d = sd * (t.at(s).hw + W - 0.28);
     m.at(plumb(s, d));
-    if (r() < 0.5) {
+    const post = r() < 0.5;
+    t.fixed.push(post ? { s, d, hs: 0.15, hd: 0.15, h: 0.74 } : { s, d, hs: 0.23, hd: 0.38, h: 1.26 });
+    if (post) {
       const c = '#d6d3c8';
       m.use(L.NONE, 0.45);
       m.tube([0, 0, 0], [0, 0.08, 0], 0.15, 0.15, c, 14);
@@ -551,5 +554,6 @@ export function* fixtures(t: Track, root: THREE.Object3D): Generator {
     b = new THREE.Mesh(lids.build(), mat({ offset: -3 }));
   a.name = 'fixtures';
   b.name = 'lids';
+  b.material.uniforms.uBare.value = 2; // gone under the snow
   root.add(cast(a), b);
 }

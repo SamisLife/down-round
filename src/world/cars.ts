@@ -14,7 +14,7 @@ const lerpT = (k: [number, number][], z: number) => {
   return k.at(-1)![1];
 };
 /** Skin a row of cross-sections with shared smooth normals; the material is chosen cell by cell. */
-function loft(m: Mesher, rows: V3[][], pick: (i: number, j: number) => Surf | null, ao: (p: V3) => number) {
+export function loft(m: Mesher, rows: V3[][], pick: (i: number, j: number) => Surf | null, ao: (p: V3) => number) {
   const R = rows.length,
     N = rows[0].length,
     nor: V3[][] = rows.map((row, i) =>
@@ -55,8 +55,8 @@ function loft(m: Mesher, rows: V3[][], pick: (i: number, j: number) => Surf | nu
 const PAINT: Surf = { c: '#ffffff', r: 0.16, t: 1 },
   GLASS: Surf = { c: '#0b0f12', r: 0.05 },
   CHROME: Surf = { c: '#c9ccce', r: 0.22, m: 1 };
-/** Front is -z. 0 or false: a saloon. 1 or true: a small SUV. 2: a hatchback. */
-export function carGeometry(kind: boolean | number, lite = false) {
+/** Front is -z. 0 or false: a saloon. 1 or true: a small SUV. 2: a hatchback. `lamps`: nothing but the glass of its lamps. */
+export function carGeometry(kind: boolean | number, lite = false, lamps = false) {
   const tall = kind === true || kind === 1,
     hatch = kind === 2;
   const seg = lite ? 8 : 20,
@@ -165,17 +165,18 @@ export function carGeometry(kind: boolean | number, lite = false) {
   const HEAD: Surf = { c: '#6d757a', r: 0.07, m: 0.75 },
     TAIL: Surf = { c: '#6e0906', r: 0.07 },
     PLASTIC: Surf = { c: '#15171a', r: 0.6 },
-    REVERSE: Surf = { c: '#b9b4ae', r: 0.1 };
+    REVERSE: Surf = { c: '#b9b4ae', r: 0.1 },
+    glass = (s: Surf) => (!lamps || s === HEAD || s === TAIL || s === REVERSE ? s : null);
   loft(
     m,
     rows,
     (i, j) => {
       const z = (zs[i] + zs[i + 1]) / 2,
         e = Math.min(j, N - 2 - j);
-      if (e === 0) return PLASTIC;
+      if (e === 0) return glass(PLASTIC);
       if (z < -1.86 && e >= 5 && e <= 6) return HEAD;
       if (z > 1.9 && e >= 4 && e <= 6) return TAIL;
-      return PAINT;
+      return glass(PAINT);
     },
     ao,
   );
@@ -210,15 +211,16 @@ export function carGeometry(kind: boolean | number, lite = false) {
       (i, j) => {
         const q = s > 0 ? i : face.length - 2 - i,
           c = Math.min(j, N - 2 - j);
-        if (c === 0) return PLASTIC;
+        if (c === 0) return glass(PLASTIC);
         if (q < (s > 0 ? 3 : 2)) {
           if (s < 0 && c >= 5 && c <= 6) return HEAD;
           if (s > 0 && c >= 4 && c <= 6) return c === 5 && q === 1 ? REVERSE : TAIL;
         }
-        return PAINT;
+        return glass(PAINT);
       },
       () => 0.8,
     );
+    if (lamps) continue;
     m.tintNow = 0;
     m.aoNow = 0.8;
     const f = z + s * 0.072;
@@ -250,6 +252,7 @@ export function carGeometry(kind: boolean | number, lite = false) {
         m.tube([x, y0 + 0.32, z + 0.045], [x, y1 - 0.02, z + 0.02], 0.005, 0.005, '#08090a', 4, false);
     }
   }
+  if (lamps) return m.build();
   // Cabin: glass all round, painted roof and pillars.
   const zA = tall ? -1.0 : hatch ? -1.06 : -0.92,
     zB = tall ? 2.02 : hatch ? 2.04 : 1.62,

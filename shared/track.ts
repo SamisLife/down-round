@@ -29,6 +29,11 @@ export function rampAt(ramps: Ramp[], s: number, d: number): number {
   return 0;
 }
 
+export interface Post {
+  s: number;
+  d: number;
+  tree?: boolean;
+}
 export class Track {
   readonly n: number;
   readonly step: number;
@@ -38,8 +43,11 @@ export class Track {
   ramps: Ramp[] = [];
   readonly parked: ParkedCar[] = [];
   moving: MovingCar[] = [];
-  posts: { s: number; d: number }[] = [];
-  private rooted: { s: number; d: number }[] = []; // the posts that stand there whatever the level
+  /** Thin things to ride into. A tree is a tree, and the email knows the difference. */
+  posts: Post[] = [];
+  /** Bolted down beside the road, where only a falling body gets to: trees, hydrants, junction boxes. The street fills this in as it is built. */
+  readonly fixed: { s: number; d: number; hs: number; hd: number; h: number }[] = [];
+  private rooted: Post[] = []; // the posts that stand there whatever the level
   readonly hill: Hill;
   course!: Course;
   /** Which level this is, and what is in the news. */ draw!: Draw;
@@ -57,13 +65,14 @@ export class Track {
     for (let i = 0; i < cars.length; i += 3) this.parked.push({ s: cars[i], d: cars[i + 1], look: cars[i + 2] });
     const trees = hill.i16('trees'),
       lamps = hill.f32('lamps');
-    const post = (x: number, z: number) => {
+    const post = (x: number, z: number, tree = false) => {
       const l = this.locateGlobal(x, z);
-      if (Math.abs(l.d) < l.hw + hill.meta.walk && Math.abs(l.d) > l.hw) this.rooted.push({ s: l.s, d: l.d });
+      if (Math.abs(l.d) < l.hw + hill.meta.walk && Math.abs(l.d) > l.hw)
+        this.rooted.push(tree ? { s: l.s, d: l.d, tree } : { s: l.s, d: l.d });
     };
     for (let i = 0; i < trees.length; i += 4)
       if (trees[i] > -600 && trees[i] < (hill.meta.id ? 18500 : 12000) && Math.abs(trees[i + 2]) < 3000)
-        post(trees[i] / 20, trees[i + 2] / 20);
+        post(trees[i] / 20, trees[i + 2] / 20, true);
     for (let i = 0; i < lamps.length; i += 4) post(lamps[i], lamps[i + 2]);
     this.set(draw);
     this.findBends();

@@ -5,8 +5,31 @@ import { plain } from './world/geo.ts';
 
 const LINES = 70,
   BITS = 90,
-  MARKS = 140,
+  MARKS = 220,
   PUFFS = 48;
+/** Dust: soft round clouds that face the camera, grow and thin out. */
+export function puffMat() {
+  const N = 32,
+    px = new Uint8Array(N * N * 4);
+  for (let i = 0; i < N * N; i++) {
+    const a = (((i % N) + 0.5) / N) * 2 - 1,
+      b = ((Math.floor(i / N) + 0.5) / N) * 2 - 1,
+      r = Math.max(0, 1 - Math.hypot(a, b));
+    px.set([255, 255, 255, 255 * r * r * (3 - 2 * r)], i * 4);
+  }
+  const tex = new THREE.DataTexture(px, N, N);
+  tex.magFilter = tex.minFilter = THREE.LinearFilter;
+  tex.needsUpdate = true;
+  const pm = flatMat({ map: tex, color: '#d8c4a6', opacity: 0.55, double: true });
+  pm.vertexShader = pm.vertexShader
+    .replace('varying vec2 vUv;', 'varying vec2 vUv; attribute float aFade; varying float vFade;')
+    .replace('vUv = uv;', 'vUv = uv; vFade = aFade;');
+  pm.fragmentShader = pm.fragmentShader
+    .replace('varying vec2 vUv;', 'varying vec2 vUv; varying float vFade;')
+    .replace(/\}\s*$/, 'gl_FragColor.a *= vFade; }');
+  pm.depthWrite = false;
+  return pm;
+}
 export class Fx {
   private lines: THREE.InstancedMesh;
   private lineMat: THREE.ShaderMaterial;
@@ -31,6 +54,13 @@ export class Fx {
   private f = new THREE.Vector3();
   private r = new THREE.Vector3();
   lineShare = 1;
+  /** In the snow everything that dust did is powder, and tyres leave a pressed line instead of black rubber. */
+  set winter(on: boolean) {
+    const c = (o: THREE.InstancedMesh) => (o.material as THREE.ShaderMaterial).uniforms;
+    c(this.puffs).uC.value.set(on ? '#eef3fa' : '#d8c4a6');
+    c(this.marks).uC.value.set(on ? '#79828f' : '#0d0a08');
+    c(this.marks).uOpacity.value = on ? 0.5 : 0.38;
+  }
   constructor(scene: THREE.Object3D) {
     this.lineMat = flatMat({ color: '#fff3dc', opacity: 0, double: true });
     this.lines = new THREE.InstancedMesh(new THREE.PlaneGeometry(1, 1), this.lineMat, LINES);
@@ -50,29 +80,9 @@ export class Fx {
     this.m.makeScale(0, 0, 0);
     for (let i = 0; i < MARKS; i++) this.marks.setMatrixAt(i, this.m);
     for (let i = 0; i < BITS; i++) this.bits.setMatrixAt(i, this.m);
-    // Dust: soft round clouds that face the camera, grow and thin out.
-    const N = 32,
-      px = new Uint8Array(N * N * 4);
-    for (let i = 0; i < N * N; i++) {
-      const a = (((i % N) + 0.5) / N) * 2 - 1,
-        b = ((Math.floor(i / N) + 0.5) / N) * 2 - 1,
-        r = Math.max(0, 1 - Math.hypot(a, b));
-      px.set([255, 255, 255, 255 * r * r * (3 - 2 * r)], i * 4);
-    }
-    const tex = new THREE.DataTexture(px, N, N);
-    tex.magFilter = tex.minFilter = THREE.LinearFilter;
-    tex.needsUpdate = true;
-    const pm = flatMat({ map: tex, color: '#d8c4a6', opacity: 0.55, double: true });
-    pm.vertexShader = pm.vertexShader
-      .replace('varying vec2 vUv;', 'varying vec2 vUv; attribute float aFade; varying float vFade;')
-      .replace('vUv = uv;', 'vUv = uv; vFade = aFade;');
-    pm.fragmentShader = pm.fragmentShader
-      .replace('varying vec2 vUv;', 'varying vec2 vUv; varying float vFade;')
-      .replace(/\}\s*$/, 'gl_FragColor.a *= vFade; }');
-    pm.depthWrite = false;
     const pg = new THREE.PlaneGeometry(1, 1);
     pg.setAttribute('aFade', this.fade);
-    this.puffs = new THREE.InstancedMesh(pg, pm, PUFFS);
+    this.puffs = new THREE.InstancedMesh(pg, puffMat(), PUFFS);
     this.puffs.frustumCulled = false;
     this.puffs.renderOrder = 4;
     this.puffs.visible = false;
@@ -97,7 +107,7 @@ export class Fx {
       );
   }
   burst(
-    kind: 'dust' | 'leaves' | 'crash' | 'confetti' | 'paper' | 'sparks' | 'lunch',
+    kind: 'dust' | 'leaves' | 'crown' | 'crash' | 'confetti' | 'paper' | 'sparks' | 'lunch' | 'gold',
     x: number,
     y: number,
     z: number,
@@ -108,9 +118,11 @@ export class Fx {
     const pal = {
         dust: ['#cdbfae', '#b8a896', '#d9cebf'],
         leaves: ['#3f5a2a', '#c9698c', '#57743a', '#d98aa6'],
+        crown: ['#3f5a2a', '#57743a', '#6b7f3e', '#4d4a26'],
         crash: ['#c9bdaf', '#b0523f', '#e8d9c4', '#6d6a66'],
         sparks: ['#ffd9a0', '#ffb45a', '#fff0cf'],
         lunch: ['#e8c48e', '#4f8a35', '#c8402b', '#d9dcdf', '#f3ead6', '#b58a5a', '#e0a93a'],
+        gold: ['#f2c14e', '#d9a441', '#ffe39a', '#c98f2c'],
         paper: ['#f3f1ea', '#ffffff', '#b58a5a', '#e7ecf5'],
         confetti: ['#e2523c', '#f0b23a', '#3c78b4', '#f4efe4', '#4a9a78'],
       }[kind],
@@ -121,7 +133,7 @@ export class Fx {
             ? 2.6
             : kind === 'crash' || kind === 'paper'
               ? 3.4
-              : kind === 'lunch'
+              : kind === 'lunch' || kind === 'gold'
                 ? 5
                 : 1.7,
       sp = kind === 'confetti' ? 5 : 2.2;

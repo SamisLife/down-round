@@ -1,6 +1,8 @@
 // The startup hill's set pieces: the bridge, the signs with each company's mark, five things to jump, and the office at the end.
 // Everything that moves is a pure function of ride time or of where you are, so replays and ghosts see the same thing.
 import * as THREE from 'three';
+import { DESK } from '../../shared/land.ts';
+import type { CoinHit } from '../../shared/wreck.ts';
 import { coinAt, course, type Course, type Level, type News, type Startups } from '../../shared/course.ts';
 import { rampAt, type Track } from '../../shared/track.ts';
 import { L, Mesher, TILE, full, plain, rng, scaleC } from './geo.ts';
@@ -13,13 +15,14 @@ import { Batch, Interview, SeriesA } from './levels.ts';
 import { cast } from './light.ts';
 import { carGeometry } from './cars.ts';
 import { BRAND, type Mark } from './logos.ts';
-import { crowd } from '../rider.ts';
+import { bare, crowd } from '../rider.ts';
+import { BAG, courier, moped, shadeMat } from './dasher.ts';
 import type { World } from './world.ts';
 
 type V3 = readonly [number, number, number];
 const M4 = THREE.Matrix4;
 /** Someone sitting down, facing -z. The shirt takes the instance colour. */
-function sitter(m: Mesher, seat: number, lid: string | null) {
+function sitter(m: Mesher, seat: number) {
   const skin = '#a5745a',
     jeans = '#2f3a4a';
   m.use(L.NONE, 0.75);
@@ -49,10 +52,10 @@ function sitter(m: Mesher, seat: number, lid: string | null) {
     m.geometry(g, () => k);
   };
   blob(0, seat + 0.71, -0.015, 0.088, 0.115, 0.1, skin);
-  if (lid) blob(0, seat + 0.755, 0.01, 0.125, 0.115, 0.145, lid);
-  else blob(0, seat + 0.755, 0.022, 0.098, 0.095, 0.108, '#2a1c14');
+  blob(0, seat + 0.755, 0.022, 0.098, 0.095, 0.108, '#2a1c14');
 }
 
+const UP = new THREE.Vector3(0, 1, 0);
 /** Something with words on it, which can be repainted when the headline says that everything is AI now. */
 interface Plate {
   m: THREE.ShaderMaterial;
@@ -69,8 +72,13 @@ export class Stage {
   readonly near: { o: THREE.Object3D; s0: number; s1: number }[] = [];
   readonly plates: Plate[] = [];
   build: Generator | null = null;
-  scoot?: THREE.InstancedMesh;
-  bags?: THREE.InstancedMesh;
+  /** The Dashers: scooters, riders, what is printed on the bags, shadows. */ readonly fleet: THREE.InstancedMesh[] =
+    [];
+  /** How far each of them is ducking. */ bent?: THREE.InstancedBufferAttribute;
+  rode = 0;
+  /** One stand-in per Dasher that is up and riding, in its place and pose. The camera follows each through the picture, or what is printed on the bag would smear. */
+  readonly carts: THREE.Object3D[] = [];
+  readonly tables: THREE.Group[] = [];
   extra?: Reddit | Interview | Batch | SeriesA | Ipo;
   readonly level: Level;
   constructor(level: Level, c: Course) {
@@ -197,11 +205,16 @@ export class Startup {
     for (const q of this.stages.values()) q.root.visible = q === st;
     this.on = st;
     this.dress(news === 'ai');
-    for (const o of [st.scoot, st.bags])
-      if (o) o.count = Math.min(o.instanceMatrix.count, this.t.moving.filter((c) => c.scooter).length);
-    shared.uSnow.value = news === 'winter' ? 1 : 0;
+    for (const o of st.fleet) o.count = Math.min(o.instanceMatrix.count, this.t.moving.filter((c) => c.scooter).length);
+    this.winter(news === 'winter');
     setNight(!!st.course.night);
     return was !== st;
+  }
+  /** Snow on everything, snow cloud overhead, and the air itself pale with it. */
+  private winter(on: boolean) {
+    shared.uSnow.value = on ? 1 : 0;
+    shared.uFogA.value.set(...((on ? [0.62, 0.665, 0.72] : [0.5, 0.56, 0.63]) as [number, number, number]));
+    shared.uFogB.value.set(...((on ? [0.95, 0.62, 0.34] : [2.6, 1.62, 0.78]) as [number, number, number]));
   }
   ready(l: Level) {
     return !this.stage(l).build;
@@ -277,7 +290,14 @@ export class Startup {
   }
   add<T extends THREE.Object3D>(o: T, name: string, s0: number, s1: number, lively = false) {
     o.name = name;
-    if (lively) o.userData.lively = true;
+    if (lively) {
+      o.userData.lively = true;
+      o.traverse((q) => {
+        // snow does not stay on things that move
+        const u = ((q as THREE.Mesh).material as THREE.ShaderMaterial | undefined)?.uniforms;
+        if (u?.uBare) u.uBare.value = 1;
+      });
+    }
     (this.into === this.base ? this.w.root : this.into.root).add(o);
     this.into.near.push({ o, s0, s1 });
     return o;
@@ -333,21 +353,18 @@ export class Startup {
       map.polygonOffset = true;
       map.polygonOffsetFactor = map.polygonOffsetUnits = -4;
     }
-    return this.add(
-      new THREE.Mesh(
-        m.build(),
-        map instanceof THREE.ShaderMaterial
-          ? map
-          : lit === 'vinyl'
-            ? mat({ map, vinyl: true, offset: -4 })
-            : lit
-              ? flatMat({ map, brand: true, offset: -4 })
-              : mat({ map, offset: -4 }),
-      ),
-      name,
-      s,
-      s + len,
+    const o = new THREE.Mesh(
+      m.build(),
+      map instanceof THREE.ShaderMaterial
+        ? map
+        : lit === 'vinyl'
+          ? mat({ map, vinyl: true, offset: -4 })
+          : lit
+            ? flatMat({ map, brand: true, offset: -4 })
+            : mat({ map, offset: -4 }),
     );
+    if (o.material.uniforms.uBare) o.material.uniforms.uBare.value = 1; // kept swept: you have to see it to ride over it
+    return this.add(o, name, s, s + len);
   }
 
   // ---------- the bridge over the freeway ----------
@@ -925,71 +942,102 @@ export class Startup {
 
   // ---------- DoorDash: a swarm of riders ----------
   *scooters(): Generator {
-    const m = new Mesher(),
-      red = '#d92a12',
-      dark = '#1c1e21';
-    m.use(L.NONE, 0.35);
-    for (const z of [-0.64, 0.56]) {
-      m.tube([-0.06, 0.23, z], [0.06, 0.23, z], 0.23, 0.23, dark, 14);
-      m.tube([-0.065, 0.23, z], [0.065, 0.23, z], 0.12, 0.12, '#a9adb0', 10);
-    }
-    m.box(0, 0.3, -0.05, 0.34, 0.09, 0.75, '#e9e6de');
-    m.box(0, 0.62, -0.46, 0.42, 0.6, 0.09, '#e9e6de', [0.8, 1], [0, 0.1]);
-    m.box(0, 0.52, 0.42, 0.34, 0.36, 0.66, '#e9e6de', [0.86, 0.95]);
-    m.use(L.NONE, 0.7);
-    m.box(0, 0.73, 0.32, 0.3, 0.09, 0.6, dark);
-    m.use(L.NONE, 0.3, 0.6);
-    m.tube([0, 0.9, -0.38], [0, 1.06, -0.32], 0.03, 0.03, '#999d9f', 6, false);
-    m.tube([-0.3, 1.06, -0.3], [0.3, 1.06, -0.3], 0.022, 0.022, dark, 6);
-    m.use(L.NONE, 0.1);
-    m.box(0, 0.82, -0.5, 0.17, 0.13, 0.06, '#fff4d2');
-    m.tube([0, 0.25, -0.64], [0, 0.6, -0.5], 0.035, 0.035, '#8b8f92', 6, false);
-    m.use(L.NONE, 0.6);
-    m.box(0, 1.08, 0.72, 0.62, 0.6, 0.56, red);
-    m.use(L.NONE, 0.8);
-    m.box(0, 1.39, 0.72, 0.64, 0.04, 0.58, scaleC(red, 0.7));
-    m.use(L.NONE, 0.12);
-    m.box(0, 0.62, 0.77, 0.2, 0.08, 0.04, '#8c1008');
-    yield;
-    sitter(m, 0.79, '#f2efe8');
-    yield;
-    const n = course(this.w.hill.meta, { level: this.into.level, news: 'rush', seed: 1 }).moving.filter(
+    const st = this.into,
+      n = course(this.w.hill.meta, { level: st.level, news: 'rush', seed: 1 }).moving.filter(
         (c) => c.scooter,
       ).length /* room for a lunch rush */,
-      o = (this.into.scoot = new THREE.InstancedMesh(m.build(), mat(), n));
-    o.frustumCulled = false;
-    const coats = ['#c22a18', '#b32415', '#d63a20', '#a81f12'];
-    for (let i = 0; i < n; i++) o.setColorAt(i, this.c.set(coats[i % 4]));
-    this.add(o, 'scooters', 420, 740, true);
-    const q = new Mesher().use(L.NONE, 0.6),
-      z = 0.72 + 0.29,
-      x = 0.32,
-      y0 = 0.8,
-      y1 = 1.36,
+      put = (g: THREE.BufferGeometry, m: THREE.Material, name: string, tints?: string[]) => {
+        const o = new THREE.InstancedMesh(g, m, n);
+        o.frustumCulled = false;
+        if (tints) for (let i = 0; i < n; i++) o.setColorAt(i, this.c.set(tints[i % tints.length]));
+        st.fleet.push(this.add(o, name, 420, 740, true));
+        return o;
+      };
+    put(moped(), mat({ travels: true }), 'scooters', [
+      '#e6e3da',
+      '#1b1d21',
+      '#7d9f9a',
+      '#e6e3da',
+      '#8d1c15',
+      '#4c5a66',
+      '#cdb98f',
+    ]);
+    yield;
+    const g = courier(n);
+    yield;
+    put(g, mat({ skin: true, poses: true, print: bare, travels: true }), 'riders', [
+      '#b3261a',
+      '#24272c',
+      '#a81f12',
+      '#c23222',
+      '#39424f',
+    ]);
+    // The mark on the back and both sides of the bag, printed on the cloth so the light falls on it like the rest.
+    const q = new Mesher().use(L.NONE, 0.72),
+      { y0, y1, z0, z1 } = BAG,
+      w = BAG.w,
+      x = w + 0.004,
+      z = z1 + 0.004,
       uv = [0, 0, 1, 0, 1, 1, 0, 1];
-    q.quad([-0.3, y0, z], [0.3, y0, z], [0.3, y1, z], [-0.3, y1, z], '#fff', uv);
-    q.quad([x, y0, z], [x, y0, z - 0.56], [x, y1, z - 0.56], [x, y1, z], '#fff', uv);
-    q.quad([-x, y0, z - 0.56], [-x, y0, z], [-x, y1, z], [-x, y1, z - 0.56], '#fff', uv);
-    const g = q.build(),
-      b = (this.into.bags = new THREE.InstancedMesh(
-        g,
-        flatMat({
-          map: art(256, 256, (c, w, h) => {
-            c.fillStyle = '#ff3008';
-            c.fillRect(0, 0, w, h);
-            mark(c, 'doordash', w / 2, h * 0.42, 190, '#ffffff');
-            say(c, 'DOORDASH', w / 2, h * 0.8, 44, '#ffffff', 230);
-          }),
-          brand: true,
+    q.quad([-w, y0, z], [w, y0, z], [w, y1, z], [-w, y1, z], '#fff', uv);
+    q.quad([x, y0, z1], [x, y0, z0], [x, y1, z0], [x, y1, z1], '#fff', uv);
+    q.quad([-x, y0, z0], [-x, y0, z1], [-x, y1, z1], [-x, y1, z0], '#fff', uv);
+    put(
+      q.build(),
+      mat({
+        map: art(384, 342, (c, w, h) => {
+          c.fillStyle = '#ff3008';
+          c.fillRect(0, 0, w, h);
+          mark(c, 'doordash', w / 2, h * 0.42, 270, '#ffffff');
+          say(c, 'DOORDASH', w / 2, h * 0.82, 62, '#ffffff', 330);
         }),
-        n,
-      ));
-    b.frustumCulled = false;
-    this.add(b, 'bags', 420, 740, true);
-    this.ride(0, this.into);
+        vinyl: true,
+        travels: true,
+      }),
+      'bags',
+    );
+    const sh = new THREE.BufferGeometry();
+    sh.setAttribute('position', new THREE.Float32BufferAttribute([-1, 0, 0, 1, 0, 0, 1, 1, 0, -1, 1, 0], 3));
+    sh.setIndex([0, 1, 2, 0, 2, 3, 0, 2, 1, 0, 3, 2]);
+    sh.setAttribute('aD', (st.bent = g.getAttribute('aD') as THREE.InstancedBufferAttribute));
+    put(sh, shadeMat(), 'scooter-shade').renderOrder = 1;
+    this.ride(0, st);
+  }
+  /** Coins that you clipped, and when: they spin on the spot like any coin that is flicked. */
+  private spun: { i: number; t: number; way: number }[] = [];
+  spin(i: number, t: number, way: number) {
+    this.spun.push({ i, t, way });
+  }
+  /** The coin that somebody has knocked over, if there is one. */
+  tossed: { id: number; at: Float32Array; back: number } | null = null;
+  /** Where a coin hangs, and which way it faces. */
+  private coinPose(i: number, time: number, q: THREE.Quaternion, p: THREE.Vector3) {
+    const c = this.S.coins[i],
+      F = this.t.course.frozen,
+      a = this.t.at(c.s);
+    let turn = F ? 0.3 - i * 0.25 : Math.sin(time * 1.5 + i * 2) * 0.62;
+    for (const s of this.spun)
+      if (s.i === i && time > s.t) turn += s.way * Math.PI * 8 * (1 - Math.exp(-1.1 * (time - s.t)));
+    p.set(a.x - a.tz * c.d, a.y + c.r + coinAt(c, time, F) + 0.05, a.z + a.tx * c.d);
+    return q.setFromAxisAngle(UP, Math.atan2(-a.tx, -a.tz) + turn);
+  }
+  /** The coin nearest to `s`, as something to crash into. */
+  coinHit(s: number, time: number): CoinHit {
+    const C = this.S.coins,
+      id = C.reduce((b, c, i) => (Math.abs(c.s - s) < Math.abs(C[b].s - s) ? i : b), 0),
+      c = C[id],
+      F = this.t.course.frozen,
+      q = this.coinPose(id, time, this.q, this.p),
+      p = this.p;
+    return {
+      id,
+      at: [p.x, p.y, p.z, q.x, q.y, q.z, q.w],
+      r: c.r,
+      vy: (coinAt(c, time, F) - coinAt(c, time - 1 / 60, F)) * 60,
+    };
   }
   /** The rider overhead, if there is one: everyone below ducks. */
-  over: { s: number; d: number } | null = null;
+  over: { s: number; d: number; v: number } | null = null;
   /** What you rode into, and when. */
   down: { i: number; t: number } | null = null;
   private size = new THREE.Vector3(1, 1, 1);
@@ -997,45 +1045,63 @@ export class Startup {
   knock(i: number, t: number) {
     this.down = { i, t };
   }
+  /** Dashers on the street right now, for the camera to follow. */
+  get carts(): readonly THREE.Object3D[] {
+    return this.on.fleet[0]?.visible ? this.on.carts : [];
+  }
   ride(time: number, st = this.on) {
     const t = this.t,
-      o = st.scoot,
-      b = st.bags;
-    if (!o || !b) return;
+      F = st.fleet,
+      low = st.bent;
+    if (!low || F.length < 4) return;
+    const dt = Math.abs(time - st.rode),
+      ease = (v: number, to: number) => (dt > 0.4 ? to : v + (to - v) * (1 - Math.exp(-dt / (to > v ? 0.085 : 0.3))));
+    st.rode = time;
+    while (st.carts.length < F[0].count) st.carts.push(new THREE.Object3D());
+    st.carts.length = F[0].count;
     let k = 0;
     t.moving.forEach((c, i) => {
-      if (!c.scooter || k >= o.instanceMatrix.count) return;
+      if (!c.scooter || k >= F[0].instanceMatrix.count) return;
       const hit = this.down?.i === i && time > this.down.t ? time - this.down.t : 0,
-        when = time - hit;
-      time = when;
-      const s = t.carAt(c, time) + (hit ? 2.6 * (1 - Math.exp(-hit * 2.2)) : 0),
-        d = t.carD(c, time),
-        dd = (t.carD(c, time + 0.1) - d) / 0.1,
+        when = time - hit,
+        s = t.carAt(c, when) + (hit ? 2.6 * (1 - Math.exp(-hit * 2.2)) : 0),
+        d = t.carD(c, when),
+        dd = (t.carD(c, when + 0.1) - d) / 0.1,
         a = t.at(s),
         fwd = c.v > 0 ? 1 : -1,
-        near =
-          this.over && Math.abs(this.over.d - d) < 1.3
-            ? 1 - 0.32 * Math.max(0, Math.min(1, 1.6 - Math.abs(this.over.s - s) / 3.4))
-            : 1,
         yaw = Math.atan2(-a.tx * fwd, -a.tz * fwd) - Math.atan2(dd * fwd, 4.5) * 1.0,
-        sway = Math.atan2((t.carD(c, time + 0.25) - 2 * d + t.carD(c, time - 0.25)) / 0.0625, 9.8) * fwd;
+        sway = Math.atan2((t.carD(c, when + 0.25) - 2 * d + t.carD(c, when - 0.25)) / 0.0625, 9.8) * fwd;
+      // Somebody on a bike is coming over. Chest on the bars, head down, and up again once the wheels have gone by.
+      const o = this.over,
+        gap = o ? (s - o.s) / Math.max(3, o.v - c.v) : 9,
+        bend = ease(low.getX(k), hit ? 0.3 : o && Math.abs(o.d - d) < 1.7 && gap < 0.95 && gap > -0.3 ? 1 : 0);
+      low.setX(k, bend);
       this.m.compose(
-        this.p.set(a.x - a.tz * d, a.y + 0.02 + 0.24 * (1 - Math.exp(-hit * 7)), a.z + a.tx * d),
+        this.p.set(
+          a.x - a.tz * d,
+          a.y + 0.02 + 0.2 * (1 - Math.exp(-hit * 7)) + (hit ? 0 : 0.004 * Math.sin(when * 23 + i)),
+          a.z + a.tx * d,
+        ),
         this.q.setFromEuler(
           this.e.set(
             Math.atan(t.grade(s)) * fwd,
             yaw + 2.4 * (1 - Math.exp(-hit * 2)),
-            -sway * (hit ? 0 : 1) + 1.42 * (1 - Math.exp(-hit * 7)),
+            (hit ? 0 : -sway + 0.035 * bend * Math.sin(when * 8 + i)) + 1.42 * (1 - Math.exp(-hit * 7)),
             'YXZ',
           ),
         ),
-        this.size.set(1, near, 1),
+        this.size.set(1, 1, 1),
       );
-      o.setMatrixAt(k, this.m);
-      b.setMatrixAt(k++, this.m);
-      time = when + hit;
+      for (const f of F) f.setMatrixAt(k, this.m);
+      if (k < st.carts.length) {
+        st.carts[k].position.copy(this.p);
+        st.carts[k].matrixWorld.copy(this.m);
+      }
+      if (hit) F[3].setMatrixAt(k, this.m.makeScale(0, 0, 0)); // the shadow is worked out for one that stands up
+      k++;
     });
-    o.instanceMatrix.needsUpdate = b.instanceMatrix.needsUpdate = true;
+    low.needsUpdate = true;
+    for (const f of F) f.instanceMatrix.needsUpdate = true;
   }
 
   // ---------- the office ----------
@@ -1402,7 +1468,7 @@ export class Startup {
       g.box(0, 0.72, 0.27, 0.46, 0.5, 0.05, '#23262a');
       for (const x of [-0.19, 0.19])
         for (const z of [-0.14, 0.22]) g.tube([x, 0, z], [x, 0.44, z], 0.016, 0.016, '#8c9092', 5, false);
-      sitter(g, 0.5, null);
+      sitter(g, 0.5);
       const n = 14,
         o = new THREE.InstancedMesh(g.build(), mat(), n),
         vest = ['#3c4652', '#5a6470', '#2c3a55', '#7b6f63', '#46524a', '#8a8f96'];
@@ -1539,7 +1605,7 @@ export class Startup {
       S = this.S,
       [a, b] = S.hall,
       m = new Mesher(),
-      screens = new Mesher(),
+      glow = flatMat({ color: '#f2f2f2' }),
       people: [number, number, number, number][] = [],
       hall = this.hall,
       floor = (z: number) => t.at(a - z).y - t.at(a).y,
@@ -1549,21 +1615,28 @@ export class Startup {
     // Office hours: a founder and a partner at a high table, right in your way.
     for (const d of S.desks) {
       const z = a - d.s,
-        y = floor(z);
-      m.use(L.NONE, 0.4);
-      m.box(d.d, y + 1.06, z, 1.7, 0.06, 0.8, '#f4f1ea');
-      m.box(d.d, y + 1.0, z, 1.72, 0.06, 0.82, ORANGE);
-      m.use(L.NONE, 0.35, 0.6);
-      m.tube([d.d, y, z], [d.d, y + 1, z], 0.06, 0.05, '#3b3f43', 8, false);
-      m.box(d.d, y + 0.03, z, 0.8, 0.05, 0.6, '#3b3f43');
-      m.box(d.d - 0.25, y + 1.1, z, 0.34, 0.02, 0.24, '#b9bdc0');
-      m.box(d.d - 0.08, y + 1.21, z, 0.02, 0.22, 0.24, '#b9bdc0');
-      screens.at(hall);
-      screens.box(d.d - 0.095, y + 1.21, z, 0.012, 0.2, 0.22, '#ffe2c8');
+        y = floor(z),
+        // Each on its own, turning about the far edge of its foot: they go over if you ride into them.
+        k = new Mesher(),
+        screens = new Mesher(),
+        g = new THREE.Group();
+      k.use(L.NONE, 0.4);
+      k.box(0, 1.06, 0.3, 1.7, 0.06, 0.8, '#f4f1ea');
+      k.box(0, 1.0, 0.3, 1.72, 0.06, 0.82, ORANGE);
+      k.use(L.NONE, 0.35, 0.6);
+      k.tube([0, 0, 0.3], [0, 1, 0.3], 0.06, 0.05, '#3b3f43', 8, false);
+      k.box(0, 0.03, 0.3, 0.8, 0.05, 0.6, '#3b3f43');
+      k.box(-0.25, 1.1, 0.3, 0.34, 0.02, 0.24, '#b9bdc0');
+      k.box(-0.08, 1.21, 0.3, 0.02, 0.22, 0.24, '#b9bdc0');
+      screens.box(-0.095, 1.21, 0.3, 0.012, 0.2, 0.22, '#ffe2c8');
+      g.add(cast(new THREE.Mesh(k.build(), mat())), new THREE.Mesh(screens.build(), glow));
+      g.applyMatrix4(hall.clone().multiply(new M4().makeTranslation(d.d, y, z - 0.3)));
+      g.userData.home = g.position.clone();
+      g.userData.q = g.quaternion.clone();
+      this.into.tables.push(this.add(g, 'desk', a, b, true));
       people.push([d.d - 0.98, y, z, 0], [d.d + 0.98, y, z, Math.PI]);
     }
     if (people.length) {
-      this.add(new THREE.Mesh(screens.build(), flatMat({ color: '#f2f2f2' })), 'desk-screens', a, b);
       this.seat(people, 'guests');
     }
     yield;
@@ -1591,10 +1664,10 @@ export class Startup {
   /** The investors hold up their marks. */
   judge(mark: number, time: number) {
     if (this.marksAt < 0) this.marksAt = time;
-    if (mark === this.marks) return;
+    if (mark && mark === this.marks) return;
     this.marks = mark;
     this.paddles.forEach((p, i) => {
-      const v = Math.max(1, Math.min(10, mark + [0, -1, 0, 1, -1, 0, 1][i % 7])),
+      const v = mark ? Math.max(1, Math.min(10, mark + [0, -1, 0, 1, -1, 0, 1][i % 7])) : 0,
         g = p.g;
       g.clearRect(0, 0, 128, 128);
       g.fillStyle = v >= 8 ? ORANGE : '#fbf9f4';
@@ -1609,6 +1682,8 @@ export class Startup {
   reset(name = '') {
     this.on.extra?.reset(name);
     this.down = null;
+    this.spun = [];
+    this.tossed = null;
     this.over = null;
     this.bounced = -9;
     this.boxed = -1;
@@ -1620,8 +1695,7 @@ export class Startup {
   update(s: number, time: number) {
     shared.uRoomK.value = s > this.S.hall[0] - 200 ? 0.95 : 0;
     shared.uFog.value =
-      (this.t.course.fog ?? 0) *
-      this.thin *
+      Math.max((this.t.course.fog ?? 0) * this.thin, shared.uSnow.value * (this.t.course.night ? 0.0016 : 0.0042)) *
       (1 - 0.62 * THREE.MathUtils.smoothstep(s, this.S.hall[0] - 8, this.S.hall[0] + 14)); // they keep the doors shut
     const dt = Math.max(0, Math.min(0.05, time - this.last));
     this.last = time;
@@ -1649,12 +1723,28 @@ export class Startup {
     S.coins.forEach((c, i) => {
       const g = this.coins[i];
       if (!g?.visible) return;
-      const a = t.at(c.s),
-        h = coinAt(c, time, F);
-      g.position.set(a.x - a.tz * c.d, a.y + c.r + h + 0.05, a.z + a.tx * c.d);
-      g.rotation.set(0, Math.atan2(-a.tx, -a.tz) + (F ? 0.3 - i * 0.25 : Math.sin(time * 1.5 + i * 2) * 0.62), 0);
+      let h = coinAt(c, time, F);
+      this.coinPose(i, time, g.quaternion, g.position);
+      const d = this.discs[i],
+        o = this.tossed?.id === i ? this.tossed : null;
+      if (o) {
+        this.p.set(o.at[0], o.at[1], o.at[2]);
+        this.q.set(o.at[3], o.at[4], o.at[5], o.at[6]).normalize();
+        g.position.lerpVectors(this.p, g.position, o.back);
+        g.quaternion.slerpQuaternions(this.q, g.quaternion, o.back);
+        // Its shadow goes with it, and is as wide as the coin once that lies flat.
+        const home = (d.userData.home ??= d.position.clone()) as THREE.Vector3,
+          l = t.locate(g.position.x, g.position.z, c.s),
+          flat = Math.abs(this.p.set(0, 0, 1).applyQuaternion(g.quaternion).y);
+        d.position.set(g.position.x, home.y + t.height(l.s, l.d) - t.height(c.s, c.d), g.position.z);
+        d.scale.set(1, 1, 1 + flat * ((c.r * 2.3) / 1.7 - 1));
+        d.userData.k = -1;
+        d.updateMatrixWorld();
+        g.updateMatrixWorld();
+        return;
+      }
       g.updateMatrixWorld();
-      const d = this.discs[i];
+      if (d.userData.k === -1) d.position.copy(d.userData.home as THREE.Vector3);
       const k = 1 - h * 0.12;
       if (d.userData.k !== k) {
         d.userData.k = k;
@@ -1662,7 +1752,24 @@ export class Startup {
         d.updateMatrixWorld();
       }
     });
-    if (this.on.scoot?.visible) this.ride(time);
+    this.on.tables.forEach((g, i) => {
+      // Over it goes, rocks once, and slides a little way on its edge.
+      const u = this.down?.i === DESK + i && time > this.down.t ? time - this.down.t : 0,
+        fall = Math.min(1, (u / 0.42) ** 1.6),
+        after = Math.max(0, u - 0.42),
+        th = (Math.PI / 2) * (fall - 0.09 * Math.exp(-after * 5) * Math.abs(Math.sin(after * 11)));
+      if (!u && !g.userData.moved) return;
+      g.userData.moved = u > 0;
+      g.quaternion
+        .copy(g.userData.q as THREE.Quaternion)
+        .multiply(this.q.setFromEuler(this.e.set(-th, 0.12 * fall, 0)));
+      g.position
+        .set(0, 0, -0.7 * (1 - Math.exp(-u * 3)))
+        .applyQuaternion(g.userData.q as THREE.Quaternion)
+        .add(g.userData.home as THREE.Vector3);
+      g.updateMatrixWorld();
+    });
+    if (this.on.fleet[0]?.visible) this.ride(time);
     this.on.extra?.update(s, time);
     if (this.cars?.visible) this.drive(time);
     const b = this.bed;

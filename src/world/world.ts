@@ -14,6 +14,7 @@ import { crowd } from '../rider.ts';
 import { Block } from './houses.ts';
 import { beds, grass, trees, type Thin } from './plants.ts';
 import { carGeometry } from './cars.ts';
+import { Hazards } from './hazards.ts';
 import { fixtures } from './props.ts';
 
 type V3 = readonly [number, number, number];
@@ -121,6 +122,7 @@ export class World {
           () => yc.front(),
           () => yc.raise(this.track.draw.level),
           slice(trees(this.hill, this.root, true)),
+          () => this.trunks(),
           slice(this.houses(105, 200)),
           slice(this.cars()),
           slice(this.street()),
@@ -700,12 +702,16 @@ export class World {
       l.forEach((c, i) => {
         this.pitch(c.s, c.d, this.heading(c.s) + (c.d < 0 ? Math.PI : 0), o, i, c.d < 0 ? -1 : 1);
         o.setColorAt(i, this.C.set(CARS[c.look % CARS.length]));
+        const m = new THREE.Matrix4();
+        o.getMatrixAt(i, m);
+        this.kerb[t.parked.indexOf(c)] = { o, i, m, kind: Number(k[0]) };
       });
       o.computeBoundingSphere();
       cast(o);
       const s = Number(k.split(',')[1]) * 45;
       this.chunks.push({ s0: s, s1: s + 45, o, near: o.geometry, far: lite[Number(k[0])] });
     }
+    this.root.add(this.hazards.o);
     if (this.yc) return;
     this.moving = this.inst(kinds[0], m, t.moving.length, 'traffic');
     this.movingHi = this.inst(kinds[1], m, t.moving.length, 'traffic-tall');
@@ -1020,6 +1026,48 @@ export class World {
     o.name = 'bay';
     this.root.add(o);
   }
+  /** Street trees are solid to whoever comes flying at them. */
+  private trunks() {
+    const t = this.hill.i16('trees'),
+      T = this.track,
+      tilt = this.hill.meta.tilt ?? -0.17;
+    for (let i = 0; i < t.length; i += 4) {
+      const x = t[i] / 20,
+        z = t[i + 2] / 20;
+      if (Math.abs(z - x * tilt) > 16) continue;
+      const l = T.locateGlobal(x, z);
+      if (Math.abs(l.d) < l.hw + this.hill.meta.walk + 0.3 && l.s > T.start - 5 && l.s < T.finish + 30)
+        T.fixed.push({ s: l.s, d: l.d, hs: 0.14, hd: 0.14, h: 2.4 });
+    }
+  }
+  /** Someone has hit this parked car: it rocks on its springs, and if you hit it hard enough the alarm goes off. */
+  rock(id: number, k: number, time: number, side = 1, alarm = false) {
+    if (this.rocked.length < 12 && this.kerb[id]) this.rocked.push({ id, k, t: time, side, alarm });
+  }
+  settle() {
+    for (const r of this.rocked) r.k = 0;
+    this.sway(0);
+    this.rocked = [];
+  }
+  private rocked: { id: number; k: number; t: number; side: number; alarm: boolean }[] = [];
+  private kerb: { o: THREE.InstancedMesh; i: number; m: THREE.Matrix4; kind: number }[] = [];
+  /** The one car whose alarm is going. */
+  readonly hazards = new Hazards();
+  private sway(time: number) {
+    if (!this.rocked.length) return;
+    this.hazards.off();
+    for (const r of this.rocked) {
+      const c = this.kerb[r.id],
+        u = time - r.t,
+        on = u > 0 && u < 4,
+        e = on ? r.k * Math.exp(-1.9 * u) : 0;
+      this.Q.setFromEuler(new THREE.Euler(0.018 * e * Math.sin(u * 14), 0, r.side * 0.075 * e * Math.sin(u * 10.5)));
+      this.M.compose(this.P.set(0, -0.045 * e * Math.sin(u * 13), 0), this.Q, this.S.set(1, 1, 1)).premultiply(c.m);
+      c.o.setMatrixAt(c.i, this.M);
+      c.o.instanceMatrix.needsUpdate = true;
+      if (r.alarm && r.k > 0) this.hazards.show(c.kind, this.M, u);
+    }
+  }
   /** Tourists by the flower beds, neighbours on the pavement, a small crowd at the finish. */
   private people() {
     const t = this.track,
@@ -1066,6 +1114,7 @@ export class World {
         const p = t.point(s, d),
           b = t.at(s),
           h = 0.94 + r() * 0.1;
+        t.fixed.push({ s, d, hs: 0.17, hd: 0.17, h: 1.6 });
         o.setMatrixAt(
           i,
           this.M.compose(
@@ -1095,6 +1144,7 @@ export class World {
       else for (const k of c.o.children) if (k.userData.trim) k.visible = gap < this.reach;
     }
     shared.uTime.value = time;
+    this.sway(time);
     this.yc?.update(s, time);
     if (this.movingHi) this.traffic(time);
     if (this.cable) this.cableAt(time);

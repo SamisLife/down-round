@@ -91,6 +91,7 @@ export type Why =
   | 'car'
   | 'wall'
   | 'pole'
+  | 'tree'
   | 'desk'
   | 'coin'
   | 'investors'
@@ -946,7 +947,7 @@ export class Sim {
             this.shift((a / far) * (0.5 - far), (b / far) * (0.5 - far));
             const into = this.touch(a / far, b / far, 0, 0.2, 0.2, Math.sign(b) || -Math.sign(p.d));
             if (into > 6 && this.grace <= 0) {
-              this.wipeout('pole');
+              this.wipeout(p.tree ? 'tree' : 'pole');
               break;
             }
             if (into > 0.6) this.events.push('bump');

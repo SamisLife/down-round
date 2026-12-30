@@ -85,3 +85,38 @@ test('names are cleaned', () => {
   assert.equal(cleanName({}), 'Rider');
   assert.equal(cleanName('a'.repeat(99)).length, 18);
 });
+test('a tree is not a pole: whatever thin thing you ride into, the email is about that', () => {
+  const t = track(),
+    ride = (tree: boolean) => {
+      const p = t.posts.filter((q) => !!q.tree === tree && q.s > t.start + 30 && q.s < t.finish - 30)[0],
+        s = new Sim(t),
+        a = t.at(p.s - 3),
+        side = p.d;
+      s.x = a.x - a.tz * side;
+      s.z = a.z + a.tx * side;
+      s.yaw = s.travel = Math.atan2(a.tz, a.tx);
+      s.v = 12;
+      s.loc = t.locateGlobal(s.x, s.z);
+      s.y = t.height(s.loc.s, s.loc.d);
+      (s as unknown as { grace: number }).grace = 0;
+      for (let i = 0; i < 60 && !s.crash; i++) s.step({ steer: 0, tuck: false, brake: false, slide: false });
+      return s.why;
+    };
+  assert.ok(t.posts.some((p) => p.tree) && t.posts.some((p) => !p.tree));
+  assert.equal(ride(true), 'tree');
+  assert.equal(ride(false), 'pole');
+});
+test('a car alarm flashes and honks to one beat, and gives up in the end', async () => {
+  const { flasher } = await import('../src/world/hazards.ts');
+  let flips = 0,
+    was = false;
+  for (let u = 0; u < 20; u += 1 / 60) {
+    const f = flasher(u);
+    assert.ok(f.lit >= 0 && f.lit <= 1);
+    if (f.on !== was) flips++;
+    was = f.on;
+    if (u < 0.29 || u > 12) assert.ok(!f.on && f.lit < 0.01, `quiet at ${u.toFixed(2)}`);
+  }
+  assert.ok(flips >= 20 && flips % 2 === 0, `${flips} switches`);
+  assert.ok(flasher(0.5).on && flasher(0.5).lit > 0.95 && !flasher(1).on && flasher(1.05).lit < 0.05);
+});

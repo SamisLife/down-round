@@ -1,6 +1,9 @@
 // What a fall looks like: a loose body thrown off by its own momentum, a bike that comes apart, a front wheel that keeps going.
 // Only for show: the run itself (time, place, getting up again) is decided in physics.ts. Every wreck is taped, so a replay shows the same one.
-import type { Loc, Track } from './track.ts';
+import { Body, PARTS, qrot, type Joints, type P3, type Part, type Xf } from './body.ts';
+import { hit, inside, spot, type Box, type Land } from './land.ts';
+export { Land } from './land.ts';
+export { PARTS, type Joints, type Part, type Xf } from './body.ts';
 
 const G = 9.81,
   SUB = 4,
@@ -8,141 +11,7 @@ const G = 9.81,
   TICK = 1 / 60;
 const clamp = (v: number, a: number, b: number) => Math.max(a, Math.min(b, v));
 
-// ---------- the ground, the walls and the cars ----------
-interface Box {
-  s: number;
-  d: number;
-  hs: number;
-  hd: number;
-  h: number;
-  vs: number;
-}
-/** The street around one point: a tilted plane, how far across it is, and where the wall stands. */
-interface Spot {
-  l: Loc;
-  x: number;
-  z: number;
-  y: number;
-  gx: number;
-  gz: number;
-  nx: number;
-  ny: number;
-  nz: number;
-  wall: number;
-}
-const spot = (): Spot => ({
-  l: { s: 0, d: 0, tx: 1, tz: 0, hw: 0 },
-  x: 0,
-  z: 0,
-  y: 0,
-  gx: 0,
-  gz: 0,
-  nx: 0,
-  ny: 1,
-  nz: 0,
-  wall: 9,
-});
-export class Land {
-  readonly track: Track;
-  constructor(track: Track) {
-    this.track = track;
-  }
-  look(x: number, z: number, hint: number, o: Spot) {
-    const t = this.track,
-      l = t.locate(x, z, hint, o.l),
-      y = t.height(l.s, l.d),
-      soft = (a: number, b: number) => clamp(Math.abs(a) < Math.abs(b) ? a : b, -0.8, 0.8); // the far side of a ramp is a drop, not a slope
-    const ys = soft((t.height(l.s + 0.2, l.d) - y) / 0.2, (y - t.height(l.s - 0.2, l.d)) / 0.2),
-      yd = clamp(soft((t.height(l.s, l.d + 0.1) - y) / 0.1, (y - t.height(l.s, l.d - 0.1)) / 0.1), -0.2, 0.2); // a kerb is too short to be a slope
-    o.x = x;
-    o.z = z;
-    o.y = y;
-    o.gx = ys * l.tx - yd * l.tz;
-    o.gz = ys * l.tz + yd * l.tx;
-    const n = Math.hypot(o.gx, 1, o.gz);
-    o.nx = -o.gx / n;
-    o.ny = 1 / n;
-    o.nz = -o.gz / n;
-    o.wall = t.edge(l.s) + (t.isCrooked(l.s) ? 1.3 : 0.25);
-    return o;
-  }
-  /** Everything solid within reach of `s` at time `t`. */
-  boxes(s: number, t: number): Box[] {
-    const T = this.track,
-      out: Box[] = [],
-      near = (q: number) => Math.abs(q - s) < 24;
-    for (const c of T.parked) if (near(c.s)) out.push({ s: c.s, d: c.d, hs: 2.2, hd: 0.9, h: 1.4, vs: 0 });
-    for (const c of T.moving) {
-      const q = T.carAt(c, t);
-      if (near(q))
-        out.push({
-          s: q,
-          d: T.carD(c, t),
-          hs: c.scooter ? 0.95 : c.cart ? 0.5 : 2.2,
-          hd: c.scooter ? 0.4 : c.cart ? 0.35 : 0.9,
-          h: c.cart ? 1.0 : 1.4,
-          vs: T.carV(c, t),
-        });
-    }
-    for (const c of T.course.startups?.desks ?? [])
-      if (near(c.s)) out.push({ s: c.s, d: c.d, hs: c.hs, hd: c.hd, h: c.h * 0.65, vs: 0 });
-    return out;
-  }
-}
-/** Is this ball inside a car, a desk or a wall? Leaves the way out in `hit`. */
-const hit = { nx: 0, ny: 0, nz: 0, deep: 0, vx: 0, vz: 0 };
-function inside(g: Spot, B: Box[], x: number, y: number, z: number, r: number, over = false) {
-  const l = g.l,
-    dx = x - g.x,
-    dz = z - g.z,
-    s = l.s + dx * l.tx + dz * l.tz,
-    d = l.d - dx * l.tz + dz * l.tx,
-    high = y - (g.y + g.gx * dx + g.gz * dz);
-  hit.vx = hit.vz = 0;
-  if (Math.abs(d) + r > g.wall) {
-    const q = -Math.sign(d);
-    hit.nx = -l.tz * q;
-    hit.ny = 0;
-    hit.nz = l.tx * q;
-    hit.deep = Math.abs(d) + r - g.wall;
-    return true;
-  }
-  for (const b of B) {
-    const ds = s - b.s,
-      dd = d - b.d,
-      a = b.hs + r - Math.abs(ds),
-      c = b.hd + r - Math.abs(dd),
-      top = b.h + r - high;
-    if (a <= 0 || c <= 0 || top <= 0) continue;
-    if (over && top > 1.15) continue;
-    hit.vx = l.tx * b.vs;
-    hit.vz = l.tz * b.vs;
-    if (over || (top < a && top < c)) {
-      hit.nx = g.nx;
-      hit.ny = g.ny;
-      hit.nz = g.nz;
-      hit.deep = top;
-    } else if (a < c) {
-      const q = Math.sign(ds) || -1;
-      hit.nx = l.tx * q;
-      hit.ny = 0;
-      hit.nz = l.tz * q;
-      hit.deep = a;
-    } else {
-      const q = Math.sign(dd) || 1;
-      hit.nx = -l.tz * q;
-      hit.ny = 0;
-      hit.nz = l.tx * q;
-      hit.deep = c;
-    }
-    return true;
-  }
-  return false;
-}
-
 // ---------- a hard piece: the frame, a wheel, a helmet, the handlebars ----------
-export type Xf = [x: number, y: number, z: number, qx: number, qy: number, qz: number, qw: number];
-type P3 = [number, number, number];
 /** Spin is kept as angular momentum, so a rolling wheel stays up, leans, steers into its lean and ends like a dropped coin, with nothing scripted. */
 class Hard {
   x: P3 = [0, 0, 0];
@@ -154,6 +23,8 @@ class Hard {
   g = spot();
   hint = 0;
   heard = 0;
+  /** Fastest any point of it has scraped along since last asked. */
+  skid = 0;
   readonly m: number;
   readonly I: P3;
   readonly c: P3;
@@ -218,7 +89,10 @@ class Hard {
   private spin() {
     this.w = this.ease(...this.L);
   }
-  private push(r: P3, jx: number, jy: number, jz: number) {
+  push(r: P3, p: P3, s: number) {
+    this.shove(r, p[0] * s, p[1] * s, p[2] * s);
+  }
+  private shove(r: P3, jx: number, jy: number, jz: number) {
     const v = this.v,
       L = this.L,
       m = this.m;
@@ -230,7 +104,10 @@ class Hard {
     L[2] += r[0] * jy - r[1] * jx;
     this.spin();
   }
-  private give(r: P3, x: number, y: number, z: number) {
+  give(r: P3, n: P3) {
+    return this.ease3(r, n[0], n[1], n[2]);
+  }
+  private ease3(r: P3, x: number, y: number, z: number) {
     const c = this.ease(r[1] * z - r[2] * y, r[2] * x - r[0] * z, r[0] * y - r[1] * x);
     return (
       1 / this.m + x * (c[1] * r[2] - c[2] * r[1]) + y * (c[2] * r[0] - c[0] * r[2]) + z * (c[0] * r[1] - c[1] * r[0])
@@ -250,8 +127,8 @@ class Hard {
     this.x[2] += nz * k;
     const vn = ux() * nx + uy() * ny + uz() * nz;
     if (vn >= 0) return 0;
-    const j = (-(1 + (vn < -0.7 ? this.e : 0)) * vn) / this.give(r, nx, ny, nz);
-    this.push(r, nx * j, ny * j, nz * j);
+    const j = (-(1 + (vn < -0.7 ? this.e : 0)) * vn) / this.ease3(r, nx, ny, nz);
+    this.shove(r, nx * j, ny * j, nz * j);
     let tx = ux(),
       ty = uy(),
       tz = uz();
@@ -260,12 +137,13 @@ class Hard {
     ty -= ny * n;
     tz -= nz * n;
     const t = Math.hypot(tx, ty, tz);
+    if (t > this.skid) this.skid = t;
     if (t > 1e-4) {
       tx /= t;
       ty /= t;
       tz /= t;
-      const f = Math.min(mu * j, t / this.give(r, tx, ty, tz));
-      this.push(r, -tx * f, -ty * f, -tz * f);
+      const f = Math.min(mu * j, t / this.ease3(r, tx, ty, tz));
+      this.shove(r, -tx * f, -ty * f, -tz * f);
     }
     return -vn;
   }
@@ -273,12 +151,11 @@ class Hard {
     land.look(this.x[0], this.x[2], this.hint, this.g);
     this.hint = this.g.l.s;
   }
-  step(B: Box[], W: Wreck) {
+  step(B: Box[], W: Wreck, h = H) {
     const x = this.x,
       v = this.v,
       L = this.L,
-      g = this.g,
-      h = H;
+      g = this.g;
     v[1] -= G * h;
     const drag = 1 - 0.05 * h;
     v[0] *= drag;
@@ -327,7 +204,14 @@ class Hard {
         }
     } else for (const p of this.pts) down(this.world(p));
     const R = this.r || (this.name === 'frame' ? 0.32 : 0.12);
-    if (inside(g, B, x[0], x[1], x[2], R * 0.9))
+    if (this.name === 'coin') {
+      // Too big to be a ball: its rim finds the parked cars.
+      for (const p of this.pts) {
+        const r = this.world(p);
+        if (inside(g, B, x[0] + r[0], x[1] + r[1], x[2] + r[2], 0.05) && !hit.soft)
+          hard = Math.max(hard, this.touch(r, hit.nx, hit.ny, hit.nz, hit.deep, hit.vx, hit.vz, 0.3));
+      }
+    } else if (inside(g, B, x[0], x[1], x[2], R * 0.9))
       hard = Math.max(
         hard,
         this.touch(
@@ -342,7 +226,22 @@ class Hard {
         ),
       );
     if (hard) v[1] = Math.min(v[1], this.r ? 2.7 : 3.2); // no more than a good bounce, whatever the spin was
-    if (hard > 1.3) W.hear(this.name, hard, x[0], x[1], x[2], this);
+    if (hard > (this.name === 'coin' ? 0.35 : 1.3)) W.hear(this.name, hard, x[0], x[1], x[2], this);
+  }
+  /** The bike gives way to the much heavier rider: it does not pass through them. */
+  yield(at: P3, v: P3, reach: number) {
+    const x = this.x,
+      d: P3 = [x[0] - at[0], x[1] - at[1], x[2] - at[2]],
+      l = Math.hypot(...d) || 1,
+      gap = reach - l;
+    if (gap <= 0) return;
+    const n = d.map((c) => c / l) as P3,
+      into = (this.v[0] - v[0]) * n[0] + (this.v[1] - v[1]) * n[1] + (this.v[2] - v[2]) * n[2],
+      k = Math.min(gap * 0.3, 0.03);
+    for (let i = 0; i < 3; i++) {
+      x[i] += n[i] * k;
+      if (into < 0) this.v[i] -= n[i] * into * 0.8;
+    }
   }
   out(o: Float32Array, at: number) {
     const c = this.world(this.c),
@@ -358,8 +257,85 @@ class Hard {
   }
 }
 
+/**
+ * The giant coin: hollow, gilded, and heavier than you. It is a disc and nothing else, so everything it does (tip over, land on you, spin
+ * down faster and faster like any coin on a table) is what a disc does.
+ */
+const COIN_M = 150,
+  HALF = 0.17;
+class Coin extends Hard {
+  readonly rad: number;
+  constructor(r: number) {
+    super(
+      'coin',
+      COIN_M,
+      [(COIN_M * r * r) / 4, (COIN_M * r * r) / 4, (COIN_M * r * r) / 2],
+      [0, 0, 0],
+      Array.from({ length: 24 }, (_, i) => {
+        const a = (i >> 1) * 0.5236;
+        return [Math.cos(a) * r, Math.sin(a) * r, i & 1 ? HALF : -HALF] as P3;
+      }),
+      0,
+      0.45,
+      0.3,
+    );
+    this.rad = r;
+  }
+  get axis(): P3 {
+    return [this.R[2], this.R[5], this.R[8]];
+  }
+  inside(at: P3, r: number, out: { n: P3; deep: number }) {
+    const n = this.axis,
+      d: P3 = [at[0] - this.x[0], at[1] - this.x[1], at[2] - this.x[2]],
+      z = d[0] * n[0] + d[1] * n[1] + d[2] * n[2];
+    if (Math.abs(z) > HALF + r) return false;
+    const e: P3 = [d[0] - n[0] * z, d[1] - n[1] * z, d[2] - n[2] * z],
+      far = Math.hypot(...e);
+    if (far > this.rad + r) return false;
+    const face = HALF + r - Math.abs(z),
+      rim = this.rad + r - far,
+      s = z < 0 ? -1 : 1;
+    if (far < this.rad || face < rim) {
+      out.n = [n[0] * s, n[1] * s, n[2] * s];
+      out.deep = face;
+    } else {
+      out.n = [e[0] / far, e[1] / far, e[2] / far];
+      out.deep = rim;
+    }
+    return true;
+  }
+  speed(r: P3): P3 {
+    const v = this.v,
+      w = this.w;
+    return [v[0] + w[1] * r[2] - w[2] * r[1], v[1] + w[2] * r[0] - w[0] * r[2], v[2] + w[0] * r[1] - w[1] * r[0]];
+  }
+  boss: Wreck | null = null;
+  done = false;
+  tick(h: number, B: Box[]) {
+    this.step(B, this.boss!, h);
+    // Air trapped underneath, and gilding on asphalt: it does not ring for ever.
+    const flat = Math.abs(this.R[5] * this.g.ny + this.R[2] * this.g.nx + this.R[8] * this.g.nz),
+      k = 1 - h * (flat > 0.9 ? 1.5 : 0.25);
+    for (let i = 0; i < 3; i++) this.L[i] *= k;
+  }
+  /** A piece of the bike runs into it. */
+  bump(h: Hard) {
+    const o = { n: [0, 0, 0] as P3, deep: 0 };
+    if (!this.inside(h.x, h.r ? 0.3 : 0.26, o)) return;
+    const r: P3 = [h.x[0] - this.x[0], h.x[1] - this.x[1], h.x[2] - this.x[2]],
+      u = this.speed(r),
+      into = (h.v[0] - u[0]) * o.n[0] + (h.v[1] - u[1]) * o.n[1] + (h.v[2] - u[2]) * o.n[2],
+      k = Math.min(o.deep * 0.6, 0.12);
+    for (let i = 0; i < 3; i++) h.x[i] += o.n[i] * k;
+    if (into >= 0) return;
+    const j = (-into * 1.3) / (1 / h.m + this.give(r, o.n));
+    for (let i = 0; i < 3; i++) h.v[i] += (o.n[i] * j) / h.m;
+    this.push(r, o.n, -j);
+  }
+}
+
 // ---------- the rider ----------
-/** Joints of the loose body, left before right. */
+/** Where the joints of the body are kept, left before right. The parts themselves (hips, chest, thighs …) come after the bike's. */
 export const HIP = 0,
   SHO = 2,
   NECK = 4,
@@ -369,11 +345,12 @@ export const HIP = 0,
   KNEE = 10,
   FOOT = 12,
   N = 14;
-const WEIGHT = [0.09, 0.09, 0.09, 0.09, 0.16, 0.2, 0.45, 0.45, 0.8, 0.8, 0.22, 0.22, 0.5, 0.5],
-  SIZE = [0.14, 0.14, 0.12, 0.12, 0.11, 0.14, 0.05, 0.05, 0.045, 0.045, 0.075, 0.075, 0.075, 0.075];
-export type Bit = 'frame' | 'front' | 'rear' | 'bars' | 'lid' | 'body';
+export type Bit = 'frame' | 'front' | 'rear' | 'bars' | 'lid' | 'body' | 'slide' | 'grind' | 'coin';
 export const BITS = ['frame', 'front', 'rear', 'bars', 'lid'] as const,
-  SIZE_OUT = N * 3 + BITS.length * 7;
+  BODY = N * 3 + BITS.length * 7,
+  /** The giant coin, if that is what you hit. */
+  COIN = BODY + PARTS.length * 7,
+  SIZE_OUT = COIN + 7;
 export interface Hit {
   t: number;
   what: Bit;
@@ -382,11 +359,20 @@ export interface Hit {
   y: number;
   z: number;
 }
+/** A coin taller than a door, on its way up or down: where it is, which way it faces (local z), how fast it moves up. */
+export interface CoinHit {
+  id: number;
+  at: Xf;
+  r: number;
+  vy: number;
+}
 export interface Start {
+  /** What you hit, where that matters. */ coin?: CoinHit | null;
+  /** The one of the moving things that you knocked over. */ down?: { i: number; t: number } | null;
   t: number;
   s: number;
-  pts: Float32Array;
-  rest: Float32Array;
+  /** Every part of the rider in the pose they fell from. */ bones: Record<Part, Xf>;
+  /** The standing figure's joints. */ joints: Joints;
   vel: P3;
   /** Which way the bike points. */ yaw: number;
   lean: number;
@@ -413,48 +399,74 @@ export class Wreck {
   readonly hits: Hit[] = [];
   readonly now = new Float32Array(SIZE_OUT);
   /** Seconds the rider keeps hold of the handlebars after they come away. */ readonly hold: number;
-  private p: Float64Array;
-  private v = new Float64Array(N * 3);
+  private body: Body;
+  private pins: [Part, P3][];
+  private p = new Float64Array(N * 3);
   private was = new Float64Array(N * 3);
-  private con: [a: number, b: number, lo: number, hi: number][] = [];
-  private g = Array.from({ length: N }, spot);
-  private hint: number;
   private land: Land;
+  private disc: Coin | null = null;
+  readonly coin: CoinHit | null;
+  /** When the coin came to rest, and what it came up: heads, tails, or neither. */
+  toss: { t: number; up: 'heads' | 'tails' | 'edge' } | null = null;
+  /** Both sides look the same, so nobody can argue. */
+  private call: 'heads' | 'tails' = 'heads';
+  private down: { i: number; t: number } | null;
   private tape: Float32Array[] = [];
   private hard: Hard[] = [];
   private grip: P3;
-  private free = 0;
-  private beat: number;
-  private vault = false;
+  /** The helmet's strap gives at the first hard knock to the head: until then it is worn. This is the spin it leaves with. */
+  private worn: P3 | null = null;
+  lidAt: number | null = null;
   private n = 0;
   constructor(land: Land, a: Start) {
     this.land = land;
     this.t0 = a.t;
-    this.p = Float64Array.from(a.pts);
-    this.hint = a.s;
     this.grip = a.grip;
+    this.coin = a.coin ?? null;
+    this.down = a.down ?? null;
+    const J = a.joints;
+    this.pins = [
+      ['hips', J.thighL],
+      ['hips', J.thighR],
+      ['chest', J.armL],
+      ['chest', J.armR],
+      ['chest', J.neck],
+      ['head', [J.head[0] + 0.02, J.head[1] + 0.09, 0]],
+      ['armL', J.foreL],
+      ['armR', J.foreR],
+      ['foreL', J.handL],
+      ['foreR', J.handR],
+      ['thighL', J.shinL],
+      ['thighR', J.shinR],
+      ['shinL', J.footL],
+      ['shinR', J.footR],
+    ];
     let seed = (Math.floor(a.seed) % 2147483646) + 1;
     const rnd = () => (seed = (seed * 48271) % 2147483647) / 2147483647;
     rnd();
     rnd();
-    this.beat = 13 + rnd() * 5;
     const speed = Math.hypot(a.vel[0], a.vel[2]),
       k = Math.min(1, 17 / Math.max(1, speed)),
       V: P3 = [a.vel[0] * k, clamp(a.vel[1], -5, 3), a.vel[2] * k],
       v = speed * k,
       T = land.track,
-      l = T.locate(a.pts[0], a.pts[2], a.s);
+      b0 = a.bones.hips,
+      up0 = qrot([b0[3], b0[4], b0[5], b0[6]], [0, 0.98, 0]),
+      l = T.locate(b0[0] + up0[0], b0[2] + up0[2], a.s);
     const fx = Math.cos(a.yaw),
       fz = Math.sin(a.yaw),
       rx = -fz,
       rz = fx,
-      blocked = land.boxes(l.s, a.t).some((b) => {
-        const s = l.s + (l.tx * V[0] + l.tz * V[2] > 0 ? 1.1 : -1.1);
-        return Math.abs(s - b.s) < b.hs + 0.5 && Math.abs(l.d - b.d) < b.hd + 0.5;
-      });
-    this.vault = blocked && v > 5;
+      blocked =
+        !a.coin &&
+        land.boxes(l.s, a.t).some((b) => {
+          const s = l.s + (l.tx * V[0] + l.tz * V[2] > 0 ? 1.1 : -1.1);
+          return b.h < 2 && !b.soft && Math.abs(s - b.s) < b.hs + 0.5 && Math.abs(l.d - b.d) < b.hd + 0.5;
+        });
+    const vault = blocked && v > 5;
     this.kind = v < 4 ? 'topple' : a.sliding && !blocked ? 'slide' : 'over';
     const over = this.kind === 'over',
+      flat = this.kind === 'slide',
       q = rnd(),
       big = v > 7;
     this.off = {
@@ -464,67 +476,58 @@ export class Wreck {
       bars: over && q < 0.36,
       lid: !!a.bits.lid && (q > 0.3 || v > 11),
     };
-    this.hold = this.off.bars ? 0.9 + rnd() * 0.35 : 0;
-    // The body: distances between joints, some fixed (bones), some with room (a spine that folds, arms and legs that bend but never invert).
-    const q0 = a.rest,
-      dist = (i: number, j: number) =>
-        Math.hypot(q0[i * 3] - q0[j * 3], q0[i * 3 + 1] - q0[j * 3 + 1], q0[i * 3 + 2] - q0[j * 3 + 2]),
-      tie = (i: number, j: number, lo = 1, hi = 1) => {
-        const d = dist(i, j);
-        this.con.push([i, j, d * lo, d * hi]);
-      },
-      apart = (i: number, j: number, lo: number) => this.con.push([i, j, lo, 9]);
-    tie(0, 1);
-    tie(2, 3);
-    tie(NECK, 2);
-    tie(NECK, 3);
-    tie(NECK, HEAD);
-    for (const s of [0, 1]) {
-      for (const o of [0, 1]) tie(HIP + s, SHO + o, 0.8, 1.01);
-      tie(NECK, HIP + s, 0.82, 1.01);
-      tie(HEAD, SHO + s, 0.82, 1.12);
-      tie(HEAD, HIP + s, 0.8, 1.03);
-      tie(SHO + s, ELB + s);
-      tie(ELB + s, HAND + s);
-      tie(HIP + s, KNEE + s);
-      tie(KNEE + s, FOOT + s);
-      const arm = dist(SHO + s, ELB + s) + dist(ELB + s, HAND + s),
-        leg = dist(HIP + s, KNEE + s) + dist(KNEE + s, FOOT + s);
-      this.con.push([SHO + s, HAND + s, arm * 0.36, arm * 0.99], [HIP + s, FOOT + s, leg * 0.38, leg * 0.99]);
-      apart(HAND + s, HIP + s, 0.2);
-      apart(HAND + s, HIP + 1 - s, 0.24);
-      apart(KNEE + s, SHO + s, 0.3);
-      apart(KNEE + s, SHO + 1 - s, 0.36);
-      apart(HAND + s, HEAD, 0.2);
-      apart(ELB + s, NECK, 0.2);
-    }
-    apart(KNEE, KNEE + 1, 0.17);
-    apart(FOOT, FOOT + 1, 0.17);
-    // Thrown: most of the speed goes with the rider, some of it turns into height, and the bars trip the hips so the body goes round.
-    const up = over ? clamp(2.3 + v * 0.13 + (blocked ? 0.8 : 0), 2, 4.4) : this.kind === 'slide' ? 0.7 : 1.3,
-      keep = this.vault ? 0.8 : over ? 0.74 : this.kind === 'slide' ? 0.72 : 0.9,
-      round = over ? (rnd() < 0.35 ? 1.4 : 4 + rnd() * 3.4) : 0.8,
+    this.hold = this.off.bars ? 0.22 + rnd() * 0.12 : 0;
+    // Thrown: the bike stops and the rider does not. The bars catch the hips on the way over, which turns the body head first.
+    const up = over
+        ? a.coin
+          ? 0.5
+          : blocked
+            ? clamp(3 + v * 0.09, 3, 4.2)
+            : clamp(1.1 + v * 0.07, 1.2, 2.3)
+        : flat
+          ? 0.15
+          : 0.5,
+      keep = a.coin ? 0.97 : vault ? 0.78 : over ? 0.86 : flat ? 0.94 : 0.85,
+      round = a.coin
+        ? 1.4
+        : over
+          ? (rnd() < 0.5 ? 6.5 + rnd() * 3 : 1.6 + rnd() * 2.2) * clamp(v / 9, 0.45, 1.1)
+          : 0.25,
       side = Math.sign(a.lean || rnd() - 0.5),
-      roll = over ? (rnd() - 0.5) * 3 : side * 3.2,
-      twist = (rnd() - 0.5) * (over ? 3 : 5);
-    const p = this.p,
-      cx = (p[0] + p[3] + p[6] + p[9]) / 4,
-      cy = (p[1] + p[4] + p[7] + p[10]) / 4,
-      cz = (p[2] + p[5] + p[8] + p[11]) / 4,
-      wx = -rx * round + fx * roll,
-      wy = twist,
-      wz = -rz * round + fz * roll;
-    for (let i = 0; i < N; i++) {
-      const x = p[i * 3] - cx,
-        y = p[i * 3 + 1] - cy,
-        z = p[i * 3 + 2] - cz;
-      this.v[i * 3] = V[0] * keep + wy * z - wz * y + (rnd() - 0.5) * 0.6;
-      this.v[i * 3 + 1] = Math.max(V[1], -1) * 0.5 + up + wz * x - wx * z;
-      this.v[i * 3 + 2] = V[2] * keep + wx * y - wy * x + (rnd() - 0.5) * 0.6;
+      roll = over ? (rnd() - 0.5) * 5 : side * (flat ? 2.6 : 1.7),
+      twist = (rnd() - 0.5) * (over ? 2.4 : 1.4);
+    this.body = new Body(land, {
+      t: a.t,
+      s: a.s,
+      bones: a.bones,
+      joints: J,
+      vel: [V[0] * keep, Math.max(V[1], -3) * 0.7 + up, V[2] * keep],
+      spin: [-rx * round + fx * roll, twist, -rz * round + fz * roll],
+      rnd,
+    });
+    this.body.vault = vault ? 0.6 : 0;
+    this.body.heard = (part, k, x, y, z) => {
+      if (part === 'hips' || part === 'chest' || part === 'head') this.hear('body', k, x, y, z, this);
+    };
+    if (a.coin) {
+      const c = (this.disc = new Coin(a.coin.r)),
+        at = [...a.coin.at] as Xf,
+        f = a.bits.front!;
+      c.boss = this;
+      c.put(at, [0, clamp(a.coin.vy, -6, 3), 0], [0, 0, 0], a.s);
+      // The run only knows that you met: stand the coin right in front of the wheel, not halfway through it.
+      const n = c.axis,
+        s = n[0] * fx + n[2] * fz < 0 ? 1 : -1,
+        gap = (f[0] + fx * 0.36 - at[0]) * n[0] * s + (f[2] + fz * 0.36 - at[2]) * n[2] * s - HALF;
+      if (gap < 0) {
+        c.x[0] += n[0] * s * gap;
+        c.x[2] += n[2] * s * gap;
+      }
+      this.body.slab = c;
+      this.call = rnd() < 0.5 ? 'heads' : 'tails';
     }
     // The bike. Without its front wheel the fork digs in, so it cartwheels by itself.
     const B = a.bits,
-      flat = this.kind === 'slide',
       tip: P3 = [-rx, 0, -rz],
       bikeW: P3 = flat
         ? [fx * side * 5, (rnd() - 0.5) * 7, fz * side * 5]
@@ -550,8 +553,8 @@ export class Wreck {
         ...(this.off.rear ? [[-0.53, -0.16, 0.07] as P3, [-0.53, -0.16, -0.07] as P3] : ring(REAR)),
       ],
       0,
-      0.55,
-      0.32,
+      flat ? 0.42 : 0.55,
+      0.25,
     );
     frame.put(B.frame!, bikeV, bikeW, a.s);
     this.hard.push(frame);
@@ -611,12 +614,8 @@ export class Wreck {
           0.35,
           0.62,
         );
-      h.put(
-        B.lid!,
-        [V[0] * 0.9 + (rnd() - 0.5), up + 1.8 + rnd() * 1.4, V[2] * 0.9 + (rnd() - 0.5)],
-        [(rnd() - 0.5) * 22, (rnd() - 0.5) * 12, (rnd() - 0.5) * 22],
-        a.s,
-      );
+      h.put(B.lid!, [0, 0, 0], [0, 0, 0], a.s);
+      this.worn = [(rnd() - 0.5) * 14, (rnd() - 0.5) * 8, (rnd() - 0.5) * 14];
       this.hard.push(h);
     }
     this.write();
@@ -627,7 +626,7 @@ export class Wreck {
   }
   hear(what: Bit, k: number, x: number, y: number, z: number, by: { heard: number }) {
     const t = this.t0 + this.n * TICK;
-    if (t - by.heard < 0.09) return;
+    if (t - by.heard < (what === 'coin' ? 0.05 : 0.09)) return;
     by.heard = t;
     this.hits.push({ t, what, k, x, y, z });
   }
@@ -674,8 +673,9 @@ export class Wreck {
       q = [(zx + xz) / s, (zy + yz) / s, s / 4, (xy - yx) / s];
     }
     const g = this.grip,
-      V = this.v,
-      v: P3 = [(V[L] + V[R]) / 2, (V[L + 1] + V[R + 1]) / 2, (V[L + 2] + V[R + 2]) / 2];
+      V = this.was,
+      go = (i: number) => (p[L + i] + p[R + i] - V[L + i] - V[R + i]) / 2 / TICK,
+      v: P3 = this.n ? [go(0), go(1), go(2)] : [0, 0, 0];
     b.put(
       [
         (p[L] + p[R]) / 2 - xx * g[0] - yx * g[1],
@@ -689,223 +689,115 @@ export class Wreck {
     );
   }
   private write() {
-    const o = new Float32Array(SIZE_OUT);
-    o.set(this.p);
+    const o = new Float32Array(SIZE_OUT),
+      p = this.p;
+    this.body.out(o, BODY);
+    this.was.set(p);
+    this.pins.forEach(([part, at], i) => {
+      const b = BODY + PARTS.indexOf(part) * 7,
+        r = qrot([o[b + 3], o[b + 4], o[b + 5], o[b + 6]], at);
+      for (let k = 0; k < 3; k++) p[i * 3 + k] = o[b + k] + r[k];
+    });
+    o.set(p);
+    if (this.n * TICK < this.hold) this.grab();
+    if (this.worn) {
+      const i = BODY + PARTS.indexOf('head') * 7;
+      this.hard
+        .find((h) => h.name === 'lid')!
+        .put([...o.subarray(i, i + 7)] as unknown as Xf, [0, 0, 0], [0, 0, 0], this.hint);
+    }
     for (const h of this.hard) h.out(o, N * 3 + BITS.indexOf(h.name as (typeof BITS)[number]) * 7);
+    this.disc?.out(o, COIN);
     this.tape.push(o);
   }
   private step() {
-    const p = this.p,
-      v = this.v,
-      was = this.was,
-      t = this.n * TICK,
+    const t = this.n * TICK,
       holding = t < this.hold,
       limp = this.end !== null && this.t0 + t > this.end + 0.6,
-      cx = (p[0] + p[3]) / 2;
-    void cx;
-    const B = this.land.boxes(this.hint, this.t0 + t);
-    if (!limp) {
-      for (let i = 0; i < N; i++) this.land.look(p[i * 3], p[i * 3 + 2], this.hint, this.g[i]);
-      this.hint = this.g[0].l.s;
+      B = this.land.boxes(this.hint, this.t0 + t, this.down);
+    this.disc?.look(this.land);
+    if (!limp) this.body.step(B);
+    if (this.disc) this.settle(this.disc, t);
+    if (this.worn && this.body.bonk > 1.8) {
+      const { v } = this.body.head,
+        lid = this.hard.find((h) => h.name === 'lid')!,
+        i = BODY + PARTS.indexOf('head') * 7,
+        k = Math.min(2.6, this.body.bonk * 0.4);
+      lid.put(
+        [...this.tape.at(-1)!.subarray(i, i + 7)] as unknown as Xf,
+        [v[0] * 1.05, 0.8 + k, v[2] * 1.05],
+        this.worn,
+        this.hint,
+      );
+      this.lidAt = this.t0 + t;
+      this.worn = null;
     }
-    for (const h of this.hard) h.look(this.land);
-    for (let sub = 0; sub < SUB; sub++) {
-      for (const h of this.hard) if (!(holding && h.name === 'bars')) h.step(B, this);
-      if (limp) continue;
-      this.free += H;
-      if (holding) this.grab();
-      // In the air the legs keep pedalling and the arms go round; on the ground everything goes loose.
-      const flap = clamp(this.free * 5, 0, 1) * clamp(1.6 - t * 0.5, 0, 1) * 34,
-        ux = (p[6] + p[9] - p[0] - p[3]) / 2,
-        uy = (p[7] + p[10] - p[1] - p[4]) / 2,
-        uz = (p[8] + p[11] - p[2] - p[5]) / 2,
-        un = Math.hypot(ux, uy, uz) || 1,
-        sx = p[9] - p[6],
-        sy = p[10] - p[7],
-        sz = p[11] - p[8],
-        sn = Math.hypot(sx, sy, sz) || 1,
-        Fx = (uy * sz - uz * sy) / un / sn,
-        Fy = (uz * sx - ux * sz) / un / sn,
-        Fz = (ux * sy - uy * sx) / un / sn;
-      for (let i = 0; i < N; i++) {
-        const o = i * 3;
-        v[o + 1] -= G * H;
-        if (flap > 0.1 && (i >= FOOT || (i >= HAND && i < KNEE && !holding))) {
-          const s = i & 1,
-            a = t * this.beat * (i >= FOOT ? 1.15 : 1) + (s ? Math.PI : 0),
-            f = flap * (i >= FOOT ? 0.8 : 1),
-            c = Math.cos(a) * f * H,
-            u = Math.sin(a) * f * H;
-          v[o] += Fx * c + (ux / un) * u;
-          v[o + 1] += Fy * c + (uy / un) * u;
-          v[o + 2] += Fz * c + (uz / un) * u;
-        }
-        was[o] = p[o];
-        was[o + 1] = p[o + 1];
-        was[o + 2] = p[o + 2];
-        p[o] += v[o] * H;
-        p[o + 1] += v[o + 1] * H;
-        p[o + 2] += v[o + 2] * H;
+    if (this.n % 4 === 0) this.scrapes(t);
+    for (const h of this.hard) {
+      h.look(this.land);
+      if ((holding && h.name === 'bars') || (this.worn && h.name === 'lid')) continue;
+      for (let sub = 0; sub < SUB; sub++) {
+        h.step(B, this);
+        this.disc?.bump(h);
       }
-      for (let it = 0; it < 4; it++) {
-        for (const [a, b, lo, hi] of this.con) {
-          const i = a * 3,
-            j = b * 3,
-            x = p[j] - p[i],
-            y = p[j + 1] - p[i + 1],
-            z = p[j + 2] - p[i + 2],
-            d = Math.hypot(x, y, z) || 1e-6;
-          const to = d < lo ? lo : d > hi ? hi : d;
-          if (to === d) continue;
-          const wa = WEIGHT[a],
-            wb = WEIGHT[b],
-            k = (d - to) / d / (wa + wb);
-          p[i] += x * k * wa;
-          p[i + 1] += y * k * wa;
-          p[i + 2] += z * k * wa;
-          p[j] -= x * k * wb;
-          p[j + 1] -= y * k * wb;
-          p[j + 2] -= z * k * wb;
-        }
-        if (holding) {
-          const i = HAND * 3,
-            x = p[i + 3] - p[i],
-            y = p[i + 4] - p[i + 1],
-            z = p[i + 5] - p[i + 2],
-            d = Math.hypot(x, y, z) || 1,
-            k = (d - 0.69) / d / 2;
-          p[i] += x * k;
-          p[i + 1] += y * k;
-          p[i + 2] += z * k;
-          p[i + 3] -= x * k;
-          p[i + 4] -= y * k;
-          p[i + 5] -= z * k;
-        }
-        // Knees fold forwards and elbows backwards, never the other way.
-        for (const [top, mid, low, way] of [
-          [HIP, KNEE, FOOT, 1],
-          [SHO, ELB, HAND, -1],
-        ] as const)
-          for (let s = 0; s < 2; s++) {
-            const a = (top + s) * 3,
-              m = (mid + s) * 3,
-              c = (low + s) * 3,
-              bend =
-                ((p[m] - (p[a] + p[c]) / 2) * Fx +
-                  (p[m + 1] - (p[a + 1] + p[c + 1]) / 2) * Fy +
-                  (p[m + 2] - (p[a + 2] + p[c + 2]) / 2) * Fz) *
-                way,
-              k = bend < 0 ? -bend * 0.4 * way : 0;
-            if (k) {
-              p[m] += Fx * k;
-              p[m + 1] += Fy * k;
-              p[m + 2] += Fz * k;
-              for (const o of [a, c]) {
-                p[o] -= Fx * k * 0.35;
-                p[o + 1] -= Fy * k * 0.35;
-                p[o + 2] -= Fz * k * 0.35;
-              }
-            }
-          }
-        for (let i = 0; i < N; i++) {
-          const o = i * 3,
-            g = this.g[i],
-            high = (p[o + 1] - g.y - g.gx * (p[o] - g.x) - g.gz * (p[o + 2] - g.z)) * g.ny - SIZE[i];
-          if (high < 0) {
-            p[o] -= g.nx * high;
-            p[o + 1] -= g.ny * high;
-            p[o + 2] -= g.nz * high;
-          }
-        }
-      }
-      let mx = 0,
-        my = 0,
-        mz = 0,
-        M = 0;
-      for (let i = 0; i < N; i++) {
-        const o = i * 3,
-          m = 1 / WEIGHT[i];
-        M += m;
-        mx += (p[o] - was[o]) * m;
-        my += (p[o + 1] - was[o + 1]) * m;
-        mz += (p[o + 2] - was[o + 2]) * m;
-      }
-      mx /= M * H;
-      my /= M * H;
-      mz /= M * H;
-      for (let i = 0; i < N; i++) {
-        const o = i * 3,
-          g = this.g[i],
-          pvn = v[o] * g.nx + v[o + 1] * g.ny + v[o + 2] * g.nz,
-          calm = 1 - 1.4 * H,
-          air = 1 - 0.1 * H;
-        let x = (mx + ((p[o] - was[o]) / H - mx) * calm) * air,
-          y = my + ((p[o + 1] - was[o + 1]) / H - my) * calm,
-          z = (mz + ((p[o + 2] - was[o + 2]) / H - mz) * calm) * air;
-        const rub = (
-          nx: number,
-          ny: number,
-          nz: number,
-          before: number,
-          bounce: number,
-          mu: number,
-          bx: number,
-          bz: number,
-        ) => {
-          const n = (x - bx) * nx + y * ny + (z - bz) * nz,
-            out = before < -1.2 ? -before * bounce : 0,
-            dn = Math.max(0, Math.max(out, n) - before);
-          let tx = x - bx - nx * n,
-            ty = y - ny * n,
-            tz = z - bz - nz * n;
-          const t = Math.hypot(tx, ty, tz),
-            k = t > 1e-5 ? Math.max(0, 1 - (mu * dn) / t) : 0;
-          tx *= k;
-          ty *= k;
-          tz *= k;
-          const w = Math.max(out, n);
-          x = tx + nx * w + bx;
-          y = ty + ny * w;
-          z = tz + nz * w + bz;
-          if (-before > 2 && i < ELB) {
-            this.hear('body', -before, p[o], p[o + 1], p[o + 2], this);
-          }
-        };
-        const high = (p[o + 1] - g.y - g.gx * (p[o] - g.x) - g.gz * (p[o + 2] - g.z)) * g.ny - SIZE[i];
-        if (high < 0.004) {
-          rub(g.nx, g.ny, g.nz, pvn, i < ELB ? 0.36 : 0.15, i < ELB ? 0.62 : 0.4, 0, 0);
-          if (i < ELB) this.free = 0;
-        }
-        if (
-          inside(
-            g,
-            B,
-            p[o],
-            p[o + 1],
-            p[o + 2],
-            SIZE[i],
-            this.vault && t < 0.6 /* over the bonnet, not into the bumper */,
-          )
-        ) {
-          const k = Math.min(hit.deep, 0.05);
-          p[o] += hit.nx * k;
-          p[o + 1] += hit.ny * k;
-          p[o + 2] += hit.nz * k;
-          const before = (v[o] - hit.vx) * hit.nx + v[o + 1] * hit.ny + (v[o + 2] - hit.vz) * hit.nz;
-          if (before < 0) rub(hit.nx, hit.ny, hit.nz, before, 0.34, 0.3, hit.vx, hit.vz);
-        }
-        const s = Math.hypot(x, y, z),
-          cap = s > 24 ? 24 / s : 1;
-        v[o] = x * cap;
-        v[o + 1] = Math.min(y * cap, this.vault ? 3.9 : 6);
-        v[o + 2] = z * cap;
-      }
+      if (t > 0.2) for (const c of this.body.trunk()) h.yield(c.x, c.v, h.name === 'frame' ? 0.42 : h.r ? 0.34 : 0.24);
     }
     this.n++;
     this.write();
   }
+  /** Heads or tails, once it has stopped. */
+  private settle(c: Coin, t: number) {
+    if (this.toss) {
+      c.done ||= t > this.toss.t - this.t0 + 0.4;
+      return;
+    }
+    const up = c.axis[1],
+      still = Math.hypot(...c.v) < 0.25 && Math.hypot(...c.w) < 0.3;
+    if ((still && t > 0.6) || t > 4) this.toss = { t: this.t0 + t, up: Math.abs(up) < 0.35 ? 'edge' : this.call };
+  }
+  /** Cloth on asphalt raises dust, steel on asphalt sparks. */
+  private scrapes(t: number) {
+    const b = this.body,
+      f = this.hard[0],
+      at = this.t0 + t;
+    if (b.rubbing > 2.5 && !b.asleep) {
+      const x = b.trunk()[0].x;
+      this.hits.push({ t: at, what: 'slide', k: b.rubbing, x: x[0], y: x[1], z: x[2] });
+    }
+    if (f.skid > 3) this.hits.push({ t: at, what: 'grind', k: f.skid, x: f.x[0], y: f.x[1], z: f.x[2] });
+    f.skid = 0;
+  }
+  private get hint() {
+    return this.body.hint;
+  }
   heard = 0;
   /** Where everything is at time `t`: plays the tape, and rides on past its end. */
+  /** Work a little of it out ahead of time, so that there is no pause later and the coin's verdict is known early. */
+  ahead(n: number) {
+    while (n-- > 0 && this.tape.length <= Wreck.LIFE / TICK) this.step();
+  }
+  /** What is flying about at time `t` that could knock something over: the rider, the bike and the loose front wheel. */
+  flying(t: number) {
+    const i = Math.floor(clamp((t - this.t0) / TICK, 1, this.tape.length - 1)),
+      a = this.tape[i - 1],
+      b = this.tape[i];
+    if (!a || !b) return [];
+    return (
+      [
+        [BODY + PARTS.indexOf('chest') * 7, 78, 0.32],
+        [N * 3, 12, 0.4],
+        [N * 3 + BITS.indexOf('front') * 7, 2, 0.12],
+      ] as const
+    ).map(([k, m, r]) => ({
+      x: b[k],
+      y: b[k + 1],
+      z: b[k + 2],
+      vx: (b[k] - a[k]) / TICK,
+      vz: (b[k + 2] - a[k + 2]) / TICK,
+      r,
+      m,
+    }));
+  }
   seek(t: number) {
     const f = clamp((t - this.t0) / TICK, 0, Wreck.LIFE / TICK),
       i = Math.floor(f),

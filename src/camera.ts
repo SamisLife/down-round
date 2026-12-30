@@ -85,7 +85,7 @@ export class Chase {
     const want = p.travel + wrap(to - p.travel) * 0.38;
     this.yaw += Math.max(-dt * 4, Math.min(dt * 4, wrap(want - this.yaw) * ease(dt, p.crash ? 2 : 6.5))); // never whips round, even if you are knocked sideways
     this.wide += ((p.crash ? 1 : 0) - this.wide) * ease(dt, p.crash ? 5 : 2.2);
-    this.dist += ((p.crash ? 5.4 : p.air ? 3.35 : 3.12 - 0.57 * k) - this.dist) * ease(dt, 4);
+    this.dist += ((p.crash ? 3.7 : p.air ? 3.35 : 3.12 - 0.57 * k) - this.dist) * ease(dt, 4);
     this.fov +=
       (53 +
         (this.calm ? 8 : 17) * (0.4 * k + 0.6 * k2) +
@@ -102,20 +102,25 @@ export class Chase {
     this.kick *= Math.exp(-dt * 6);
     const cx = Math.cos(this.yaw),
       cz = Math.sin(this.yaw),
-      h = 1.82 - 0.1 * k + this.wide * 0.95,
-      off = this.wide * 1.9 + this.shoulder * (1 - this.wide),
+      h = 1.82 - 0.1 * k + this.wide * 0.2,
+      // Down on the pavement: watch from the pavement, not from behind the trees and the parked cars.
+      here = this.track.locate(p.x, p.z, p.s),
+      walk = THREE.MathUtils.smoothstep(Math.abs(here.d), here.hw - 0.3, here.hw + 0.8),
+      off = this.wide * 1.5 * (1 - 0.8 * walk) + this.shoulder * (1 - this.wide),
       c = this.cam;
-    let x = p.x - cx * this.dist - cz * off,
+    let lift = 0,
+      x = p.x - cx * this.dist - cz * off,
       z = p.z - cz * this.dist + cx * off; // a step to the side in a fall, so the bike does not land in front of the lens
     const l = this.track.locate(x, z, Math.max(0, p.s - this.dist));
     {
-      const out = Math.max(0, Math.abs(l.d) - Math.max(1, l.hw - 1.8)) * this.wide * Math.sign(l.d);
+      const out = Math.max(0, Math.abs(l.d) - Math.max(1, l.hw - 1.8)) * this.wide * (1 - walk) * Math.sign(l.d);
       x += l.tz * out;
       z -= l.tx * out;
+      lift = Math.min(0.8, Math.abs(out) * 0.5); // and high enough to see over the parked cars
     } // stay out of the trees
     const ramp = this.track.ramp(l.s, l.d);
     this.lip += (ramp - this.lip) * ease(dt, ramp > this.lip ? 14 : 2.5); // look over the end of a ramp, not through it
-    c.position.set(x, Math.max(this.y + h, this.track.at(l.s).y + 1.15 + this.lip), z);
+    c.position.set(x, Math.max(this.y + h + lift, this.track.at(l.s).y + 1.15 + this.lip), z);
     const f5 = 5 - 3.6 * this.wide;
     this.look.set(p.x + cx * f5, this.y + 0.53 - 0.3 * k + (this.track.grade(p.s) * 2.2 * f5) / 5, p.z + cz * f5);
     c.up.set(0, 1, 0);

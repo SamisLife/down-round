@@ -31,7 +31,7 @@ Score is a valuation: it starts at $500K and doubles every 600 points (`src/plac
 
 Two YC partners ride with you, drawn at random each run from the list in `src/partners.ts`. On the road they use the same animated body and vented helmet as the player, with their own colours and names on the jerseys. The portraits are sculpted in code from descriptions of hair, glasses, facial hair and clothing. They are full riders with the same physics (`shared/pack.ts`), they keep near you and never aim for you. Bump one and you both wobble. If they ride into you, you keep your run. To add or remove someone, edit the list; nothing else refers to them. In live rooms there are no partners.
 
-One fall ends the run: nothing is saved, you start again from the top, and a partner emails you about it. There is a set of letters for each thing you can hit (partner, Dasher, parked car, wall, bridge railing, office wall, pole, desk, coin, investors, cart, whale, bear, bull, red candle), for three wrong answers, for three bad term sheets, and for a bad landing or a slide. They are in `FALLS` in `src/place.ts` and always say they are a parody. `Sim.why` says what it was. In a live room a fall puts you out of that race.
+One fall ends the run: nothing is saved, you start again from the top, and a partner emails you about it. There is a set of letters for each thing you can hit (partner, Dasher, parked car, wall, bridge railing, office wall, pole, tree, desk, coin, investors, cart, whale, bear, bull, red candle), for three wrong answers, for three bad term sheets, and for a bad landing or a slide. They are in `FALLS` in `src/place.ts` and always say they are a parody. `Sim.why` says what it was. In a live room a fall puts you out of that race.
 
 It is a fan-made parody, not affiliated with Y Combinator or the companies shown. Logos are paths from [Simple Icons](https://simpleicons.org) (CC0 files; the trademarks belong to the companies). The street, heights and buildings are real. Invented: the inside of the office, and its place across the end of the ride (the real one stands beside the street). The bridge deck's height is drawn straight between its two ends, because the survey has the freeway below it.
 
@@ -111,11 +111,17 @@ Browser storage keys start with `hb-` and the leaderboard file is `data/hillbomb
 
 To regenerate just the sky and sunlight without downloading the surface scans, run `node tools/bake-sky.mjs && node tools/bake-art.mjs sky`. The sun direction lives in `tools/sun.mjs`.
 
+## Weather, alarms and Dashers
+
+- Crypto winter is `uSnow` in `src/world/material.ts`: snow cloud for a sky, softer light, haze, and lying snow with ruts, slush and wet asphalt. Things that move and boost pads stay clear of it (`uBare`). Everybody's tyre tracks are `src/tracks.ts`: one line per bike that stays for the whole run. The falling flakes are `src/world/snow.ts`, drawn on the finished picture because the smoothing between frames would wipe them out.
+- Ride into a parked car hard enough and its alarm goes off (`src/world/hazards.ts`). `flasher` is the one clock for the lamps and the horn, so they stay together in slow motion too.
+- Dashers are `src/world/dasher.ts`: the riders' own body, baked in two poses, upright and flat over the bars. `Startup.ride` bends them when somebody jumps over. The camera smooths the picture over several frames, so it has to know how each Dasher moves (`Startup.carts`), or the logo on the bag smears. This is only for show: what you can hit is still the box in `shared/physics.ts`.
+
 ## Physics
 
 `shared/physics.ts` is a bicycle at 60 Hz. Steering asks for sideways pull and the bike has to lean over to get it, so quick changes of direction take a moment. Tyres have one grip budget (1.08 g on asphalt, 0.98 g on brick) shared by turning and braking: brake hard in a bend and it runs wide. A skid swings the back wheel out; hold it too long at speed and you go down. The road only pushes: over a crest or off a ramp you fly on a true arc, the tyres grip less when the bike is light, and a landing costs whatever speed was going into the ground. Hitting something takes away the speed going into it and leaves the rest, so a graze scrapes and a square hit throws you off. Gravity, air drag (upright or tucked), rolling resistance and a 480 W pair of legs set the speed.
 
-`shared/wreck.ts` is what a fall looks like: a loose body of 14 joints, and a frame, wheels, helmet and handlebars that are real tumbling objects with spin, grip and bounce. The front wheel always comes off. It is only for show: `physics.ts` decides that you fell. Each fall is taped as it happens, and replays play the tape.
+`shared/wreck.ts` is what a fall looks like. The rider (`shared/body.ts`) is thirteen solid parts with a person's weights and lengths, joined at the neck, waist, shoulders, elbows, hips, knees and ankles, each of which bends only as far as a real one. Muscles hold on, reach for the road, cover up, and let go once it is over; flesh hardly bounces, and cloth drags on asphalt. The frame, wheels, helmet and handlebars are real tumbling objects with spin, grip and bounce. The front wheel always comes off; the helmet only when the head hits something. `shared/land.ts` is what they can all land on: the road, walls and kerbs, cars, tables, animals, candles, door frames, trees, hydrants, bystanders, and a mattress and an airbag that throw you back up. Bins, cones and crates get swept along (`src/world/props.ts`). The Coinbase coin is a solid disc of its own (`Coin` in `shared/wreck.ts`): ride into it and it rings, tips over, usually onto you, and the email tells you whether it came up heads or tails. Clip it and it spins. Parked cars rock on their springs and their alarm goes off. It is only for show: `physics.ts` decides that you fell. Each fall is taped as it happens, and replays play the tape.
 
 Bins, cones, boxes and barriers work the same way: the whole tumble is worked out at the moment of the hit and stored. They never change speed, times or scores, and they pass through parked cars.
 
@@ -125,7 +131,7 @@ Tricks, drifts, near misses, fast clean bends and car hops score points and give
 
 ## Quality levels
 
-The game starts at the level the graphics chip suggests, then adjusts resolution first and detail second to hold 60 fps. On levels 1 and 2 the street is drawn with fewer points than the screen has, and earlier frames fill in the rest (`film.ts`). Level 2 has everything; level 1 drops sunbeams and contact shadows and thins the grass; level 0 draws straight to the screen, without motion blur, glow, surface relief, the moving shadow and distant trim. Small textures load first and sharp ones replace them in the background.
+The game starts at the level the graphics chip suggests, then adjusts resolution first and detail second to hold 60 fps (`src/quality.ts`). It times the real work in a frame, so a browser that shows only 30 frames a second to save battery costs no detail. Resolution comes back while you ride, detail while nobody rides, and only a setting that ran well is remembered. On levels 1 and 2 the street is drawn with fewer points than the screen has, and earlier frames fill in the rest (`film.ts`). Level 2 has everything; level 1 drops sunbeams and contact shadows and thins the grass; level 0 draws straight to the screen, without motion blur, glow, surface relief, the moving shadow and distant trim. Small textures load first and sharp ones replace them in the background.
 
 After changing physics, traffic or the course, run `node tools/ride.ts <level> --save` to re-record that level's pace ghost, `node tools/human.ts <level> [headline]` to check difficulty, and raise `COURSE` in `shared/physics.ts`: each course version has its own leaderboard. Older runs stay in the database and their links still open.
 
@@ -135,6 +141,7 @@ After changing physics, traffic or the course, run `node tools/ride.ts <level> -
 
 - The server checks that a ghost is a physically plausible run. It does not replay inputs, so a determined cheat could still fake a fast one.
 - Heights and footprints are real. Colours, window styles, parked cars and the plywood ramps are invented.
+- To do: a visual glitch is still reported after the latest fixes, either the logo on the Dashers' bags (`src/world/film.ts`, `Startup.carts`) or the partners' tyre tracks in the snow (`src/tracks.ts`). It does not show in our own test pictures, so start by noting the browser, screen and `F` counter where it does.
 
 ## Data
 

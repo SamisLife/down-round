@@ -90,9 +90,11 @@ uniform highp sampler2DShadow uShadow; uniform highp sampler2DShadow uDyn; float
  uniform mat4 uSM[${TILES}]; uniform mat4 uDynM; uniform vec4 uSeg; uniform vec2 uTexel; uniform float uFar;
 float hash(vec2 p) { p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
 float noise(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); return mix(mix(hash(i), hash(i + vec2(1, 0)), f.x), mix(hash(i + vec2(0, 1)), hash(i + vec2(1, 1)), f.x), f.y); }
+/** Snow cloud: one low grey lid, a little lumpy, with the sun only a warm place in it. */
+vec3 snowSky(vec3 d, vec3 t) { float l = dot(t, vec3(0.3, 0.59, 0.11)), cl = smoothstep(0.10, 0.75, l / (1.0 + l)), up = clamp(d.y, 0.0, 1.0), m = max(dot(d, uSun), 0.0); return mix(vec3(0.70, 0.735, 0.785), vec3(0.42, 0.465, 0.53), pow(up, 0.55)) * (0.86 + 0.24 * cl) + vec3(1.0, 0.68, 0.38) * (0.24 * pow(m, 4.0) + 0.55 * pow(m, 22.0) + 0.5 * pow(m, 160.0)); }
 /** The same clouds with the sun gone: blue-black overhead, the glow of the city low down, silver round the moon. */
 vec3 nightSky(vec3 d, vec3 t) { float l = dot(t, vec3(0.3, 0.59, 0.11)), cl = smoothstep(0.18, 0.75, l / (1.0 + l)), up = clamp(d.y, 0.0, 1.0), m = max(dot(d, uSun), 0.0); vec3 c = mix(vec3(0.052, 0.070, 0.128), vec3(0.010, 0.017, 0.046), pow(up, 0.42)) * (0.75 + 0.55 * cl); return c + vec3(0.115, 0.066, 0.034) * exp(-up * 8.0) + vec3(0.20, 0.25, 0.36) * (0.25 + 0.75 * cl) * (0.55 * pow(m, 40.0) + 0.10 * pow(m, 6.0)); }
-vec3 skyAt(vec3 d, float lod) { vec2 uv = vec2(atan(d.z, d.x) * 0.15915494, clamp(asin(clamp(d.y, 0.0, 1.0)) * 0.63661977, 0.004, 0.996)); vec3 t = pow(textureLod(uSky, uv, lod > 0.0 ? lod + uSkyK : 0.0).rgb, vec3(2.2)); t = t / max(vec3(0.06), 1.0 - t); return uNight > 0.5 ? nightSky(d, t) : t; }
+vec3 skyAt(vec3 d, float lod) { vec2 uv = vec2(atan(d.z, d.x) * 0.15915494, clamp(asin(clamp(d.y, 0.0, 1.0)) * 0.63661977, 0.004, 0.996)); vec3 t = pow(textureLod(uSky, uv, lod > 0.0 ? lod + uSkyK : 0.0).rgb, vec3(2.2)); t = t / max(vec3(0.06), 1.0 - t); return uNight > 0.5 ? nightSky(d, t) : uSnow > 0.0 ? mix(t, snowSky(d, t), uSnow) : t; }
 /** 1 = in sun. Uses the crisp street atlas where it covers, the baked value elsewhere. */
 float sunlight(vec3 w, vec3 n, float baked) {
   float s = baked; vec3 q = w + n * 0.05 + uSun * 0.04; float f = dot(q, uSegA) * uSeg.x + uSeg.y; int i = int(floor(f));
@@ -102,13 +104,15 @@ float sunlight(vec3 w, vec3 n, float baked) {
         s = 0.25 * (shade(uShadow, vec3(a + d, z)) + shade(uShadow, vec3(a - d, z)) + shade(uShadow, vec3(a + k * 0.6, z)) + shade(uShadow, vec3(a - k * 0.6, z))); }
       else s = shade(uShadow, vec3(a, z)); s = mix(baked, s, smoothstep(0.004, 0.05, min(e.y, 1.0))); } }
   if (uDynOn > 0.5) { vec3 p = (uDynM * vec4(w + n * 0.012, 1.0)).xyz; vec2 e = min(p.xy, 1.0 - p.xy); if (min(e.x, e.y) > 0.01 && p.z < 1.0) { vec2 d = vec2(0.0011, 0.0); s = min(s, 0.25 * (shade(uDyn, vec3(p.xy + d.xy, p.z - 0.0007)) + shade(uDyn, vec3(p.xy - d.xy, p.z - 0.0007)) + shade(uDyn, vec3(p.xy + d.yx, p.z - 0.0007)) + shade(uDyn, vec3(p.xy - d.yx, p.z - 0.0007)))); } }
-  return s * (1.0 - 0.62 * min(1.0, uFog * 40.0)); // not much of the sun gets through fog
+  return s * (1.0 - 0.62 * min(1.0, uFog * 40.0)) * (1.0 - 0.66 * uSnow * (1.0 - uNight)); // not much of the sun gets through fog, or snow cloud
 }
 vec3 ambient(vec3 n) { return 1.45 * max(vec3(0.0), uSH[0] + uSH[1] * n.y + uSH[2] * n.z + uSH[3] * n.x + uSH[4] * n.x * n.y + uSH[5] * n.y * n.z + uSH[6] * (3.0 * n.z * n.z - 1.0) + uSH[7] * n.x * n.z + uSH[8] * (n.x * n.x - n.y * n.y)); }
+/** The street was photographed on a clear day. Under snow cloud the same light is greyer, and there is more of it from below. */
+vec3 overcast(vec3 c) { return uSnow > 0.0 && uNight < 0.5 ? mix(c, vec3(dot(c, vec3(0.3, 0.59, 0.11))) * vec3(0.93, 1.0, 1.10), 0.72 * uSnow) * (1.0 + 0.45 * uSnow) : c * (1.0 + 0.5 * uSnow); }
 vec3 mirror(vec3 r, float rough, vec3 amb) { if (uEnvK < 0.5) return mix(vec3(dot(amb, vec3(0.33))) * vec3(1.05, 1.0, 0.94), amb, 0.25) * 0.5; // houses hide most of the sky until the street has been photographed
-  float l = sqrt(rough) * 5.5; return mix(textureLod(uEnv, r, l).rgb, textureLod(uEnv2, r, l).rgb, uEnvMix); }
+  float l = sqrt(rough) * 5.5; return overcast(mix(textureLod(uEnv, r, l).rgb, textureLod(uEnv2, r, l).rgb, uEnvMix)); }
 /** Sky light, plus what the street itself throws back: brick warms whatever stands near it. */
-vec3 fill(vec3 n) { vec3 a = ambient(n) * (uNight > 0.5 ? 1.0 : 1.22); if (uEnvK < 0.5) return a; return mix(a, mix(textureLod(uEnv, n, 5.2).rgb, textureLod(uEnv2, n, 5.2).rgb, uEnvMix), 0.50); }
+vec3 fill(vec3 n) { vec3 a = ambient(n) * (uNight > 0.5 ? 1.0 : 1.22); if (uEnvK >= 0.5) a = mix(a, mix(textureLod(uEnv, n, 5.2).rgb, textureLod(uEnv2, n, 5.2).rgb, uEnvMix), 0.50); return overcast(a); }
 float ggx(float nh, float nv, float nl, float a) { float a2 = a * a, d = nh * nh * (a2 - 1.0) + 1.0; return a2 / (3.14159 * d * d) * 0.25 / mix(nl * nv, 1.0, a * 0.5 + 0.02); }
 vec2 envBrdf(float nv, float r) { vec4 q = r * vec4(-1.0, -0.0275, -0.572, 0.022) + vec4(1.0, 0.0425, 1.04, -0.04); float a = min(q.x * q.x, exp2(-9.28 * nv)) * q.x + q.y; return vec2(-1.04, 1.04) * a + q.zw; }
 /** One lamp: warm light falling from a pole. It has died away before the next slot takes over, so nothing pops. */
@@ -145,6 +149,7 @@ export interface MatOpts {
   vinyl?: boolean; // printed signs and ramps, with a minimum brightness for legibility
   ghost?: boolean;
   travels?: boolean; // rides along with you: neither smeared nor laid over its own past
+  poses?: boolean; // baked in two poses, each instance anywhere between them
   still?: boolean; // moves with the camera, so the shutter does not smear it
 }
 const VERT = /* glsl */ `
@@ -158,14 +163,22 @@ varying vec3 vCoat;
 #ifdef SKIN
 varying vec4 vRef; uniform float uWind, uTime;
 #endif
+#ifdef POSES
+attribute vec3 aP2, aN2, aRef; attribute float aD;
+#else
+#define aRef position
+#endif
 void main() {
   vec4 p = vec4(position, 1.0); vec3 n = normal, ic = uColor;
+#ifdef POSES
+  p.xyz = mix(position, aP2, aD); n = normalize(mix(normal, aN2, aD));
+#endif
 #ifdef COAT
   vCoat=position;
 #endif
   vUv = uv; vM = aM.xyz * vec3(255.0, 1.0, 1.0); vL = aL;
 #ifdef SKIN
-  vRef = vec4(position, aM.w); float loose = (1.0 - smoothstep(1.0, 1.42, position.y)) * aM.w; p.xyz += normal * loose * uWind * (0.0035 * sin(position.y * 46.0 + position.z * 19.0 - uTime * 41.0) + 0.003 * sin(position.y * 23.0 - position.z * 37.0 - uTime * 29.0) + 0.006);
+  vRef = vec4(aRef, aM.w); float loose = (1.0 - smoothstep(1.0, 1.42, aRef.y)) * aM.w; p.xyz += normal * loose * uWind * (0.0035 * sin(position.y * 46.0 + position.z * 19.0 - uTime * 41.0) + 0.003 * sin(position.y * 23.0 - position.z * 37.0 - uTime * 29.0) + 0.006);
 #endif
 #ifdef USE_SKINNING
   mat4 bx = getBoneMatrix(skinIndex.x), by = getBoneMatrix(skinIndex.y), bz = getBoneMatrix(skinIndex.z), bw = getBoneMatrix(skinIndex.w);
@@ -185,7 +198,7 @@ void main() {
 }`;
 const FRAG = /* glsl */ `
 ${COMMON}
-uniform sampler2DArray uAlb, uNrm; uniform mat4 uRoom; uniform float uRoomK; uniform vec3 uKind; uniform float uStill; uniform float uOpacity, uCap; uniform sampler2D uMap, uLightMap, uSplat; uniform vec4 uRegion;
+uniform sampler2DArray uAlb, uNrm; uniform mat4 uRoom; uniform float uRoomK; uniform vec3 uKind; uniform float uBare; uniform float uStill; uniform float uOpacity, uCap; uniform sampler2D uMap, uLightMap, uSplat; uniform vec4 uRegion;
 varying vec3 vCol, vW, vN; varying vec2 vUv, vL; varying vec3 vM;
 #ifdef COAT
 varying vec3 vCoat;
@@ -202,7 +215,7 @@ float folds(vec3 p, float shirt) {
 }
 #endif
 void main() {
-  vec3 N = normalize(vN), V = normalize(cameraPosition - vW), base = vCol, weave = vec3(1.0); if (!gl_FrontFacing) N = -N; float rough = vM.y, metal = vM.z, ao = vL.y, lit = vL.x; vec3 G = N, glow = vec3(0.0);
+  vec3 N = normalize(vN), V = normalize(cameraPosition - vW), base = vCol, weave = vec3(1.0); if (!gl_FrontFacing) N = -N; float rough = vM.y, metal = vM.z, ao = vL.y, lit = vL.x; vec3 G = N, glow = vec3(0.0); float drift = 0.0;
 #ifdef USE_TEX
   vec4 t = texture2D(uMap, vUv); base *= t.rgb;
   if (uKind.z > 0.5) {
@@ -294,10 +307,26 @@ void main() {
     base *= (0.86 + 0.20 * smoothstep(0.20, 0.80, st)) * (0.80 + 0.36 * big) * (0.90 + 0.17 * fine_); base = mix(base, vec3(dot(base, vec3(0.33))) * vec3(0.86, 0.78, 0.66), 0.32 * (1.0 - smoothstep(0.52, 0.80, ao)) + 0.12 * (1.0 - st)); rough = clamp(rough + 0.1, 0.0, 1.0); }
 #endif
 #if !defined(SKIN) && !defined(GHOST)
-  // Snow lies on whatever faces the sky. On the road it is worn through where the wheels go.
-  if (uSnow > 0.0 && G.y > 0.35) { float a = noise(vW.xz * 0.7) * 0.6 + noise(vW.xz * 3.1) * 0.4, up = smoothstep(0.35, 0.85, G.y), k = up;
-    if (vM.x > 2.5 && vM.x < 4.5) k *= smoothstep(0.30, 0.62, a) * 0.62; else k *= smoothstep(0.10, 0.34, a); if (uRoomK > 0.0) { vec3 h = abs((uRoom * vec4(vW, 1.0)).xyz); if (max(h.x, max(h.y, h.z)) < 1.0) k = 0.0; }
-    k *= uSnow; base = mix(base, vec3(0.80, 0.84, 0.90), k); rough = mix(rough, 0.75, k); metal *= 1.0 - k; }
+  // Snow lies on whatever faces the sky, and drifts against kerbs. On the road the tyres have cut four ruts down to wet asphalt, with grey slush along their edges.
+  if (uSnow > 0.0 && uBare > 1.5) discard;
+  if (uSnow > 0.0 && uBare < 0.5 && uStill < 0.1) { bool in_ = false; if (uRoomK > 0.0) { vec3 h = abs((uRoom * vec4(vW, 1.0)).xyz); in_ = max(h.x, max(h.y, h.z)) < 1.0; }
+    if (!in_) { if (uKind.y > 0.5) discard; // the paint is under it
+      float big = noise(vW.xz * 0.55 + 3.0) - 0.5, mid = noise(vW.xz * 2.7 + 9.0) - 0.5, fine = noise(vW.xz * 11.0) - 0.5, near = 1.0 - smoothstep(6.0, 34.0, distance(vW, cameraPosition));
+      float lie = smoothstep(0.50, 0.68, G.y + 0.30 * big + 0.26 * mid + 0.10 * fine), depth = 1.0; // depth: 0 is bare wet road, 1 is untouched
+#ifndef SPLAT
+      if (uKind.x > 0.5) { if (G.y < 0.35) lie = smoothstep(-0.10, 0.14, big * 0.7 + mid * 0.6 + 0.30); // kerb stones, half buried
+        else if (vM.x > 2.5 && vM.x < 4.5) { float w = vM.x < 3.5 ? 3.4 : 4.5, d = abs(vUv.x * w), s = vUv.y * w, l = abs(d - 1.9 + (noise(vec2(s * 0.10, d * 0.3 + 5.0)) - 0.5) * 0.42) - 0.78, worn = 0.70 + 0.55 * noise(vec2(s * 0.045, sign(vUv.x) * 7.0));
+          depth = 0.80 + 0.55 * big + 0.42 * mid + 0.22 * fine - 1.05 * worn * exp(-l * l * 9.5) - 0.16 * worn * exp(-(d - 1.9) * (d - 1.9) * 3.0) + 0.5 * smoothstep(3.6, 4.7, d); }
+        else if (vM.x > 4.5) depth = 0.86 + 0.5 * big + 0.45 * mid + 0.3 * fine; } // trodden pavements
+#endif
+      float cover = smoothstep(0.30, 0.46, depth) * lie * uSnow, wet = (1.0 - smoothstep(0.02, 0.34, depth)) * lie * uSnow, slush = lie * uSnow * (1.0 - cover);
+      vec3 white = mix(vec3(0.56, 0.565, 0.58), vec3(0.87, 0.89, 0.925), smoothstep(0.38, 0.85, depth + 0.25 * fine)) * (0.95 + 0.12 * big);
+      base = mix(base, mix(vec3(0.30, 0.31, 0.33) * (0.85 + 0.9 * (fine + 0.5)), base * 0.42, wet), slush); base = mix(base, white, cover);
+      rough = mix(mix(rough, mix(0.34, 0.17, wet), slush), 0.88, cover); metal *= 1.0 - cover; ao = mix(ao, min(1.0, ao * 1.15), cover); drift = cover;
+      if (near > 0.0 && cover > 0.02) { // soft lumps, grains, and the step down into a rut
+        N = normalize(mix(N, G, cover)); if (uHi > 0.5) { vec3 q = texture(uNrm, vec3(vW.xz * 0.30, 0.0)).rgb + texture(uNrm, vec3(vW.zx * 1.3, 3.0)).rgb * 0.7; N = normalize(N + vec3(q.x - 0.85, 0.0, q.y - 0.85) * 0.55 * cover * near); }
+        float hgt = 0.05 * smoothstep(0.05, 0.75, depth) + 0.03 * big + 0.018 * mid + 0.003 * fine; vec3 dx = dFdx(vW), dy = dFdy(vW), r1 = cross(dy, G), r2 = cross(G, dx); float det = dot(dx, r1); vec3 gr = sign(det) * (dFdx(hgt) * r1 + dFdy(hgt) * r2) / max(1e-7, abs(det)); N = normalize(N - gr * min(1.0, 1.2 / max(0.001, length(gr))) * 0.8 * near * lie);
+      } } }
 #endif
 #ifdef COAT
   // Fur follows the animal in its own space. Fade individual hairs at a distance.
@@ -312,11 +341,13 @@ void main() {
 #endif
   if (uKind.y > 0.5) { float m = noise(vW.xz * 9.0) * 0.55 + noise(vW.xz * 31.0) * 0.45; if (m < 0.31) discard; base *= 0.54 + 0.56 * m; rough = 0.68 + 0.25 * m; }
   rough = clamp(rough, 0.05, 1.0); float nl = max(dot(N, uSun), 0.0) * smoothstep(-0.02, 0.12, dot(G, uSun)), nv = max(dot(N, V), 0.02), sh = nl > 0.0 ? sunlight(vW, G, lit) : 0.0;
+  if (drift > 0.0) nl = mix(nl, max(0.0, (dot(N, uSun) + 0.35) / 1.35) * smoothstep(-0.10, 0.12, dot(G, uSun)), drift * 0.7); // light gets into snow and comes out softer
   vec3 H = normalize(V + uSun), f0 = mix(vec3(0.04), base, metal), F = f0 + (1.0 - f0) * pow(1.0 - max(dot(V, H), 0.0), 5.0), amb = fill(N), R = reflect(-V, N); if (uRoomK > 0.0) { vec3 h = abs((uRoom * vec4(vW, 1.0)).xyz); if (max(h.x, max(h.y, h.z)) < 1.0) amb = amb * 0.5 + vec3(1.0, 0.93, 0.82) * uRoomK * (0.62 + 0.38 * N.y); } vec2 eb = envBrdf(nv, rough); R.y = abs(R.y) * 0.7 + R.y * 0.3;
   vec3 c = base * (1.0 - metal) * (amb * ao + uSunCol * nl * sh * 0.95) + F * min(ggx(max(dot(N, H), 0.0), nv, nl, rough * rough), 60.0) * uSunCol * nl * sh * 2.2 + mirror(R, rough, amb) * (f0 * eb.x + eb.y) * mix(1.0, ao, 0.85);
 #ifdef USE_TEX
   if (uKind.z > 0.5) c = c * 0.74 + base * 0.46;
 #endif
+  if (drift > 0.5) { float far = distance(vW, cameraPosition); if (far < 9.0) { vec2 i = floor(vW.xz * 85.0); c += uSunCol * sh * drift * 0.5 * step(0.9965, hash(i)) * step(0.55, hash(i + floor((V.xz + V.y) * 22.0))) * (1.0 - far / 9.0); } } // here and there a crystal catches the sun
   if (uNight > 0.5) c += glow + lamps(vW, N, V, base * (1.0 - 0.6 * metal), f0, rough, 0.0) * mix(1.0, ao, 0.6);
 #ifdef SKIN
   c += base * (1.0 - metal) * pow(1.0 - nv, 3.0) * (amb * 0.9 + uSunCol * 0.22 * max(0.0, dot(-V, uSun)) * (nl > 0.0 ? sh : 0.35)); // fuzz on cloth and skin catches light from behind
@@ -337,6 +368,7 @@ export function mat(o: MatOpts = {}): THREE.ShaderMaterial {
   if (o.ghost) d.GHOST = '';
   if (o.skin) d.SKIN = '';
   if (o.coat) d.COAT = '';
+  if (o.poses) d.POSES = '';
   const m = new THREE.ShaderMaterial({
     vertexShader: VERT,
     fragmentShader: o.ghost ? 'uniform vec3 uColorG;\n' + FRAG : FRAG,
@@ -351,6 +383,7 @@ export function mat(o: MatOpts = {}): THREE.ShaderMaterial {
       uCap: { value: o.haze ?? 0.86 },
       uStill: { value: o.still ? 1 : o.travels ? 0.34 : 0 },
       uRaceKit: { value: o.raceKit ? 1 : 0 },
+      uBare: { value: 0 }, // in the snow: 1 stays clear of it, 2 is buried
       uKind: { value: new THREE.Vector3(o.lightmap ? 1 : 0, o.worn ? 1 : 0, o.vinyl ? 1 : 0) },
     },
     transparent: !!o.ghost || (o.opacity ?? 1) < 1,
@@ -391,7 +424,13 @@ void main() {
   vec4 t = texture2D(uLeaf, vUv); t.rgb = mix(vec3(dot(t.rgb, vec3(0.3, 0.6, 0.1))), t.rgb, 0.62) * vec3(0.62, 0.60, 0.60);
 #endif
   float a = t.a; a = clamp((a - 0.42) / max(fwidth(a), 0.08) + 0.5, 0.0, 1.0); if (a < 0.35) discard;
-  vec3 base = t.rgb * vCol, N = normalize(vN), V = normalize(cameraPosition - vW); base = mix(base, vec3(0.62, 0.66, 0.72), uSnow * 0.62 * smoothstep(0.35, 0.65, noise(vW.xz * 1.3 + vW.y * 1.7))); float nl = dot(N, uSun), sh = sunlight(vW, vec3(0.0), vL.x), thru = pow(max(0.0, dot(-V, uSun)), 3.0);
+  vec3 base = t.rgb * vCol, N = normalize(vN), V = normalize(cameraPosition - vW); if (uSnow > 0.0) { // it settles in clumps on the top of the crown; the undersides stay green
+#ifdef BLADE
+    base = mix(base * 0.8, vec3(0.80, 0.83, 0.88), uSnow * smoothstep(0.30, 0.62, noise(vW.xz * 1.9) + 0.25));
+#else
+    base = mix(base * vec3(0.72, 0.76, 0.80), vec3(0.82, 0.85, 0.90), uSnow * 0.88 * smoothstep(0.46, 0.68, 0.55 * noise(vW.xz * 1.1 + vW.y * 1.4) + 0.35 * noise(vW.xz * 4.7 - vW.y * 5.0) + 0.34 * N.y * sign(N.y) * step(0.0, N.y) + 0.10));
+#endif
+  } float nl = dot(N, uSun), sh = sunlight(vW, vec3(0.0), vL.x), thru = pow(max(0.0, dot(-V, uSun)), 3.0);
   vec3 c = base * fill(N) * vL.y * 1.26 + base * uSunCol * sh * (max(nl, 0.0) * 0.8 + 0.12) + base * LIT * uSunCol * sh * (0.12 + 1.68 * thru) * vL.y;
   vec3 H = normalize(V + uSun); c += uSunCol * sh * 0.010 * pow(max(dot(N, H), 0.0), 14.0) * vL.y; if (uNight > 0.5) c += lamps(vW, N, V, base * vL.y, vec3(0.0), 1.0, 0.6); gl_FragColor = finish(c, vW, a, 0.86); }`;
 export function leafMat(sway = 0.006, blade = false) {
@@ -448,7 +487,7 @@ export function skyMat() {
     vec3 q = n * 190.0, id = floor(q), f = fract(q) - 0.5; float r = hash(id.xy + id.z * 7.13); c += vec3(0.85, 0.92, 1.0) * step(0.985, r) * smoothstep(0.30, 0.0, length(f)) * (0.25 + 1.5 * fract(r * 913.0)) * smoothstep(0.03, 0.35, n.y);
     vec3 e = normalize(cross(uSun, vec3(0.0, 1.0, 0.0))), u = cross(e, uSun); vec2 p = vec2(dot(n, e), dot(n, u)) / 0.052; float d2 = dot(p, p); if (g > 0.9 && d2 < 1.1) { float sea = smoothstep(0.42, 0.62, noise(p * 2.1 + 4.0) * 0.65 + noise(p * 5.3 + 9.0) * 0.35), pit = noise(p * 17.0); float limb = sqrt(max(0.0, 1.0 - d2)); c = mix(c, vec3(1.0, 0.95, 0.84) * (1.45 - 0.62 * sea) * (0.88 + 0.2 * pit) * (0.55 + 0.45 * limb) * 1.5, smoothstep(1.02, 0.97, d2)); }
     c += vec3(0.55, 0.62, 0.78) * (pow(g, 260.0) * 0.16 + pow(g, 40.0) * 0.05); }
-  else c += uSunCol * (smoothstep(0.99965, 0.99988, g) * 26.0 + pow(g, 900.0) * 2.6 + pow(g, 60.0) * 0.16); float e = uHaze; gl_FragColor = finish(c, cameraPosition + n * 0.01, 1.0, 0.0); }`,
+  else c += uSunCol * (smoothstep(0.99965, 0.99988, g) * 26.0 * (1.0 - uSnow) + pow(g, 900.0) * 2.6 * (1.0 - uSnow) + pow(g, 60.0) * 0.16 * (1.0 - 0.8 * uSnow)); float e = uHaze; gl_FragColor = finish(c, cameraPosition + n * 0.01, 1.0, 0.0); }`,
   });
 }
 export function waterMat() {

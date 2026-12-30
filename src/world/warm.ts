@@ -1,8 +1,10 @@
 // Compiles every shader the game uses while the map is still downloading. Left to first use, they would compile one after another and freeze the first seconds.
 import * as THREE from 'three';
+import { puffMat } from '../fx.ts';
+import { shadeMat } from './dasher.ts';
 import { depthLeaf, depthSkin, depthSolid, flatMat, glassMat, leafMat, mat, skyMat, waterMat } from './material.ts';
 
-type Kind = 'one' | 'many' | 'tinted' | 'skinned';
+type Kind = 'one' | 'many' | 'tinted' | 'skinned' | 'bare';
 /** One triangle laid out in memory exactly like the real meshes, since drivers build a pipeline per layout. */
 function geometry(k: Kind) {
   const g = new THREE.BufferGeometry(),
@@ -11,7 +13,7 @@ function geometry(k: Kind) {
     b = (n: string, c: number, norm = true) =>
       g.setAttribute(n, new THREE.BufferAttribute(new Uint8Array(3 * c), c, norm));
   f('position', 3);
-  g.setAttribute('normal', new THREE.BufferAttribute(new Int8Array(9), 3, true));
+  if (k !== 'bare') g.setAttribute('normal', new THREE.BufferAttribute(new Int8Array(9), 3, true));
   f('uv', 2);
   if (skin) b('color', 3);
   else g.setAttribute('color', new THREE.BufferAttribute(new Uint16Array(9), 3, true));
@@ -30,6 +32,8 @@ export function warm(
   film: THREE.Material[],
   draw: (s: THREE.Scene, c: THREE.PerspectiveCamera) => void,
   prime: (s: THREE.Scene, c: THREE.PerspectiveCamera) => void,
+  /** Things that are ready made, such as the snow: copies of them are compiled as they are. */
+  more: THREE.Mesh[] = [],
 ) {
   const cam = new THREE.PerspectiveCamera(),
     tex = new THREE.Texture(),
@@ -106,6 +110,10 @@ export function warm(
       mesh(mat({ skin: true }), 'skinned'),
       mesh(mat({ map: tex })),
       mesh(mat({ map: tex, double: true })),
+      mesh(mat({ map: tex }), 'many'),
+      mesh(mat({ skin: true, poses: true }), 'tinted'),
+      mesh(shadeMat(), 'bare'),
+      mesh(puffMat(), 'many'),
       mesh(mat(), 'many'),
       mesh(leafMat()),
       mesh(leafMat(), 'many'),
@@ -125,11 +133,20 @@ export function warm(
       mesh(depthLeaf, 'tinted'),
       mesh(flatMat({ map: tex, face: true })),
       ...film.map((m) => mesh(m)),
+      ...more.map((o) => Object.assign(o.clone(), { visible: true })),
     ]) {
       await go([m]);
       if (film.length && !film.includes(m.material as THREE.Material)) prime(keep[keep.length - 1], cam);
       await new Promise((ok) => setTimeout(ok, 20));
     }
   }; // one at a time, so no single pause is long
-  return { first, rest, keep };
+  /** For a machine that started without the film camera and turns out to be fast enough for it. */
+  const later = async (l: THREE.Material[]) => {
+    for (const m of l) await go([mesh(m)]);
+    for (const s of [...keep]) {
+      prime(s, cam);
+      await new Promise((ok) => setTimeout(ok, 16));
+    }
+  };
+  return { first, rest, later, keep };
 }

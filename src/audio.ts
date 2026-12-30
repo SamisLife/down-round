@@ -283,7 +283,7 @@ export class Sound {
   crash(speed: number, why: Why | '') {
     const k = 0.5 + 0.5 * Math.min(1, speed / 20),
       soft = why === 'bear' || why === 'bull' || why === 'partner' || why === 'dasher';
-    this.contact(soft ? 'body' : why === 'car' ? 'panel' : 'tyre', 0.74 * k);
+    this.contact(soft ? 'body' : why === 'car' ? 'panel' : why === 'tree' ? 'wood' : 'tyre', 0.74 * k);
     this.hit(soft ? 430 : 920, 0.19, 0.94 * k);
     this.contact('frame', (soft ? 0.14 : 0.29) * k, 0.015);
     this.contact('body', 0.55 * k, 0.042);
@@ -292,7 +292,23 @@ export class Sound {
     this.hit(550, 0.68, 0.32 * k, 'lowpass', 0.12, 0.065);
     this.slap(0.82 * k, 0.066);
   }
-  clatter(what: 'frame' | 'front' | 'rear' | 'bars' | 'lid' | 'body', k: number) {
+  /** Cloth dragged over asphalt; a new grain every few hundredths of a second. */
+  rasp(k: number) {
+    if (k < 0.05) return;
+    this.hit(1500 + Math.random() * 500, 0.11, 0.1 * k, 'bandpass');
+    this.hit(420, 0.12, 0.13 * k);
+  }
+  clatter(what: 'frame' | 'front' | 'rear' | 'bars' | 'lid' | 'body' | 'coin', k: number) {
+    if (what === 'coin') {
+      // A hundred and fifty kilos of petty cash settling on the road: every touch rings, and they come faster and faster.
+      const f = 1 + (Math.random() - 0.5) * 0.05,
+        g = Math.min(1, 0.25 + k * 1.6);
+      this.tone(415 * f, 0.5, 0.15 * g);
+      this.tone(1130 * f, 0.34, 0.09 * g);
+      this.tone(2360 * f, 0.16, 0.05 * g);
+      this.hit(240, 0.12, 0.5 * k);
+      return;
+    }
     if (k < 0.035) return;
     if (what === 'body') {
       this.contact('body', 0.67 * k);
@@ -408,6 +424,93 @@ export class Sound {
   mail() {
     this.tone(880, 0.16, 0.16, 0, 'sine');
     this.tone(1318, 0.5, 0.16, 0.11, 'sine');
+  }
+  /** Head first into a coin the size of a garage door. */
+  gong() {
+    for (const [f, d, g] of [
+      [147, 2.6, 0.3],
+      [233, 2.2, 0.17],
+      [391, 1.7, 0.12],
+      [902, 0.8, 0.06],
+    ])
+      this.tone(f, d, g, 0, 'sine', f * 0.985);
+    this.hit(300, 0.25, 0.9);
+    this.clang();
+  }
+  private horn: { level: GainNode; bend: ConstantSourceNode } | null = null;
+  /** The horn of a car whose alarm is going, held for as long as its lamps are lit. `k`: how loud it is from here. */
+  honk(on: boolean, k: number) {
+    const c = this.ctx;
+    if (!c || !this.out || (!on && !this.horn)) return;
+    if (!this.horn) {
+      // Two steel diaphragms a rough third apart. Each hammers against its stop, so most of the sound is overtones around two kilohertz.
+      const level = c.createGain(),
+        bend = c.createConstantSource(),
+        body = c.createBiquadFilter(),
+        air = c.createBiquadFilter();
+      level.gain.value = 0;
+      bend.offset.value = -70;
+      bend.start();
+      body.type = 'highpass';
+      body.frequency.value = 330;
+      air.type = 'lowpass';
+      air.frequency.value = 4600;
+      for (const [f, g, peak] of [
+        [415, 0.5, 2050],
+        [498, 0.42, 2650],
+      ]) {
+        const n = 24,
+          re = new Float32Array(n),
+          im = new Float32Array(n);
+        for (let i = 1; i < n; i++) {
+          const a = (1 / i ** 1.15 + 0.36 * Math.exp(-(((i * f - peak) / 780) ** 2))) * (i % 2 ? 1 : 0.8);
+          re[i] = a * Math.cos(i * i * 1.7);
+          im[i] = a * Math.sin(i * i * 1.7);
+        }
+        const o = c.createOscillator(),
+          a = c.createGain();
+        o.setPeriodicWave(c.createPeriodicWave(re, im));
+        o.frequency.value = f;
+        bend.connect(o.detune);
+        a.gain.value = g;
+        o.connect(a).connect(body);
+        o.start();
+      }
+      // The buzz of the contacts, and the houses across the street answering twice.
+      const buzz = c.createBufferSource(),
+        rasp = c.createBiquadFilter(),
+        some = c.createGain();
+      buzz.buffer = this.noise;
+      buzz.loop = true;
+      rasp.type = 'bandpass';
+      rasp.frequency.value = 2300;
+      rasp.Q.value = 0.9;
+      some.gain.value = 0.09;
+      buzz.connect(rasp).connect(some).connect(body);
+      buzz.start();
+      body.connect(level).connect(air).connect(this.out);
+      for (const [time, gain, dark] of [
+        [0.061, 0.26, 2200],
+        [0.137, 0.15, 1300],
+      ]) {
+        const d = c.createDelay(0.3),
+          q = c.createGain(),
+          l = c.createBiquadFilter();
+        d.delayTime.value = time;
+        q.gain.value = gain;
+        l.type = 'lowpass';
+        l.frequency.value = dark;
+        level.connect(d).connect(l).connect(q).connect(this.out);
+      }
+      this.horn = { level, bend };
+    }
+    const { level, bend } = this.horn,
+      t = c.currentTime;
+    level.gain.cancelScheduledValues(t);
+    level.gain.setTargetAtTime(on ? 0.21 * k : 0, t, on ? 0.011 : 0.018);
+    bend.offset.cancelScheduledValues(t);
+    bend.offset.setTargetAtTime(on ? 0 : -70, t, on ? 0.022 : 0.05); // the note climbs as it gets going and sags as it lets go
+    if (on) level.gain.setTargetAtTime(0, t + 0.6, 0.03); // never left sounding if the game stops drawing
   }
   clang() {
     for (const [f, g] of [

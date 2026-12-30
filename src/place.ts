@@ -424,6 +424,28 @@ const FALLS: Record<
       ],
     ],
   },
+  tree: {
+    subject: 'Money does not grow there',
+    mood: 'meh',
+    reason: 'Hit a tree',
+    pop: 'That’s a tree!',
+    own: 'hit a tree',
+    tip: 'Seed rounds are down the road, not up a tree.',
+    say: (mph) => [
+      [
+        'You told us you were raising a seed round. We did not think you meant this.',
+        `You went into the tree at ${mph}. It has been growing steadily for forty years. You have not.`,
+      ],
+      [
+        'We like founders who branch out. You did it with your face.',
+        'The tree has shown slow, steady growth and has never missed a quarter. We are now talking to the tree.',
+      ],
+      [
+        'We asked for the root cause. It turns out that it has actual roots.',
+        `Nobody here had seen anyone hug a tree at ${mph} before.`,
+      ],
+    ],
+  },
   cart: {
     subject: 'Your groceries have arrived',
     mood: 'meh',
@@ -601,6 +623,10 @@ const FALLS: Record<
       [
         'We noticed a sudden drop in the coin. So did you, from underneath.',
         'You are now fully exposed to crypto. Mostly your ribs.',
+      ],
+      [
+        'We could not agree on your application, so we flipped a coin.',
+        'It came down on your side. All of it, on your side, then on your legs.',
       ],
       ['Timing the market is hard. You timed it perfectly, with your face.', 'Please don’t call this diversifying.'],
     ],

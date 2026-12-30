@@ -681,7 +681,12 @@ export class Batch {
         const v = t.carV(c, now),
           go = v ? 1 : 0.35,
           ph = now * 2.1 + i * 1.7,
-          m = this.place(at, c.d, 0.012 * go * Math.sin(ph * 0.5), 0.01 * go * Math.sin(ph));
+          m = this.place(
+            at,
+            c.d,
+            0.012 * go * Math.sin(ph * 0.5),
+            0.01 * go * Math.sin(ph) + 0.11 * Math.exp(-hit * 1.6) * Math.sin(hit * 7),
+          ); // and wallows when somebody rides into it
         for (const o of [this.pod, this.loads, this.plates]) o.setMatrixAt(b, m);
         this.lamps.setMatrixAt(b, v < 0.4 && (time * 1.5 + i * 0.13) % 1 < 0.55 ? m : this.off);
         this.stuck.setMatrixAt(b, c.v ? this.off : m);
