@@ -15,7 +15,6 @@ import { Store } from './db.ts';
 import { Rooms } from './rooms.ts';
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url)),
-  HILLS = new Set<string>(NAMES),
   BOARDS = new Set<string>(LEVELS.map(board));
 /** What a shared link says. */
 const ABOUT: Record<HillId, { street: string; text: string; image: string }> = {
@@ -272,8 +271,8 @@ export function start(o: { port?: number; data?: string | null; dist?: string } 
       }).end(enc === 'br' ? f.br : enc ? f.gz : f.raw);
       return;
     }
-    if (HILLS.has(u.pathname.slice(1))) return page(q, r, u);
-    r.writeHead(302, { Location: `/${NAMES[0]}` }).end();
+    if (u.pathname === '/') return page(q, r, u);
+    r.writeHead(302, { Location: `/${u.search}` }).end(); // old addresses had the street in them: keep their ghost or room
   });
   const wss = new WebSocketServer({ noServer: true, maxPayload: 1024 });
   server.on('upgrade', (q, sock, head) => {
@@ -312,7 +311,7 @@ export function start(o: { port?: number; data?: string | null; dist?: string } 
 }
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const s = await start();
-  console.log(`Down Round on http://localhost:${s.port}/${NAMES[0]}`);
+  console.log(`Down Round on http://localhost:${s.port}`);
   for (const g of ['SIGINT', 'SIGTERM'] as const)
     process.on(g, () => {
       setTimeout(() => process.exit(0), 1500).unref();

@@ -40,7 +40,7 @@ export function fall(
   d: number,
   v: number,
   seed: number,
-  sliding = false,
+  glancing = false,
   lean = 0.1,
   coin: { d: number; r: number; low: number; vy: number; turn: number } | null = null,
   contact?: { impact: Impact; why: Why },
@@ -82,7 +82,9 @@ export function fall(
   const m = coin && t.point(s0 + 0.5, coin.d),
     face = -yaw - Math.PI / 2 + (coin?.turn ?? 0);
   return new Wreck(new Land(t), {
-    ...contact,
+    ...(glancing
+      ? { why: 'wall', impact: { vx: c * v, vy: 0, vz: s * v, nx: -s, nz: c, speed: Math.min(7, v * 0.45) } }
+      : contact),
     coin: coin &&
       m && {
         id: 0,
@@ -97,7 +99,6 @@ export function fall(
     vel: [c * v, 0, s * v],
     yaw,
     lean,
-    sliding,
     air: false,
     bits: {
       frame: bit([0, 0, 0]),

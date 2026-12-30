@@ -5,8 +5,7 @@ export const GHOST_HZ = 15,
   GHOST_EVERY = 4,
   VERSION = 2;
 export const F_TUCK = 1,
-  F_SLIDE = 2,
-  F_AIR = 4,
+  F_AIR = 4, // 2 was the skid, in runs from before it was taken out
   F_CRASH = 8,
   F_BRAKE = 16,
   F_STRETCH = 32;
@@ -41,7 +40,6 @@ export function snapshot(sim: Sim): GhostFrame {
     flip: sim.flip,
     flags:
       (sim.tucking ? F_TUCK : 0) |
-      (sim.sliding ? F_SLIDE : 0) |
       (sim.air ? F_AIR : 0) |
       (sim.crash > 0 ? F_CRASH : 0) |
       (sim.braking ? F_BRAKE : 0) |

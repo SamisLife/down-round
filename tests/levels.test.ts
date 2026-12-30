@@ -74,7 +74,7 @@ test('every level and headline can be ridden down, and the server accepts the ru
       for (const o of [
         {},
         ...[7, 7.3, 7.6, 7.9].flatMap((grip) =>
-          [0.44, 0.48, 0.52].flatMap((look) => [true, false].map((tuck) => ({ grip, look, slide: false, tuck }))),
+          [0.44, 0.48, 0.52].flatMap((look) => [true, false].map((tuck) => ({ grip, look, tuck }))),
         ),
       ]) {
         const s = new Sim(t);
@@ -195,7 +195,7 @@ test('the chat can be muted, and carts can be jumped', () => {
   s.loc = t.locateGlobal(p.x, p.z);
   let muted = 0;
   for (let i = 0; i < 90; i++) {
-    s.step({ steer: 0, tuck: false, brake: false, slide: false });
+    s.step({ steer: 0, tuck: false, brake: false });
     if (s.events.includes('mute')) muted++;
   }
   assert.equal(muted, 1);
@@ -220,7 +220,6 @@ test('the chat can be muted, and carts can be jumped', () => {
         ),
         tuck: false,
         brake: false,
-        slide: false,
         hop: k,
       });
     }
@@ -357,7 +356,6 @@ test('a loose red sheet can be jumped, and a green one can be caught in the air'
           ),
           tuck: false,
           brake: false,
-          slide: false,
           hop: k,
         });
       }
@@ -475,7 +473,7 @@ const put = (t: Track, at: number, d: number, v: number) => {
   s.loc = t.locateGlobal(p.x, p.z);
   return s;
 };
-const still = { steer: 0, tuck: false, brake: false, slide: false };
+const still = { steer: 0, tuck: false, brake: false };
 test('the stock chart: every row of red candles leaves a way through, and green ones are clear to ride up', () => {
   const seen = new Set<string>();
   for (let seed = 0; seed < 60; seed++) {

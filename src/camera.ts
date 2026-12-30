@@ -31,7 +31,6 @@ export interface Target {
   steer: number;
   air: boolean;
   braking?: boolean;
-  sliding?: boolean;
 }
 
 export class Chase {
@@ -99,15 +98,14 @@ export class Chase {
     // Look into the bend: aim partly at where the street goes next.
     const ahead = this.track.at(target.s + CHASE.lookAhead + target.speed * CHASE.lookAheadSeconds),
       roadYaw = Math.atan2(ahead.tz, ahead.tx);
-    const desiredYaw = target.travel + wrap(roadYaw - target.travel) * (target.sliding ? 0.56 : 0.4);
+    const desiredYaw = target.travel + wrap(roadYaw - target.travel) * 0.4;
     this.yaw += Math.max(
       -dt * CHASE.maxYawRate,
       Math.min(dt * CHASE.maxYawRate, wrap(desiredYaw - this.yaw) * ease(dt, target.crash ? 2 : 6.5)),
     );
     this.wide += ((target.crash ? 1 : 0) - this.wide) * ease(dt, target.crash ? 5 : 2.2);
-    // Follow the road through a skid. Close up as the rider sheds speed,
-    // then let the bike pull away as the rear tyre finds grip again.
-    const brake = this.calm || target.air || target.crash ? 0 : target.sliding ? 1 : target.braking ? 0.65 : 0;
+    // Close up as the rider sheds speed, then let the bike pull away again.
+    const brake = this.calm || target.air || target.crash ? 0 : target.braking ? 0.65 : 0;
     this.brake += (brake - this.brake) * ease(dt, brake > this.brake ? 6 : 3.8);
     const distance = CHASE.baseDistance - 0.23 * speedRatio - this.brake * 0.48;
     this.dist +=

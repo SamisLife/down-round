@@ -6,7 +6,7 @@ import { drive } from '../shared/bot.ts';
 import { Pack } from '../shared/pack.ts';
 import { track } from './helpers.ts';
 const t = track('20th'),
-  idle: Input = { steer: 0, tuck: false, brake: false, slide: false };
+  idle: Input = { steer: 0, tuck: false, brake: false };
 const rng = (seed: number) => () => (seed = (seed * 48271) % 2147483647) / 2147483647;
 /** Two riders on an open stretch, `ds` ahead and `dd` to the right of you, at these speeds and headings. */
 function pair(ds: number, dd: number, you: [number, number], them: [number, number]) {
@@ -117,7 +117,7 @@ test('someone who looks where they are going gets past them most of the time', (
   assert.ok(lost < 14, `lost ${lost} of 40`);
 });
 test('two different partners each time, and every one of them turns up', async () => {
-  Object.assign(globalThis, { location: { pathname: '/20th' } });
+  Object.assign(globalThis, { location: { pathname: '/' } });
   const { PARTNERS, draw } = await import('../src/partners.ts'),
     seen = new Set<string>(),
     r = rng(3);
@@ -168,7 +168,6 @@ test('every way to fall off has its own email, and they all read well', async ()
       'coin',
       'investors',
       'landing',
-      'slide',
       'cart',
       'whale',
       'answer',

@@ -13,7 +13,7 @@ let s: Awaited<ReturnType<typeof start>>,
   dir = '';
 const t = track(),
   pace = ride(t).ghost,
-  slow = ride(t, { grip: 7, look: 0.5, slide: false, tuck: false }).ghost;
+  slow = ride(t, { grip: 7, look: 0.5, tuck: false }).ghost;
 before(async () => {
   dir = mkdtempSync(join(tmpdir(), 'hb-'));
   writeFileSync(join(dir, 'index.html'), '<title>x</title><!--META--><body>');
@@ -69,7 +69,7 @@ test('each level has its own leaderboard, and a link remembers which', async () 
   assert.equal((await (await fetch(`${url}/api/board/20th`)).json()).riders, 2);
   assert.equal((await (await fetch(`${url}/api/runs/${r.id}`)).json()).level, 2);
   assert.equal((await (await fetch(`${url}/api/runs/${first}`)).json()).level, 1);
-  assert.match(await (await fetch(`${url}/20th?ghost=${r.id}&level=2`)).text(), /down 20th St, level 2"/);
+  assert.match(await (await fetch(`${url}/?ghost=${r.id}&level=2`)).text(), /down 20th St, level 2"/);
   assert.equal((await fetch(`${url}/api/board/20th-9`)).status, 404);
 });
 test('bad runs are refused', async () => {
@@ -83,15 +83,19 @@ test('only the rider can rename their run', async () => {
   assert.equal((await post(`runs/${first}/name`, { key, name: '</script><b>' })).status, 200);
 });
 test('challenge links carry the dare in the page, safely escaped', async () => {
-  const h = await (await fetch(`${url}/20th?ghost=${first}`)).text();
+  const h = await (await fetch(`${url}/?ghost=${first}`)).text();
   assert.match(h, /og:title" content="Beat \/scriptb&#39;s 0:5\d down 20th St"/);
   assert.match(h, /id="challenge">\{/);
   assert.equal(h.match(/<\/script>/g)?.length, 1);
-  assert.equal((await fetch(`${url}/20th?ghost=gone`)).status, 200);
-  for (const old of ['/', '/lombard', '/lombard?ghost=x']) {
+  assert.equal((await fetch(`${url}/?ghost=gone`)).status, 200);
+  for (const [old, now] of [
+    ['/20th', '/'],
+    ['/lombard', '/'],
+    ['/20th?ghost=x&level=2', '/?ghost=x&level=2'],
+  ]) {
     const r = await fetch(url + old, { redirect: 'manual' });
     assert.equal(r.status, 302);
-    assert.equal(r.headers.get('location'), '/20th');
+    assert.equal(r.headers.get('location'), now);
   }
 });
 

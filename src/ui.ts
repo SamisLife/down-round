@@ -316,8 +316,8 @@ export const ui = {
     text(
       'keys',
       touch
-        ? 'Hold a side to steer, both sides to skid. Swipe up to jump.'
-        : 'Any key to start. Arrows or A D steer, up tucks, down brakes. Space jumps, shift skids.',
+        ? 'Hold a side to steer, both sides to brake. Swipe up to jump.'
+        : 'Any key to start. Arrows or A D steer, up tucks, down brakes. Space jumps.',
     );
   },
   plain(line: string) {
@@ -330,7 +330,7 @@ export const ui = {
     text('dare', `Beat ${name}’s ${clock(time, false)}`);
     document.title = `Beat ${name}’s ${clock(time, false)}`;
   },
-  hud(t: number, mph: number, gap: number | null, charge: number, sliding: boolean) {
+  hud(t: number, mph: number, gap: number | null) {
     text('time', clock(t));
     text('mph', String(Math.round(mph)));
     if (gap === null) text('gap', '');
@@ -338,8 +338,6 @@ export const ui = {
       text('gap', `${gap > 0 ? '+' : '−'}${Math.abs(gap).toFixed(2)}`);
       $('gap').className = gap > 0 ? 'down' : 'up';
     }
-    $('charge').classList.toggle('on', sliding);
-    if (sliding) ($('charge').firstElementChild as HTMLElement).style.transform = `scaleX(${charge.toFixed(2)})`;
   },
   /** The latest move, its points, and how long the chain has left. */
   trick(name: string, pts: number, chain: number, score = 0) {

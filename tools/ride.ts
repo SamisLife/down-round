@@ -15,8 +15,8 @@ track.set({ level, news, seed: 1 });
 const trace = process.argv.includes('--trace');
 const skills: Record<string, BotSkill> = {
   pace: PACE,
-  slow: { grip: 5.5, look: 0.5, slide: false, tuck: false },
-  fast: { grip: 9.9, look: 0.42, slide: true, tuck: true },
+  slow: { grip: 5.5, look: 0.5, tuck: false },
+  fast: { grip: 9.9, look: 0.42, tuck: true },
 };
 for (const [name, skill] of Object.entries(skills)) {
   const sim = new Sim(track),

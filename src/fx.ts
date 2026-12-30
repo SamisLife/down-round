@@ -1,11 +1,10 @@
-// Cheap effects: specks of dust in the sun, kicked-up dirt and petals, dust clouds, tyre marks. Four draw calls in all.
+// Cheap effects: specks of dust in the sun, kicked-up dirt and petals, dust clouds. Three draw calls in all.
 import * as THREE from 'three';
 import { flatMat, mat } from './world/material.ts';
 import { plain } from './world/geo.ts';
 
 const LINES = 70,
   BITS = 90,
-  MARKS = 220,
   PUFFS = 48;
 /** Dust: soft round clouds that face the camera, grow and thin out. */
 export function puffMat() {
@@ -40,8 +39,6 @@ export class Fx {
   private bits: THREE.InstancedMesh;
   private bp = new Float32Array(BITS * 8);
   private bi = 0;
-  private marks: THREE.InstancedMesh;
-  private mi = 0;
   private puffs: THREE.InstancedMesh;
   private pp = new Float32Array(PUFFS * 8);
   private pi = 0;
@@ -60,8 +57,6 @@ export class Fx {
   set winter(on: boolean) {
     const c = (o: THREE.InstancedMesh) => (o.material as THREE.ShaderMaterial).uniforms;
     c(this.puffs).uC.value.set(on ? '#eef3fa' : '#d8c4a6');
-    c(this.marks).uC.value.set(on ? '#79828f' : '#0d0a08');
-    c(this.marks).uOpacity.value = on ? 0.5 : 0.38;
   }
   constructor(scene: THREE.Object3D) {
     this.lineMat = flatMat({ color: '#fff3dc', opacity: 0, double: true });
@@ -74,14 +69,7 @@ export class Fx {
     this.bits = new THREE.InstancedMesh(g, mat(), BITS);
     this.bits.frustumCulled = false;
     for (let i = 0; i < BITS; i++) this.bits.setColorAt(i, this.c.set('#fff'));
-    const k = new THREE.PlaneGeometry(1, 1);
-    k.rotateX(-Math.PI / 2);
-    this.marks = new THREE.InstancedMesh(k, flatMat({ color: '#0d0a08', opacity: 0.38, offset: -5 }), MARKS);
-    this.marks.count = 0;
-    this.marks.frustumCulled = false;
-    this.marks.renderOrder = 1;
     this.m.makeScale(0, 0, 0);
-    for (let i = 0; i < MARKS; i++) this.marks.setMatrixAt(i, this.m);
     for (let i = 0; i < BITS; i++) this.bits.setMatrixAt(i, this.m);
     const pg = new THREE.PlaneGeometry(1, 1);
     pg.setAttribute('aFade', this.fade);
@@ -89,9 +77,9 @@ export class Fx {
     this.puffs.frustumCulled = false;
     this.puffs.renderOrder = 4;
     this.puffs.visible = false;
-    scene.add(this.lines, this.bits, this.marks, this.puffs);
+    scene.add(this.lines, this.bits, this.puffs);
   }
-  /** A cloud of dust from a skidding or landing tyre. */
+  /** A cloud of dust from a landing tyre. */
   puff(x: number, y: number, z: number, n: number, vx: number, vz: number, size = 1) {
     const R = Math.random;
     for (let i = 0; i < n; i++)
@@ -161,35 +149,7 @@ export class Fx {
     }
     if (this.bits.instanceColor) this.bits.instanceColor.needsUpdate = true;
   }
-  private lastMark = new THREE.Vector3();
-  private marking = false;
-  lift() {
-    this.marking = false;
-  }
-  mark(x: number, y: number, z: number) {
-    const p = this.lastMark,
-      dx = x - p.x,
-      dy = y - p.y,
-      dz = z - p.z,
-      len = Math.hypot(dx, dy, dz);
-    if (!this.marking || len > 2) {
-      p.set(x, y, z);
-      this.marking = true;
-      return;
-    }
-    if (len < 0.09) return;
-    this.q.setFromEuler(this.e.set(0, -Math.atan2(dz, dx), Math.atan2(dy, Math.hypot(dx, dz)), 'YZX'));
-    this.marks.setMatrixAt(
-      this.mi++ % MARKS,
-      this.m.compose(this.p.set(x - dx / 2, y - dy / 2 + 0.023, z - dz / 2), this.q, this.s.set(len + 0.012, 1, 0.064)),
-    );
-    this.marks.count = Math.min(this.mi, MARKS);
-    this.marks.instanceMatrix.needsUpdate = true;
-    p.set(x, y, z);
-  }
   clear() {
-    this.lift();
-    this.mi = this.marks.count = 0;
     this.bp.fill(0);
     this.pp.fill(0);
   }

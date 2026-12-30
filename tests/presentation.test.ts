@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { F_SLIDE, F_BRAKE, GHOST_HZ } from '../shared/ghost.ts';
+import { F_BRAKE, F_CRASH, GHOST_HZ } from '../shared/ghost.ts';
 import { planReplay } from '../src/replay.ts';
 import { Suspension } from '../src/suspension.ts';
 import { track } from './helpers.ts';
@@ -26,21 +26,21 @@ test('crash replays follow the wheel only when it detached', () => {
   }
 });
 
-test('the first equally long skid opens the replay and the bell takes priority over tricks', () => {
+test('the first equally long fall opens the replay and the bell takes priority over tricks', () => {
   const frames = Array.from({ length: 10 * GHOST_HZ }, (_, i) => ({
     x: 0,
     z: 0,
     h: 0,
     yaw: 0,
     lean: 0,
-    flags: (i >= 29 && i < 39) || (i >= 60 && i < 70) ? F_SLIDE : 0,
+    flags: (i >= 29 && i < 39) || (i >= 60 && i < 70) ? F_CRASH : 0,
   }));
   const shots = planReplay(road, frames, { ...finish, bell: 8, stage: 5, best: { pts: 80, t: 4 } });
   assert.deepEqual(
     shots.map((shot) => shot.kind),
     ['low', 'bell', 'finish'],
   );
-  assert.equal(shots[0].from, 1.7);
+  assert.equal(shots[0].from, 1.5);
   assert.equal(shots[1].from, 7.25);
 });
 

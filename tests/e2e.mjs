@@ -17,7 +17,7 @@ const rideOut = async (g) => {
   await g.until(() => window.game.debug.posted, 5000);
 };
 async function solo() {
-  const a = await open({ url: `${base}/20th?debug&autopilot` });
+  const a = await open({ url: `${base}/?debug&autopilot` });
   await a.page.evaluate(() => {
     localStorage.setItem('hb-name', 'Casey');
     Object.defineProperty(navigator, 'clipboard', {
@@ -33,7 +33,7 @@ async function solo() {
   ok('run posted and ranked');
   await a.page.click('#share');
   const link = await a.page.evaluate(() => window.copied);
-  assert.match(link, /\/20th\?ghost=[\w-]{8}$/);
+  assert.match(link, /:\d+\/\?ghost=[\w-]{8}$/);
   ok('challenge link copied');
   const b = await open({ url: link + '&debug' });
   assert.match(await text(b, 'dare'), /^Beat Casey’s 0:4\d$/);
@@ -67,11 +67,11 @@ async function solo() {
   await a.browser.close();
 }
 async function live() {
-  const a = await open({ url: `${base}/20th?debug&autopilot` });
+  const a = await open({ url: `${base}/?debug&autopilot` });
   await a.page.click('#live');
   await a.until(() => /^[A-Z]{5}$/.test(document.querySelector('#roomCode').textContent));
   const code = await text(a, 'roomCode'),
-    b = await open({ url: `${base}/20th?debug&autopilot&room=${code}` });
+    b = await open({ url: `${base}/?debug&autopilot&room=${code}` });
   await a.until(() => window.game.debug.peers === 1);
   await b.until(() => window.game.debug.peers === 1);
   ok(`two riders in room ${code}`);
@@ -87,7 +87,7 @@ async function live() {
   await Promise.all([a.browser.close(), b.browser.close()]);
 }
 async function phone() {
-  const g = await open({ url: `${base}/20th?debug`, width: 390, height: 844, dpr: 2, touch: true }),
+  const g = await open({ url: `${base}/?debug`, width: 390, height: 844, dpr: 2, touch: true }),
     steer = () => g.page.evaluate(() => ({ ...window.game.ctl.state }));
   assert.match(await text(g, 'goText'), /Tap to drop in/);
   await g.page.touchscreen.tap(200, 300);
@@ -96,23 +96,23 @@ async function phone() {
   ok('phone: one tap and rolling');
   const r = await g.page.touchscreen.touchStart(320, 600);
   await sleep(250);
-  assert.deepEqual([(await steer()).steer, (await steer()).slide], [1, false]);
+  assert.deepEqual([(await steer()).steer, (await steer()).brake], [1, false]);
   const l = await g.page.touchscreen.touchStart(60, 600);
   await sleep(250);
-  assert.deepEqual([(await steer()).steer, (await steer()).slide], [1, true]);
+  assert.deepEqual([(await steer()).steer, (await steer()).brake], [0, true]);
   await r.end();
   await sleep(250);
-  assert.deepEqual([(await steer()).steer, (await steer()).slide], [-1, false]);
+  assert.deepEqual([(await steer()).steer, (await steer()).brake], [-1, false]);
   await l.end();
   await sleep(600);
   assert.deepEqual([(await steer()).steer, (await steer()).tuck], [0, true]);
-  ok('phone: hold a side to steer, both to slide, let go to tuck');
+  ok('phone: hold a side to steer, both to brake, let go to tuck');
   assert.equal(await g.page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
   assert.deepEqual(g.errors, []);
   await g.browser.close();
 }
 async function offline() {
-  const g = await open({ url: `${base}/20th?debug&autopilot` });
+  const g = await open({ url: `${base}/?debug&autopilot` });
   await g.page.setRequestInterception(true);
   g.page.on('request', (r) => (r.url().includes('/api/') ? r.abort() : r.continue()));
   await g.page.evaluate(() =>
@@ -138,13 +138,13 @@ async function offline() {
   await g.browser.close();
 }
 async function startups() {
-  const a = await open({ url: `${base}/lombard` });
-  assert.match(a.page.url(), /\/20th/);
+  const a = await open({ url: `${base}/20th` });
+  assert.equal(new URL(a.page.url()).pathname, '/');
   await a.browser.close();
-  ok('old address leads to 20th Street');
+  ok('old address leads to the game');
 }
 async function letters() {
-  const a = await open({ url: `${base}/20th?debug&autopilot` });
+  const a = await open({ url: `${base}/?debug&autopilot` });
   assert.match(await text(a, 'fine'), /Not affiliated/);
   await a.page.evaluate(() => {
     localStorage.setItem('hb-name', 'Casey');
@@ -170,7 +170,7 @@ async function letters() {
   ok('20th: ' + (await text(a, 'verdict')));
   await a.page.click('#share');
   const link = await a.page.evaluate(() => window.copied);
-  assert.match(link, /\/20th\?ghost=/);
+  assert.match(link, /\/\?ghost=/);
   const b = await open({ url: link + '&debug' });
   assert.match(await text(b, 'dare'), /^Beat Casey’s 0:\d\d$/);
   assert.match(await b.page.$eval('meta[property="og:title"]', (e) => e.content), /20th St/);
@@ -185,7 +185,7 @@ async function letters() {
 }
 /** Ride into a partner on purpose: the run is over, nothing is saved, and the email comes from the one you hit. */
 async function lose() {
-  const g = await open({ url: `${base}/20th?debug&autopilot` });
+  const g = await open({ url: `${base}/?debug&autopilot` });
   await g.page.evaluate(() => localStorage.setItem('hb-name', 'Casey'));
   await g.page.keyboard.press('w');
   await g.until(() => window.game.debug.state === 'race');
@@ -207,7 +207,7 @@ async function lose() {
     m.travel = s.travel;
     m.v = 4;
     m.air = false;
-    G.pilot = () => ({ steer: 0, tuck: true, brake: false, slide: false });
+    G.pilot = () => ({ steer: 0, tuck: true, brake: false });
   });
   await g.until(() => window.game.debug.state === 'replay', 12000);
   assert.equal(await text(g, 'sender'), await g.page.evaluate(() => window.game.lost.who.name));
@@ -237,7 +237,7 @@ async function lose() {
 }
 /** Space jumps a Dasher; riding into one ends the run, with an email about lunch. */
 async function crash() {
-  const g = await open({ url: `${base}/20th?debug` });
+  const g = await open({ url: `${base}/?debug` });
   await g.page.evaluate(() => {
     localStorage.setItem('hb-name', 'Casey');
     window.game.pack = null;
@@ -283,7 +283,6 @@ async function crash() {
       steer: Math.max(-1, Math.min(1, (to().d - s.loc.d) * 0.8)),
       tuck: false,
       brake: false,
-      slide: false,
     });
   });
   await g.until(() => window.game.debug.state === 'replay', 12000);
@@ -307,7 +306,7 @@ async function crash() {
 }
 /** Finish level 1, go on from the email, finish level 2, and reach level 3. Nobody helps from the outside: the unlocking is the page's own. */
 async function levels() {
-  const g = await open({ url: `${base}/20th?debug&news=` });
+  const g = await open({ url: `${base}/?debug&news=` });
   // The bot rides, but the page must treat it as a person, or nothing would unlock.
   // It falls on about one random street in ten; then it does what a person does, and presses R.
   const down = async () => {
@@ -482,7 +481,7 @@ async function onward() {
       [390, 844, 1, 2],
       [844, 390, 5, 1],
     ].map(async ([width, height, from, to]) => {
-      const g = await open({ url: `${base}/20th?debug&news=&level=${from}`, width, height, touch: true });
+      const g = await open({ url: `${base}/?debug&news=&level=${from}`, width, height, touch: true });
       await g.page.keyboard.press('w');
       await g.until(() => window.game.debug.state === 'race');
       await g.page.evaluate(() => {
@@ -531,7 +530,7 @@ async function onward() {
 }
 /** Three wrong answers end the interview, and every headline starts without an error. */
 async function rejects() {
-  const g = await open({ url: `${base}/20th?debug&level=2&news=down` });
+  const g = await open({ url: `${base}/?debug&level=2&news=down` });
   await g.page.keyboard.press('w');
   await g.until(() => window.game.debug.state === 'race');
   await g.page.evaluate(() => {
@@ -555,7 +554,7 @@ async function rejects() {
   ok('three wrong answers: rejected, and back to the top of the same level');
   assert.deepEqual(g.errors, []);
   await g.browser.close();
-  const q = await open({ url: `${base}/20th?debug&level=4&news=` });
+  const q = await open({ url: `${base}/?debug&level=4&news=` });
   await q.page.keyboard.press('w');
   await q.until(() => window.game.debug.state === 'race');
   await q.page.evaluate(() => {
@@ -581,7 +580,7 @@ async function rejects() {
     ['ai', 3],
     ['rush', 2],
   ]) {
-    const h = await open({ url: `${base}/20th?debug&level=${level}&news=${news}` });
+    const h = await open({ url: `${base}/?debug&level=${level}&news=${news}` });
     await h.page.keyboard.press('w');
     await h.until(() => window.game.debug.state === 'race');
     await sleep(700);
@@ -594,17 +593,17 @@ async function rejects() {
   ok('headlines: snow, AI and lunch all start');
 }
 // Loading is timed with nothing else running, so other browsers do not slow it down.
-async function cold(hill) {
-  const a = await open({ url: `${base}/${hill}?debug` }),
+async function cold() {
+  const a = await open({ url: `${base}/?debug` }),
     t = await a.page.evaluate(() => performance.getEntriesByName('playable')[0].startTime);
   await a.browser.close();
   assert.ok(t < 3000, `playable in ${t} ms`);
-  ok(`${hill} playable in ${Math.round(t)} ms`);
+  ok(`playable in ${Math.round(t)} ms`);
 }
 // `node tests/e2e.mjs solo levels` runs only those.
 const only = process.argv.slice(2),
   group = async (...f) => Promise.allSettled(f.filter((q) => !only.length || only.includes(q.name)).map((q) => q()));
-if (!only.length || only.includes('cold')) await cold('20th');
+if (!only.length || only.includes('cold')) await cold();
 let bad = 0;
 for (const r of [
   ...(await group(solo, live, phone, offline)),

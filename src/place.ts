@@ -668,21 +668,6 @@ const FALLS: Record<
       ],
     ],
   },
-  slide: {
-    subject: 'Your burn rate',
-    mood: 'meh',
-    reason: 'Slid out',
-    pop: 'Road burn!',
-    own: 'slid down 20th Street without my bike',
-    tip: 'Let go of the skid sooner.',
-    say: (mph) => [
-      [
-        `You were skidding at ${mph}. Then the bike left, and you kept going.`,
-        'We asked about your burn rate. We did not mean on your elbows.',
-      ],
-      ['We saw some drift from the original plan.', 'Then we saw you go past without a bike.'],
-    ],
-  },
 };
 export const fall = (why: Crash) => FALLS[why];
 /** The one you get for falling off: no time, no money, and a partner who saw it. */

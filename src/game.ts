@@ -5,7 +5,6 @@ import { Sim, TICK, type Input } from '../shared/physics.ts';
 import { drive } from '../shared/bot.ts';
 import { goals, type Tally } from './goals.ts';
 import {
-  F_SLIDE,
   F_TUCK,
   GHOST_HZ,
   Recorder,
@@ -38,7 +37,7 @@ import { ClipRecorder } from './clip.ts';
 import { shareLink, shareVideo } from './sharing.ts';
 import { Room, challengeFromUrl, challengeLink, me, net, type Challenge, type Posted } from './net.ts';
 import { $, clock, ui, type State } from './ui.ts';
-import { HILL, LEVEL, PAPER, PLACE, email, fall, rejection, worth, type Crash, type Letter } from './place.ts';
+import { LEVEL, PAPER, PLACE, email, fall, rejection, worth, type Crash, type Letter } from './place.ts';
 import { LEVELS, board, newsOf, popAt, type Level, type News } from '../shared/course.ts';
 import { Guidance } from './guidance.ts';
 import { Snow } from './world/snow.ts';
@@ -833,7 +832,7 @@ export class Game {
       () =>
         void shareLink(
           this.ctl.touch,
-          `${location.origin}/${HILL}?room=${this.room?.state?.code ?? ''}`,
+          `${location.origin}/?room=${this.room?.state?.code ?? ''}`,
           PLACE.race,
           'Invite link copied',
         ),
@@ -1016,7 +1015,6 @@ export class Game {
       steer: s.steer,
       air: s.air && s.airTime > 0.1,
       braking: s.braking,
-      sliding: s.sliding,
     };
   }
   private poseYou(dt: number, t: Target) {
@@ -1034,7 +1032,6 @@ export class Game {
     return Math.max(0, Math.min(1, Math.max(k, 0.6 * (1 - wall / 2.5))));
   }
   private sit = { v: 0 };
-  private dust = 0;
   private idle(dt: number, now: number) {
     const t = this.target();
     Rider.felled = this.world.yc?.down ?? null;
@@ -1045,7 +1042,7 @@ export class Game {
     this.chase.title(t, (now - this.t0) / 1000);
     this.world.update(t.s, 0);
     this.fx.update(dt, this.cam, t.travel, 0, 0, false);
-    this.sound.update(0, { brick: false, air: false, slide: 0, tuck: false });
+    this.sound.update(0, { brick: false, air: false, scrub: 0, tuck: false });
   }
   /** One step of the world: you, then the two partners, then whatever touched. */
   private tick(i: Input) {
@@ -1176,7 +1173,6 @@ export class Game {
       } else {
         const d = drive(s);
         d.tuck = false;
-        d.slide = false;
         d.brake = s.loc.s > this.track.finish + 6;
         this.tick(d);
       }
@@ -1225,25 +1221,11 @@ export class Game {
     this.flyer(s.loc, s.air ? s.y - this.track.height(s.loc.s, s.loc.d) : 0, s.v);
     this.world.update(t.s, time);
     if (this.snow.o.visible) this.powder(dt);
-    if (s.sliding && Math.abs(s.steer) > 0.3 && !s.air) {
-      // Trace the rear contact patch, including its sideways sweep. A mark
-      // based on the centre of the bike floats on steep streets.
-      const x = t.x - Math.cos(s.yaw) * 0.5,
-        z = t.z - Math.sin(s.yaw) * 0.5;
-      this.track.locate(x, z, s.loc.s, this.rear);
-      const y = this.track.height(this.rear.s, this.rear.d);
-      this.fx.mark(x, y, z);
-      if ((this.dust += dt * s.v) > 0.65) {
-        this.dust %= 0.65;
-        const slip = Math.min(1, Math.abs(s.slip));
-        this.fx.puff(x, y, z, 1, Math.cos(t.travel) * s.v * 0.48, Math.sin(t.travel) * s.v * 0.48, 0.55 + slip * 0.8);
-      }
-    } else this.fx.lift();
     this.fx.update(dt, this.cam, t.travel, s.v, s.boost, true);
     this.sound.update(s.v, {
       brick: this.track.isCrooked(s.loc.s),
       air: s.air,
-      slide: s.sliding ? 0.35 + 0.65 * Math.abs(s.steer) : s.braking && s.v > 3 ? 0.25 : 0,
+      scrub: s.braking && s.v > 3 ? 0.25 : 0,
       tuck: s.tucking,
       load: s.load,
       beside: this.beside(s),
@@ -1261,7 +1243,7 @@ export class Game {
       L = this.track.finish - this.track.start,
       at = (x: number) => Math.max(0, (x - this.track.start) / L);
     if (this.state === 'race') {
-      ui.hud(time, s.v * MPH, gap, s.charge, s.sliding);
+      ui.hud(time, s.v * MPH, gap);
       ui.chain(Math.max(0, s.chainT / 4.5), s.score, s.chain);
       this.guidance.hint(s, this.ctl.touch, this.tally, this.pack);
     }
@@ -1375,20 +1357,18 @@ export class Game {
         const impact = s.impact,
           speed = impact?.speed || this.was.v,
           force = Math.min(1, speed / 15);
-        if (s.why !== 'slide') {
-          this.sound.crash(speed, s.why);
-          this.chase.bump(0.24 + force * 0.83);
-          if (impact && impact.speed >= 8)
-            this.fx.burst(
-              'crash',
-              s.x - impact.nx * 0.62,
-              s.y + 0.4,
-              s.z - impact.nz * 0.62,
-              Math.round(9 * force),
-              impact.vx * 0.27,
-              impact.vz * 0.27,
-            );
-        }
+        this.sound.crash(speed, s.why);
+        this.chase.bump(0.24 + force * 0.83);
+        if (impact && impact.speed >= 8)
+          this.fx.burst(
+            'crash',
+            s.x - impact.nx * 0.62,
+            s.y + 0.4,
+            s.z - impact.nz * 0.62,
+            Math.round(9 * force),
+            impact.vx * 0.27,
+            impact.vz * 0.27,
+          );
         if (this.track.isCrooked(s.loc.s)) this.fx.burst('leaves', s.x, s.y + 0.5, s.z, 18, vx, vz);
         if (this.lost) ui.pop(this.lost.rider ? `You ran over ${first(this.lost.who)}!` : fall(this.lost.why).pop);
         if (this.lost?.why === 'dasher') {
@@ -1498,8 +1478,6 @@ export class Game {
         this.sound.land(s.events.includes('soft') ? 0.23 : Math.min(1, 0.32 + this.was.airTime * 0.68));
         this.chase.bump(0.6);
         this.fx.puff(s.x, s.y, s.z, 6, vx, vz, 1.15);
-      } else if (e === 'boost') {
-        this.sound.boost();
       } else if (e === 'boxed') {
         this.sound.box();
         this.chase.bump(0.8);
@@ -1769,7 +1747,7 @@ export class Game {
       time = s.finished;
     this.state = 'coast';
     ui.state('coast');
-    ui.hud(time, s.v * MPH, null, 0, false);
+    ui.hud(time, s.v * MPH, null);
     ui.hint('');
     this.coast = 2;
     this.sound.cheer();
@@ -1853,7 +1831,7 @@ export class Game {
   private async shareClip() {
     const f = this.clip.file;
     if (!f || !this.run) return;
-    const url = this.lost ? `${location.origin}/${HILL}` : challengeLink(this.level, this.posted, this.run),
+    const url = this.lost ? location.origin : challengeLink(this.level, this.posted, this.run),
       text = this.lost
         ? `I ${this.lost.rider ? `ran over a cartoon ${this.lost.who.name}` : fall(this.lost.why).own} on the way to Y Combinator. Your turn: ${url}`
         : `${clock(this.run.time)} ${LEVEL[this.level].where}. Beat my ghost: ${url}`;
@@ -1981,7 +1959,7 @@ export class Game {
     this.sound.update(v * 0.8, {
       brick: this.track.isCrooked(this.replayLoc.s),
       air: !!(f.flags & 4),
-      slide: f.flags & F_SLIDE ? 0.6 : 0,
+      scrub: 0,
       tuck: !!(f.flags & F_TUCK),
       rate: 0.5,
     });
@@ -1999,7 +1977,7 @@ export class Game {
   private join(code: string) {
     this.room?.leave();
     const r = (this.room = new Room(code));
-    history.replaceState(null, '', `/${HILL}?room=${code}`);
+    history.replaceState(null, '', `/?room=${code}`);
     r.onGone = (why) => {
       if (this.room !== r) return;
       this.leave();
@@ -2095,7 +2073,7 @@ export class Game {
     for (const p of this.peers.values()) p.rider.remove();
     this.peers.clear();
     this.paintYou();
-    history.replaceState(null, '', `/${HILL}`);
+    history.replaceState(null, '', '/');
     this.lane = 0;
     this.toTitle();
   }
@@ -2118,7 +2096,7 @@ export class Game {
     this.chase.update({ ...t, speed: 0 }, dt);
     this.world.update(t.s, 0);
     this.fx.update(dt, this.cam, t.travel, 0, 0, false);
-    ui.hud(0, 0, null, 0, false);
+    ui.hud(0, 0, null);
     this.riders.movePeers(this.peers, this.state, this.lane, 0, dt);
   }
   /** Debug: ride ahead to time t with the autopilot, without waiting. */

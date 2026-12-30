@@ -40,7 +40,7 @@ async function load() {
       return src.call(this, s, t);
     };
   }, Date.now() % 1e6);
-  await p.goto(`${base}/${HILL}`);
+  await p.goto(`${base}/`);
   await p.waitForFunction(() => performance.getEntriesByName('shown').length);
   const t = await p.evaluate(() => performance.getEntriesByName('shown')[0].startTime);
   console.log(
@@ -50,7 +50,7 @@ async function load() {
 }
 // 2. Frame cost while riding.
 async function frames(rate, q, at, settled, extra = '') {
-  const g = await open({ url: `${base}/${HILL}?debug&autopilot&q=${q}${extra}`, width: 1440, height: 900 }),
+  const g = await open({ url: `${base}/?debug&autopilot&q=${q}${extra}`, width: 1440, height: 900 }),
     c = await g.page.createCDPSession();
   await sleep(800);
   if (settled) await g.page.waitForFunction(() => window.game.warm && !window.game.todo.length, { timeout: 30000 });

@@ -1,13 +1,12 @@
-// Keyboard and touch, folded into one Input. Touch: hold a side to steer, both sides to skid, swipe up to jump.
+// Keyboard and touch, folded into one Input. Touch: hold a side to steer, both sides to brake, swipe up to jump.
 import type { Input } from '../shared/physics.ts';
 
 export class Controls {
-  readonly state: Input = { steer: 0, tuck: false, brake: false, slide: false };
+  readonly state: Input = { steer: 0, tuck: false, brake: false };
   touch = matchMedia('(pointer: coarse)').matches;
   onKey: (k: string, e: KeyboardEvent) => void = () => {};
   private keys = new Set<string>();
   private fingers = new Map<number, -1 | 1>();
-  private first: -1 | 1 = 1;
   private quiet = 0;
   private hop = false;
   private from = new Map<number, { y: number; t: number }>();
@@ -32,9 +31,7 @@ export class Controls {
     el.addEventListener('pointerdown', (e) => {
       if (e.pointerType === 'mouse') return;
       this.touch = true;
-      const s = side(e);
-      if (!this.fingers.size) this.first = s;
-      this.fingers.set(e.pointerId, s);
+      this.fingers.set(e.pointerId, side(e));
       el.setPointerCapture?.(e.pointerId);
       this.from.set(e.pointerId, { y: e.clientY, t: e.timeStamp });
     });
@@ -49,8 +46,6 @@ export class Controls {
       el.addEventListener(t, (e) => {
         this.from.delete(e.pointerId);
         this.fingers.delete(e.pointerId);
-        const [last] = this.fingers.values();
-        if (last) this.first = last;
       });
     el.addEventListener('contextmenu', (e) => e.preventDefault());
     for (const t of ['touchstart', 'touchmove', 'gesturestart'])
@@ -69,24 +64,17 @@ export class Controls {
     s.steer = (has('ArrowRight', 'KeyD') ? 1 : 0) - (has('ArrowLeft', 'KeyA') ? 1 : 0);
     s.tuck = has('ArrowUp', 'KeyW');
     s.brake = has('ArrowDown', 'KeyS');
-    s.slide = has('ShiftLeft', 'ShiftRight');
     if (this.fingers.size) {
       const v = [...this.fingers.values()],
         l = v.includes(-1),
         r = v.includes(1);
-      s.slide = l && r;
-      s.steer = l && r ? this.first : r ? 1 : -1;
+      s.brake = l && r; // in the air, that flips the bike
+      s.steer = s.brake ? 0 : r ? 1 : -1;
       this.quiet = 0;
     } else if (this.touch && !k.size) {
       this.quiet += dt;
       s.tuck = this.quiet > 0.3 && !air;
     } // on phones you tuck by letting go
-    // In the air both sides flip the bike.
-    if (air && this.fingers.size && s.slide) {
-      s.brake = true;
-      s.slide = false;
-      s.steer = 0;
-    }
     return s;
   }
   reset() {

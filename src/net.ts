@@ -1,7 +1,7 @@
 // Talks to the server. Every call fails soft: the game works fully offline, minus the shared leaderboard.
 import { decodeGhost, encodeGhost, fromB64, toB64, type Ghost } from '../shared/ghost.ts';
 import { COURSE } from '../shared/physics.ts';
-import { HILLS, LEVELS, board, type Level, type News } from '../shared/course.ts';
+import { LEVELS, board, type Level, type News } from '../shared/course.ts';
 
 export interface Challenge {
   id: string | null;
@@ -155,7 +155,7 @@ export async function challengeFromUrl(): Promise<{ challenge: Challenge | null;
   return { challenge: null, missing: false };
 }
 export function challengeLink(level: Level, posted: Posted | null, g: Ghost) {
-  const at = `${location.origin}/${HILLS[0]}`;
+  const at = `${location.origin}/`;
   return posted
     ? `${at}?ghost=${posted.id}${level > 1 ? `&level=${level}` : ''}`
     : `${at}${level > 1 ? `?level=${level}` : ''}#g=${toB64(encodeGhost(g))}~${encodeURIComponent(me.name)}`;

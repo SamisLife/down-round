@@ -1,4 +1,4 @@
-import { F_AIR, F_SLIDE, F_CRASH, GHOST_HZ, type GhostFrame } from '../shared/ghost.ts';
+import { F_AIR, F_CRASH, GHOST_HZ, type GhostFrame } from '../shared/ghost.ts';
 import type { Track } from '../shared/track.ts';
 
 export interface Shot {
@@ -56,15 +56,8 @@ export function planReplay(track: Track, frames: readonly GhostFrame[], highligh
     return shots;
   }
   const crash = longest(frames, F_CRASH),
-    slide = longest(frames, F_SLIDE),
     air = longest(frames, F_AIR);
-  const opening = crash
-    ? crash.time - 0.5
-    : slide && slide.duration > 0.4
-      ? slide.time - 0.3
-      : closeCalls[0]
-        ? closeCalls[0] - 0.7
-        : firstRamp(track, frames);
+  const opening = crash ? crash.time - 0.5 : closeCalls[0] ? closeCalls[0] - 0.7 : firstRamp(track, frames);
   const from = Math.max(0.5, opening);
   const shots: Shot[] = [{ kind: 'low', from, to: from + 1.7, rate: 0.55 }];
   if (bell >= 0) shots.push({ kind: 'bell', from: bell - 0.75, to: bell + 0.85, rate: 0.4 });

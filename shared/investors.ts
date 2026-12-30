@@ -6,7 +6,7 @@ import { YOU_ID } from './pack.ts';
 import type { Pitch } from './course.ts';
 import type { Track } from './track.ts';
 
-const SKILL: BotSkill = { grip: 7.8, look: 0.46, slide: false, tuck: true },
+const SKILL: BotSkill = { grip: 7.8, look: 0.46, tuck: true },
   TICK = 1 / 60;
 const clamp = (v: number, a: number, b: number) => Math.max(a, Math.min(b, v));
 /** One sheet of paper held up: from when to when, in which hand (1: right), and whether it changed hands. */

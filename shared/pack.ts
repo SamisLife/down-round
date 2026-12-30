@@ -5,7 +5,7 @@ import { drive, type BotSkill } from './bot.ts';
 import type { Track } from './track.ts';
 
 export const YOU_ID = 9;
-const SKILL: BotSkill = { grip: 7.8, look: 0.46, slide: false, tuck: true };
+const SKILL: BotSkill = { grip: 7.8, look: 0.46, tuck: true };
 interface Place {
   lane: number;
   ahead: number;

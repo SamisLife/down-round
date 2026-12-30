@@ -71,7 +71,7 @@ test('the downvote slows you', () => {
       s.loc = t.locateGlobal(p.x, p.z);
       s.travel = s.yaw = Math.atan2(a.tz, a.tx);
       s.v = 12;
-      while (s.loc.s < S.down!.s + S.down!.len - 0.3) s.step({ steer: 0, tuck: false, brake: false, slide: false });
+      while (s.loc.s < S.down!.s + S.down!.len - 0.3) s.step({ steer: 0, tuck: false, brake: false });
       return s.v;
     },
     slow = run(S.down!.d);
@@ -89,11 +89,10 @@ test('random keys: never off the street, never a teleport, always a finish', () 
   const r = () => (seed = (seed * 48271) % 2147483647) / 2147483647;
   for (let run = 0; run < 14; run++) {
     const s = new Sim(t);
-    let k: Input = { steer: 0, tuck: false, brake: false, slide: false };
+    let k: Input = { steer: 0, tuck: false, brake: false };
     let n = 0;
     for (; n < 60 * 380 && !s.finished; n++) {
-      if (n % 20 === 0)
-        k = { steer: Math.round(r() * 2 - 1), tuck: r() < 0.4, brake: r() < 0.12, slide: r() < 0.15, hop: r() < 0.1 };
+      if (n % 20 === 0) k = { steer: Math.round(r() * 2 - 1), tuck: r() < 0.4, brake: r() < 0.12, hop: r() < 0.1 };
       const x = s.x,
         y = s.y,
         z = s.z;
@@ -135,7 +134,7 @@ test('its ghosts are checked against this street', () => {
   assert.equal(checkRun(t, p), null);
 });
 test('a valuation reads like one', async () => {
-  Object.assign(globalThis, { location: { pathname: '/20th' } });
+  Object.assign(globalThis, { location: { pathname: '/' } });
   const { email, money, stage, worth } = await import('../src/place.ts');
   assert.deepEqual([5e5, 2.34e6, 1e7, 5.72e8, 1e9, 1.25e10, 2e12].map(money), [
     '$500K',
@@ -168,7 +167,7 @@ test('a valuation reads like one', async () => {
 });
 
 test('an IPO has a believable share price, however wild the ride', async () => {
-  Object.assign(globalThis, { location: { pathname: '/20th' } });
+  Object.assign(globalThis, { location: { pathname: '/' } });
   const { listing, money, worth } = await import('../src/place.ts');
   let was = 0;
   for (let score = 0; score <= 24000; score += 100) {

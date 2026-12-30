@@ -1,7 +1,7 @@
 // The bike and the person on it: a skinned human body posed every frame by solving arms to the bars and legs to the pedals.
 import * as THREE from 'three';
 import { FRONT_AXLE as FRONT, REAR_AXLE as REAR, WHEEL_RADIUS as R } from '../shared/dimensions.ts';
-import { F_AIR, F_BRAKE, F_CRASH, F_SLIDE, F_TUCK, F_STRETCH } from '../shared/ghost.ts';
+import { F_AIR, F_BRAKE, F_CRASH, F_TUCK, F_STRETCH } from '../shared/ghost.ts';
 import { L } from './world/geo.ts';
 import { flatMat, mat, shared } from './world/material.ts';
 import { paper } from './world/paper.ts';
@@ -204,11 +204,9 @@ export class Rider {
   private mats: THREE.ShaderMaterial[] = [];
   private tag: THREE.Mesh | null = null;
   private spin = 0;
-  private spin0 = 0;
   private pedal = 0;
   private foot = 0;
   private tuck = 0;
-  private slide = 0;
   private brake = 0;
   private air = 0;
   private steer = 0;
@@ -483,8 +481,7 @@ export class Rider {
       joints = this.s;
     this.t += dt;
     this.tuck = ease(this.tuck, pose.flags & F_TUCK ? 1 : 0, 5);
-    this.slide = ease(this.slide, pose.flags & F_SLIDE ? 1 : 0, 8);
-    this.brake = ease(this.brake, pose.flags & (F_BRAKE | F_SLIDE) ? 1 : 0, 6);
+    this.brake = ease(this.brake, pose.flags & F_BRAKE ? 1 : 0, 6);
     this.air = ease(this.air, pose.flags & F_AIR ? 1 : 0, 7);
     this.steer = ease(this.steer, pose.steer, 9);
     this.lean = ease(this.lean, pose.lean, 12);
@@ -525,11 +522,9 @@ export class Rider {
     m.uniforms.uOpacity.value = (this.ghost ? 0.25 : Rider.contact) * (1 - lift);
     if (this.hero) shared.uWind.value = ease(shared.uWind.value, Math.min(1, pose.speed / 15), 3);
     this.spin -= (pose.speed / R) * dt;
-    this.spin0 -= (pose.speed / R) * dt * (1 - Math.min(1, this.slide * 1.15));
-    this.wheels[0].rotation.z = this.spin0;
-    this.wheels[1].rotation.z = this.spin; // a skid is a locked back wheel
-    // Bars turn into the lean at walking pace and only a touch at speed; a slide needs opposite lock.
-    const bar = -this.steer * (0.42 / (1 + pose.speed * 0.32)) + this.slide * this.steer * 0.55 + shake * 0.62;
+    for (const w of this.wheels) w.rotation.z = this.spin;
+    // Bars turn into the lean at walking pace and only a touch at speed.
+    const bar = -this.steer * (0.42 / (1 + pose.speed * 0.32)) + shake * 0.62;
     this.front.rotation.y = this.bars.rotation.y = bar;
     const suspension = this.suspension.update(pose, rideTime, this.t),
       nod = suspension.fork / (FRONT - REAR),
@@ -541,7 +536,7 @@ export class Rider {
       R + REAR * Math.sin(nod) - R * Math.cos(nod),
       0,
     );
-    const pedalling = pose.speed < 8.6 && pose.speed > 0.3 && this.slide < 0.4 && this.air < 0.3 && this.tuck < 0.95;
+    const pedalling = pose.speed < 8.6 && pose.speed > 0.3 && this.air < 0.3 && this.tuck < 0.95;
     this.seat = ease(this.seat, pedalling || pose.speed <= 0.3 ? 1 : 0, 4);
     if (pedalling) this.pedal -= dt * (4.5 + pose.speed * 0.75);
     else {
@@ -561,22 +556,18 @@ export class Rider {
 
     const tuck = this.tuck,
       air = this.air,
-      slide = this.slide,
       seated = this.seat * (1 - tuck),
-      side = Math.max(-1, Math.min(1, this.steer * 2.5)),
       bob = pedalling ? Math.sin(this.pedal * 2) * 0.012 : Math.sin(this.t * 1.9) * 0.004,
       soak = this.hop * 0.02 - suspension.up * (1 - 0.75 * seated);
     // Hips: on the saddle when pedalling, hovering behind it on the way down, low and far back in a tuck.
     joints.H.set(
       -0.235 * seated + (1 - seated) * (-0.195 - 0.075 * tuck - 0.05 * air),
       1.0 * seated + (1 - seated) * (1.045 - 0.065 * tuck + 0.03 * air) + bob - soak,
-      -this.lean * 0.13 + (pedalling ? 0.015 * Math.cos(this.pedal) : 0) + side * slide * 0.07 + suspension.across,
+      -this.lean * 0.13 + (pedalling ? 0.015 * Math.cos(this.pedal) : 0) + suspension.across,
     );
-    // Brace behind the bars under braking and counterbalance the bike
-    // with the hips as the locked rear wheel steps sideways.
+    // Brace behind the bars under braking.
     joints.H.x += suspension.forward * (1 - 0.6 * seated) - this.brake * 0.096;
-    joints.H.y -= this.brake * 0.046 + slide * 0.038;
-    joints.H.z -= side * slide * 0.165;
+    joints.H.y -= this.brake * 0.046;
     const forwardBend =
       0.6 * seated +
       (1 - seated) * (0.65 + 0.35 * tuck - 0.05 * air + 0.13 * this.brake) +
@@ -587,8 +578,8 @@ export class Rider {
     joints.H.y += 0.3 * reachWeight;
     const mid = this.q.copy(rest.thighL).add(rest.thighR).multiplyScalar(0.5),
       f = forwardBend + 0.42 * reachWeight,
-      twist = -this.steer * (0.14 + 0.21 * slide) - this.lean * 0.14 + (pedalling ? 0.045 * Math.cos(this.pedal) : 0),
-      sideBend = -this.lean * 0.28 + side * slide * -0.23,
+      twist = -this.steer * 0.14 - this.lean * 0.14 + (pedalling ? 0.045 * Math.cos(this.pedal) : 0),
+      sideBend = -this.lean * 0.28,
       mx = mid.x,
       my = mid.y;
     {
@@ -657,7 +648,7 @@ export class Rider {
         joints.h,
         upperArm,
         forearm,
-        joints.p.set(-0.86, -0.35, z * (0.52 - 0.24 * tuck + 0.18 * slide)),
+        joints.p.set(-0.86, -0.35, z * (0.52 - 0.24 * tuck)),
         joints.e,
         joints.b,
       );
@@ -674,11 +665,6 @@ export class Rider {
         z * 0.13,
       );
       joints.d.set(1, -0.1 - 0.14 * Math.sin(pedalAngle) * seated, z * 0.1).normalize();
-      if (slide > 0.02 && z * side > 0) {
-        // Lift the inside boot in bike space as the frame banks toward the road.
-        const clearance = (0.12 + z * 0.47 * Math.sin(pose.lean)) / Math.max(0.65, Math.cos(pose.lean));
-        joints.k.lerp(this.q.set(0.31, Math.max(0.12, clearance), z * 0.47), slide * Math.abs(side));
-      }
       if (kick > 0.01) {
         joints.k.lerp(this.q.set(0.3 - z * 0.25, 0.42 + z * 0.1, z * 0.66), kick);
         joints.d.lerp(this.q.set(0.8, 0.2, z * 0.6), kick).normalize();
@@ -873,7 +859,6 @@ export class Rider {
         why: p.why,
         yaw: p.yaw,
         lean: this.lean,
-        sliding: this.slide > 0.4 && this.air < 0.4,
         air: this.air > 0.4,
         bits,
         grip: [GRIP.x + 0.013, GRIP.y - 0.088, 0],

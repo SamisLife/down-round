@@ -18,41 +18,41 @@ interface P {
   skill: BotSkill;
 }
 const players: P[] = [
-  { name: 'no input at all ', delay: 0, dead: 9, miss: 0, skill: { grip: 99, look: 0.5, slide: false, tuck: false } },
+  { name: 'no input at all ', delay: 0, dead: 9, miss: 0, skill: { grip: 99, look: 0.5, tuck: false } },
   {
     name: 'steers, no brake',
     delay: 13,
     dead: 0.3,
     miss: 0.1,
-    skill: { grip: 99, look: 0.55, slide: false, tuck: false },
+    skill: { grip: 99, look: 0.55, tuck: false },
   },
   {
     name: 'beginner        ',
     delay: 15,
     dead: 0.35,
     miss: 0.12,
-    skill: { grip: 6, look: 0.55, slide: false, tuck: false },
+    skill: { grip: 6, look: 0.55, tuck: false },
   },
   {
     name: 'regular         ',
     delay: 11,
     dead: 0.28,
     miss: 0.05,
-    skill: { grip: 8, look: 0.5, slide: false, tuck: true },
+    skill: { grip: 8, look: 0.5, tuck: true },
   },
   {
-    name: 'regular + slides',
+    name: 'quick           ',
     delay: 11,
     dead: 0.28,
     miss: 0.05,
-    skill: { grip: 9, look: 0.5, slide: true, tuck: true },
+    skill: { grip: 9, look: 0.5, tuck: true },
   },
   {
-    name: 'expert + slides ',
+    name: 'expert          ',
     delay: 7,
     dead: 0.22,
     miss: 0.01,
-    skill: { grip: 9.9, look: 0.44, slide: true, tuck: true },
+    skill: { grip: 9.9, look: 0.44, tuck: true },
   },
 ];
 for (const p of players) {
@@ -64,7 +64,6 @@ for (const p of players) {
     why = new Map<string, number>();
   let wrong = 0,
     home = 0;
-  let boosts = 0;
   for (let run = 0; run < 40; run++) {
     track.set({ level, news, seed: run + 1 });
     let seed = run * 7919 + 1;
@@ -79,15 +78,13 @@ for (const p of players) {
           steer: Math.abs(d.steer) > p.dead ? Math.sign(d.steer) : 0,
           tuck: d.tuck,
           brake: d.brake,
-          slide: d.slide,
         };
       q.push(k);
       if (skip > 0) skip--;
       else if (rnd() < p.miss / 10) skip = 15;
       const i = q[Math.max(0, q.length - 1 - p.delay)];
-      sim.step(skip > 0 ? { steer: 0, tuck: false, brake: false, slide: false } : i);
+      sim.step(skip > 0 ? { steer: 0, tuck: false, brake: false } : i);
       if (sim.events.includes('scrape')) sc++;
-      if (sim.events.includes('boost')) boosts++;
       if (sim.events.includes('crash')) {
         const w = Math.round(sim.loc.s / 10) * 10;
         where.set(w, (where.get(w) ?? 0) + 1);
@@ -116,8 +113,6 @@ for (const p of players) {
     avg(crashes).toFixed(1),
     '| scrape ticks',
     avg(scr).toFixed(0),
-    '| boosts',
-    (boosts / 40).toFixed(1),
     '| score',
     pts.sort((a, b) => a - b)[20],
     pts[39],

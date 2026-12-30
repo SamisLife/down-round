@@ -6,10 +6,9 @@ const wrap = (a: number) => Math.atan2(Math.sin(a), Math.cos(a));
 export interface BotSkill {
   grip: number;
   look: number;
-  slide: boolean;
   tuck: boolean;
 }
-export const PACE: BotSkill = { grip: 7.6, look: 0.46, slide: false, tuck: true };
+export const PACE: BotSkill = { grip: 7.6, look: 0.46, tuck: true };
 
 /** Riders to share the road with, and how far off the usual line to ride. */
 export interface Company {
@@ -19,7 +18,7 @@ export interface Company {
 }
 
 export function drive(sim: Sim, skill: BotSkill = PACE, pack?: Company): Input {
-  if (sim.air) return { steer: 0, tuck: false, brake: false, slide: false }; // no tricks: just land it
+  if (sim.air) return { steer: 0, tuck: false, brake: false }; // no tricks: just land it
   const tr = sim.track,
     s = sim.loc.s,
     v = Math.max(sim.v, 2),
@@ -94,8 +93,7 @@ export function drive(sim: Sim, skill: BotSkill = PACE, pack?: Company): Input {
   const hot = v > vmax * 1.03;
   return {
     steer,
-    brake: hot && !(skill.slide && Math.abs(steer) > 0.6),
-    slide: skill.slide && hot && Math.abs(steer) > 0.6,
+    brake: hot,
     tuck: skill.tuck && !hot && Math.abs(steer) < 0.35,
   };
 }

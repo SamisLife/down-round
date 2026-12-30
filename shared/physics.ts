@@ -15,7 +15,6 @@ export interface Input {
   steer: number;
   tuck: boolean;
   brake: boolean;
-  slide: boolean;
   hop?: boolean;
 }
 export type SimEvent =
@@ -26,7 +25,6 @@ export type SimEvent =
   | 'land'
   | 'hop'
   | 'air'
-  | 'boost'
   | 'finish'
   | 'kerb'
   | 'roof'
@@ -67,7 +65,6 @@ export const BIKE = {
   launch: 3.0,
   cadence: 11,
   brake: 7.4,
-  skid: 0.62,
   sprint: 3.2,
   hop: 5.2,
 };
@@ -97,7 +94,6 @@ export type Why =
   | 'coin'
   | 'investors'
   | 'landing'
-  | 'slide'
   | 'cart'
   | 'whale'
   | 'answer'
@@ -126,18 +122,15 @@ export class Sim {
   vy = 0;
   lean = 0; // radians from upright, positive to the right
   leanV = 0;
-  slip = 0; // how far the back wheel hangs out in a skid, radians
   load = 0; // share of the tyres' grip in use, 0..1
   press = 1; // how hard the road pushes back, in units of weight: light over a crest, heavy in a dip
   bump = 0; // suspension travel, -1 (hanging) .. 1 (bottomed), for the eyes and ears
   private bumpV = 0;
   steer = 0; // smoothed input
-  charge = 0; // slide charge, 0..1; released as a boost
   boost = 0; // seconds of sprint left
   crash = 0; // seconds of wipeout left
   crashes = 0;
   crashSpin = 0;
-  sliding = false;
   tucking = false;
   braking = false;
   air = false;
@@ -158,7 +151,6 @@ export class Sim {
   readonly track: Track;
   private passed = new Set<number>();
   private grace = 0;
-  private lowside = 0;
   private hopWait = 0;
   private hopped = 0;
   private twist = 0; // a knock turns your path at once; the bike and body follow over a few frames
@@ -243,7 +235,7 @@ export class Sim {
     this.twist -= clamp(this.twist * dt * 8, -dt * 8.5, dt * 8.5);
     if (this.crash > 0) return this.tumble(dt);
     this.impact = null;
-    if (this.chainT > 0 && !this.air && !this.sliding && (this.chainT -= dt) <= 0) {
+    if (this.chainT > 0 && !this.air && (this.chainT -= dt) <= 0) {
       this.chain = 0;
       this.lastStyle = '';
     }
@@ -254,23 +246,8 @@ export class Sim {
       slope = this.slope();
     this.hopWait = inp.hop ? 0.13 : this.hopWait - dt;
     if (this.hopped > 0) this.hopped -= dt;
-    this.tucking = inp.tuck && !inp.brake && !inp.slide && (!this.air || this.stretch > 0.3);
+    this.tucking = inp.tuck && !inp.brake && (!this.air || this.stretch > 0.3);
     this.braking = inp.brake && !this.air;
-    const wantSlide = inp.slide && !this.air && this.v > 3.5;
-    if (this.sliding && !wantSlide && !this.air) {
-      // a clean exit sets up one hard kick on the pedals
-      if (this.charge > 0.3) {
-        this.style(
-          this.charge > 0.85 ? 'Long drift' : 'Drift',
-          Math.round(40 + this.charge * 110),
-          0.3 + this.charge * 0.5,
-        );
-        this.events.push('boost');
-      }
-      this.charge = 0;
-    }
-    if (!this.air) this.sliding = wantSlide;
-
     if (!this.air) {
       if (this.boost > 0) this.boost -= dt;
       this.flip *= 1 - dt * 9;
@@ -289,26 +266,14 @@ export class Sim {
       let side = Math.tan(this.lean) * G;
       // --- one budget of grip: braking hard in a bend makes the bike run wide
       let stop = inp.brake ? k.brake * Math.min(1, this.press) : 0;
-      const skid = this.sliding ? k.skid * G * (0.35 + 0.65 * Math.min(1, Math.abs(this.slip) * 1.6)) : 0;
       const use = Math.hypot(side, stop) / grip;
       if (use > 1) {
         side /= use;
         stop = Math.max(stop / use, stop * 0.55);
       }
-      this.load = Math.min(1, Math.hypot(side, stop, this.sliding ? grip * 0.7 : 0) / grip);
-      // --- a locked back wheel steps out; steering back or letting go gathers it up, holding it at speed puts you down
-      const out = this.sliding ? this.steer * (0.5 + 0.03 * this.v) + Math.sign(this.steer) * 0.06 : 0;
-      this.slip += (out - this.slip) * Math.min(1, dt * (this.sliding ? 5.5 : 8));
-      if (this.sliding) side += clamp(this.slip * 3.6, -3, 3);
+      this.load = Math.min(1, Math.hypot(side, stop) / grip);
       const turn = Math.min(k.turnMax * 1.15, v / 1.1);
       this.travel += clamp(side / v, -turn, turn) * dt;
-      if (this.sliding && Math.abs(this.steer) > 0.35 && Math.abs(this.slip) > 0.12)
-        this.charge = Math.min(1, this.charge + dt * (0.45 + 0.05 * this.v) * Math.abs(this.steer));
-      this.lowside = Math.abs(this.slip) > 1.08 ? this.lowside + dt : 0;
-      if (this.lowside > 0.4 && this.grace <= 0) {
-        this.lowside = 0;
-        return this.wipeout('slide');
-      }
 
       // --- speed
       let a =
@@ -317,15 +282,15 @@ export class Sim {
         (this.tucking ? k.dragTuck : k.dragUp) * this.v * this.v;
       const ramp = (tr.ramp(loc.s + 0.3, loc.d) - tr.ramp(loc.s - 0.3, loc.d)) / 0.6;
       if (ramp > 0) a -= G * ramp * Math.cos(off);
-      if (this.v < k.cadence && !inp.brake && !this.sliding)
+      if (this.v < k.cadence && !inp.brake)
         a += Math.min(k.launch, k.legs / v) * (this.tucking ? 0.55 : 1) * (1 - Math.max(0, this.v - 8) / 5);
       if (this.boost > 0 && !inp.brake) a += k.sprint * clamp((23 - this.v) / 6, 0, 1);
-      a -= stop + skid;
+      a -= stop;
       if (Math.abs(loc.d) > loc.hw && !brick && this.crossingFar(loc.s)) a -= 1.0; // rough pavement
       if (tr.course.startups) a += this.surface();
       this.v = Math.max(inp.brake ? 0 : 0.6, this.v + a * dt);
     } else this.fly(inp, dt);
-    this.yaw = this.travel + this.slip + this.steer * 0.05 + this.twist + this.spin;
+    this.yaw = this.travel + this.steer * 0.05 + this.twist + this.spin;
     this.topSpeed = Math.max(this.topSpeed, this.v);
 
     // --- move
@@ -433,8 +398,6 @@ export class Sim {
       }
     this.air = true;
     this.airTime = 0;
-    this.sliding = false;
-    this.charge = 0;
     this.spinV = this.flipV = this.whip = this.stretchT = 0;
     this.onRoof = false;
     this.away = { steer: Math.sign(inp.steer), tuck: inp.tuck, brake: inp.brake };
@@ -469,7 +432,6 @@ export class Sim {
     this.stretch += ((!w.tuck && inp.tuck && left > 0.2 ? 1 : 0) - this.stretch) * Math.min(1, dt * 11);
     if (this.stretch > 0.6) this.stretchT += dt;
     this.travel += inp.steer * 0.1 * dt;
-    this.slip *= 1 - dt * 2;
     this.leanV = 0;
     this.lean *= 1 - dt * 2.5;
     this.load = 0;
@@ -783,7 +745,6 @@ export class Sim {
     this.travel = to;
     this.twist = wrap(this.twist - turned);
     this.v = Math.hypot(vs, vd);
-    this.slip *= 0.6;
     this.bumpV += Math.min(4, into);
     return into;
   }
@@ -1077,13 +1038,11 @@ export class Sim {
     }
     this.impact ??= this.contact(0, 0, 0);
     this.why = why;
-    this.twist = wrap(this.twist + this.slip + this.spin + this.steer * 0.05);
+    this.twist = wrap(this.twist + this.spin + this.steer * 0.05);
     this.crash = CRASH_TIME;
-    this.slip = this.leanV = this.bumpV = this.lowside = this.load = 0;
+    this.leanV = this.bumpV = this.load = 0;
     this.crashes++;
     this.crashSpin = 0;
-    this.sliding = false;
-    this.charge = 0;
     this.air = false;
     this.airTime = 0;
     this.boost = 0;

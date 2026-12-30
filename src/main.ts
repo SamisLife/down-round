@@ -1,9 +1,7 @@
 import { Game } from './game.ts';
-import { HILL } from './place.ts';
 import { $, ui } from './ui.ts';
 
-if (!location.pathname.startsWith(`/${HILL}`))
-  history.replaceState(null, '', `/${HILL}${location.search}${location.hash}`); // old addresses
+if (location.pathname !== '/') history.replaceState(null, '', `/${location.search}${location.hash}`); // old addresses
 ui.inbox();
 const game = new Game();
 game.boot().catch((e: unknown) => {

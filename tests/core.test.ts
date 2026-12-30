@@ -20,7 +20,7 @@ test('the same input always gives the same run', () => {
 });
 test('doing nothing still gets you down the hill', () => {
   const s = new Sim(t);
-  while (!s.finished && s.t < 200) s.step({ steer: 0, tuck: false, brake: false, slide: false });
+  while (!s.finished && s.t < 200) s.step({ steer: 0, tuck: false, brake: false });
   assert.ok(s.finished > 0 && s.finished < 90, String(s.finished));
 });
 test('the rider never leaves the street, whatever the keys', () => {
@@ -28,9 +28,9 @@ test('the rider never leaves the street, whatever the keys', () => {
   const r = () => (seed = (seed * 48271) % 2147483647) / 2147483647;
   for (let run = 0; run < 12; run++) {
     const s = new Sim(t);
-    let i = { steer: 0, tuck: false, brake: false, slide: false };
+    let i = { steer: 0, tuck: false, brake: false };
     for (let k = 0; k < 60 * 60; k++) {
-      if (k % 20 === 0) i = { steer: Math.round(r() * 2 - 1), tuck: r() < 0.5, brake: r() < 0.15, slide: r() < 0.3 };
+      if (k % 20 === 0) i = { steer: Math.round(r() * 2 - 1), tuck: r() < 0.5, brake: r() < 0.15 };
       s.step(i);
       assert.ok(Number.isFinite(s.x + s.y + s.z + s.v + s.yaw));
       assert.ok(Math.abs(s.loc.d) <= s.loc.hw + t.hill.meta.walk + 0.6, `d ${s.loc.d} at ${s.loc.s}`);
@@ -99,7 +99,7 @@ test('a tree is not a pole: whatever thin thing you ride into, the email is abou
       s.loc = t.locateGlobal(s.x, s.z);
       s.y = t.height(s.loc.s, s.loc.d);
       (s as unknown as { grace: number }).grace = 0;
-      for (let i = 0; i < 60 && !s.crash; i++) s.step({ steer: 0, tuck: false, brake: false, slide: false });
+      for (let i = 0; i < 60 && !s.crash; i++) s.step({ steer: 0, tuck: false, brake: false });
       return s.why;
     };
   assert.ok(t.posts.some((p) => p.tree) && t.posts.some((p) => !p.tree));
@@ -117,7 +117,7 @@ test('a parked car records incoming velocity and its outward normal before defle
   s.loc = t.locateGlobal(p.x, p.z);
   s.travel = s.yaw = Math.atan2(a.tz, a.tx);
   s.v = 15;
-  for (let i = 0; i < 60 && !s.crash; i++) s.step({ steer: 0, tuck: true, slide: false, brake: false });
+  for (let i = 0; i < 60 && !s.crash; i++) s.step({ steer: 0, tuck: true, brake: false });
   assert.equal(s.why, 'car');
   const h = s.impact;
   assert.ok(h && h.speed > 12 && Math.abs(h.nx * h.vx + h.nz * h.vz + h.speed) < 0.01);

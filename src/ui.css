@@ -276,29 +276,6 @@ body:is([data-state='race'], [data-state='coast'], [data-state='count']) #hud {
   will-change: transform;
   top: 0;
 }
-#charge {
-  position: absolute;
-  left: 50%;
-  bottom: calc(var(--bot) + 26px);
-  width: 132px;
-  height: 10px;
-  margin-left: -66px;
-  border-radius: 5px;
-  background: rgb(22 24 26 / 0.6);
-  opacity: 0;
-  transition: opacity 0.15s;
-  overflow: hidden;
-}
-#charge.on {
-  opacity: 1;
-}
-#charge i {
-  display: block;
-  height: 100%;
-  background: #ffcf4a;
-  transform-origin: left;
-  transform: scaleX(0);
-}
 #pop {
   position: absolute;
   left: 0;

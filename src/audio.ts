@@ -1,4 +1,4 @@
-// All sound is synthesised: wind, tyres on brick, slides, the cable car bell, the crowd.
+// All sound is synthesised: wind, tyres on brick, brakes, the cable car bell, the crowd.
 import type { Why } from '../shared/physics.ts';
 
 // Contact duration, decay time and resonances of the object struck. Short,
@@ -77,8 +77,8 @@ export class Sound {
   private rollF!: BiquadFilterNode;
   private rattle!: GainNode;
   private rattleO!: OscillatorNode;
-  private skid!: GainNode;
-  private skidF!: BiquadFilterNode;
+  private scrub!: GainNode;
+  private scrubF!: BiquadFilterNode;
   private hum!: GainNode;
   private humF!: BiquadFilterNode;
   private pass!: GainNode;
@@ -129,7 +129,7 @@ export class Sound {
     [this.wind, this.windF] = loop('lowpass', 300, 0.6);
     [this.whistle] = loop('bandpass', 1350, 0.74);
     [this.roll, this.rollF] = loop('bandpass', 140, 0.8);
-    [this.skid, this.skidF] = loop('bandpass', 1100, 1.25);
+    [this.scrub, this.scrubF] = loop('bandpass', 1100, 1.25);
     [this.pass, this.passF] = loop('bandpass', 520, 0.7);
     [this.squeal, this.squealF] = loop('bandpass', 1750, 4);
     // Tread is broadband. A narrow oscillator here sounds like a motor.
@@ -182,7 +182,7 @@ export class Sound {
     o: {
       brick: boolean;
       air: boolean;
-      slide: number;
+      scrub: number;
       tuck: boolean;
       rate?: number;
       /** Share of grip in use. */
@@ -214,8 +214,8 @@ export class Sound {
     set(this.rollF.frequency, (85 + v * 8) * r);
     set(this.rattle.gain, o.air || !o.brick ? 0 : Math.min(0.32, v * 0.032));
     set(this.rattleO.frequency, Math.max(4, v * 4.2 * r));
-    set(this.skid.gain, o.air ? 0 : o.slide * 0.36);
-    set(this.skidF.frequency, (520 + v * 32) * r);
+    set(this.scrub.gain, o.air ? 0 : o.scrub * 0.36);
+    set(this.scrubF.frequency, (520 + v * 32) * r);
     set(this.hub.gain, v > 8.5 || o.air ? 0.032 : 0);
     set(this.hubO.playbackRate, Math.max(0.32, (v * r) / 10));
   }
@@ -367,11 +367,6 @@ export class Sound {
     this.tone(f, 0.75, 0.2, 0, 'sine', f * 2.1);
     this.tone(f * 2.02, 0.7, 0.06, 0.02, 'triangle', f * 4.1);
     this.tone(f * 2.1, 0.8, 0.17, 0.62, 'sine', f * 0.9);
-  }
-  boost() {
-    this.hit(520, 0.46, 0.34, 'bandpass', 0, 0.086);
-    this.hit(1200, 0.42, 0.16, 'bandpass', 0.056, 0.108);
-    this.slap(0.48);
   }
   hop() {
     this.contact('tyre', 0.16);

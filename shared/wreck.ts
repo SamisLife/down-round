@@ -379,7 +379,6 @@ export interface Start {
   vel: P3;
   /** Which way the bike points. */ yaw: number;
   lean: number;
-  sliding: boolean;
   air: boolean;
   bits: Record<(typeof BITS)[number], Xf | null>;
   /** Middle of the grips, seen from the front axle. */ grip: P3;
@@ -482,20 +481,15 @@ export class Wreck {
     // Ghosts only have poses. Live riders also know the closing speed and
     // contact normal before the collision response turned the bike away.
     const landing = start.why === 'landing',
-      skid = start.why === 'slide' || (!hit && start.sliding && !blocked),
       nx = hit?.nx ?? -forwardX,
       nz = hit?.nz ?? -forwardZ,
-      closingSpeed = skid ? 0 : (hit?.speed ?? horizontalSpeed),
+      closingSpeed = hit?.speed ?? horizontalSpeed,
       headOn = Math.max(0, -nx * forwardX - nz * forwardZ),
       across = nx * rightX + nz * rightZ,
       frontalSpeed = closingSpeed * headOn,
       vault = blocked && frontalSpeed > 5;
     this.kind =
-      horizontalSpeed < 4 && closingSpeed < 5
-        ? 'topple'
-        : skid || (!landing && !start.coin && headOn < 0.46)
-          ? 'slide'
-          : 'over';
+      horizontalSpeed < 4 && closingSpeed < 5 ? 'topple' : !landing && !start.coin && headOn < 0.46 ? 'slide' : 'over';
     const over = this.kind === 'over',
       flat = this.kind === 'slide';
     this.off = {

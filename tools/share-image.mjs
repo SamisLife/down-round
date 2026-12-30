@@ -1,7 +1,7 @@
 // Re-shoots the link-preview picture. Usage: npm run dev, then node tools/share-image.mjs
 import { open } from './chrome.mjs';
 const g = await open({
-  url: `${process.env.BASE ?? 'http://localhost:5173'}/20th?debug&autopilot&q=2`,
+  url: `${process.env.BASE ?? 'http://localhost:5173'}/?debug&autopilot&q=2`,
   width: 1200,
   height: 630,
 });

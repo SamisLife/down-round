@@ -94,10 +94,9 @@ test('the bike never jumps: no teleports, whatever you do', () => {
   const r = () => (seed = (seed * 48271) % 2147483647) / 2147483647;
   for (let run = 0; run < 10; run++) {
     const s = new Sim(t);
-    let k: Input = { steer: 0, tuck: false, brake: false, slide: false };
+    let k: Input = { steer: 0, tuck: false, brake: false };
     for (let n = 0; n < 60 * 60 && !s.finished; n++) {
-      if (n % 18 === 0)
-        k = { steer: Math.round(r() * 2 - 1), tuck: r() < 0.5, brake: r() < 0.12, slide: r() < 0.25, hop: r() < 0.2 };
+      if (n % 18 === 0) k = { steer: Math.round(r() * 2 - 1), tuck: r() < 0.5, brake: r() < 0.12, hop: r() < 0.2 };
       const x = s.x,
         z = s.z,
         v = s.v;
@@ -119,7 +118,7 @@ test('traffic cannot knock a slow rider down again and again', () => {
         s.travel = Math.atan2(a.tz, a.tx);
         t.locate(s.x, s.z, s0, s.loc);
         s.tick = at * 60;
-        for (let i = 0; i < 1500 && !s.finished; i++) s.step({ steer: 0, brake: s.v > 3, tuck: false, slide: false });
+        for (let i = 0; i < 1500 && !s.finished; i++) s.step({ steer: 0, brake: s.v > 3, tuck: false });
         assert.ok(s.crashes <= 1, `${s.crashes} falls from ${s0}, ${d}`);
       }
 });
@@ -140,7 +139,7 @@ function at(s0: number, d: number, v: number, time = 0) {
   s.final = true;
   return s;
 }
-const idle: Input = { steer: 0, tuck: false, brake: false, slide: false };
+const idle: Input = { steer: 0, tuck: false, brake: false };
 /** Ride at a Dasher and jump this many metres before it. */
 function dash(i: number, early: number, v = 13, flip = false) {
   const c = t.moving[i],

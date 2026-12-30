@@ -6,14 +6,14 @@
 
 Ride a bike down a real San Francisco street in the browser, racing friends' ghosts. three.js, no install, no sign-up.
 
-One hill, `/20th`, a Y Combinator parody on the real 20th Street, in five levels. Finish one and the email at the end opens the next.
+One hill, a Y Combinator parody on the real 20th Street, in five levels. Finish one and the email at the end opens the next.
 
 ```bash
 npm install
 npm run dev
 ```
 
-Then open http://localhost:5173/20th. For the production version: `npm run build`, then `npm start` (http://localhost:8787/20th). Needs Node 24 or newer.
+Then open http://localhost:5173. For the production version: `npm run build`, then `npm start` (http://localhost:8787). Needs Node 24 or newer.
 
 ## Levels and headlines
 
@@ -31,28 +31,28 @@ Score is a valuation: it starts at $500K and doubles every 600 points (`src/plac
 
 Two YC partners ride with you, drawn at random each run from the list in `src/partners.ts`. On the road they use the same animated body and vented helmet as the player, with their own colours and names on the jerseys. The portraits are sculpted in code from descriptions of hair, glasses, facial hair and clothing. They are full riders with the same physics (`shared/pack.ts`), they keep near you and never aim for you. Bump one and you both wobble. If they ride into you, you keep your run. To add or remove someone, edit the list; nothing else refers to them. In live rooms there are no partners.
 
-One fall ends the run: nothing is saved, you start again from the top, and a partner emails you about it. There is a set of letters for each thing you can hit (partner, Dasher, parked car, wall, bridge railing, office wall, pole, tree, desk, coin, investors, cart, whale, bear, bull, red candle), for three wrong answers, for three bad term sheets, and for a bad landing or a slide. They are in `FALLS` in `src/place.ts` and always say they are a parody. `Sim.why` says what it was. In a live room a fall puts you out of that race.
+One fall ends the run: nothing is saved, you start again from the top, and a partner emails you about it. There is a set of letters for each thing you can hit (partner, Dasher, parked car, wall, bridge railing, office wall, pole, tree, desk, coin, investors, cart, whale, bear, bull, red candle), for three wrong answers, for three bad term sheets, and for a bad landing. They are in `FALLS` in `src/place.ts` and always say they are a parody. `Sim.why` says what it was. In a live room a fall puts you out of that race.
 
 It is a fan-made parody, not affiliated with Y Combinator or the companies shown. Logos are paths from [Simple Icons](https://simpleicons.org) (CC0 files; the trademarks belong to the companies). The street, heights and buildings are real. Invented: the inside of the office, and its place across the end of the ride (the real one stands beside the street). The bridge deck's height is drawn straight between its two ends, because the survey has the freeway below it.
 
 ## Controls
 
-|                                                | Keyboard               | Touch                       |
-| ---------------------------------------------- | ---------------------- | --------------------------- |
-| Steer                                          | arrows or A / D        | hold the left or right side |
-| Tuck (faster)                                  | up or W                | let go                      |
-| Brake                                          | down or S              |                             |
-| Jump: Dashers, desks, parked cars              | space                  | swipe up                    |
-| Drift: skid the back wheel, let go for a boost | hold shift             | hold both sides             |
-| In the air: spin, backflip, superman           | left / right, down, up | hold a side, hold both      |
-| Restart, title, sound, FPS counter             | R, Esc, M, F           |                             |
+|                                      | Keyboard               | Touch                       |
+| ------------------------------------ | ---------------------- | --------------------------- |
+| Steer                                | arrows or A / D        | hold the left or right side |
+| Tuck (faster)                        | up or W                | let go                      |
+| Brake                                | down or S              | hold both sides             |
+| Jump: Dashers, desks, parked cars    | space                  | swipe up                    |
+| In the air: spin, backflip, superman | left / right, down, up | hold a side, hold both      |
+| Restart, title, sound, FPS counter   | R, Esc, M, F           |                             |
 
 ## Links
 
-- `/20th?ghost=<id>`: race that run. The server puts the ghost and the "Beat Casey's 0:42" preview in the page itself.
-- `/20th#g=...`: used when the server is unreachable. The link holds the whole ghost, so it also works on static hosting.
-- `/20th?room=<CODE>`: live room, up to 8 riders.
-- `/20th?ghost=<id>&level=2`: the same on another level.
+- `/?ghost=<id>`: race that run. The server puts the ghost and the "Beat Casey's 0:42" preview in the page itself.
+- `/#g=...`: used when the server is unreachable. The link holds the whole ghost, so it also works on static hosting.
+- `/?room=<CODE>`: live room, up to 8 riders.
+- `/?ghost=<id>&level=2`: the same on another level.
+- Any other address, such as the old `/20th`, leads to `/` and keeps its ghost or room.
 - `?level=2` to `5` opens that level once it is unlocked (always with `?debug`). `?news=winter`, `rush`, `ai` or `down` picks the headline, empty for none.
 - Add `?q=0`, `1` or `2` to lock the quality tier. Add `?debug` for `window.game`, and `&autopilot` to let the bot ride.
 
@@ -124,7 +124,7 @@ To regenerate just the sky and sunlight without downloading the surface scans, r
 
 ## Physics
 
-`shared/physics.ts` is a bicycle at 60 Hz. Steering asks for sideways pull and the bike has to lean over to get it, so quick changes of direction take a moment. Tyres have one grip budget (1.08 g on asphalt, 0.98 g on brick) shared by turning and braking: brake hard in a bend and it runs wide. A skid swings the back wheel out; hold it too long at speed and you go down. The road only pushes: over a crest or off a ramp you fly on a true arc, the tyres grip less when the bike is light, and a landing costs whatever speed was going into the ground. Hitting something takes away the speed going into it and leaves the rest, so a graze scrapes and a square hit throws you off. Gravity, air drag (upright or tucked), rolling resistance and a 480 W pair of legs set the speed.
+`shared/physics.ts` is a bicycle at 60 Hz. Steering asks for sideways pull and the bike has to lean over to get it, so quick changes of direction take a moment. Tyres have one grip budget (1.08 g on asphalt, 0.98 g on brick) shared by turning and braking: brake hard in a bend and it runs wide. The road only pushes: over a crest or off a ramp you fly on a true arc, the tyres grip less when the bike is light, and a landing costs whatever speed was going into the ground. Hitting something takes away the speed going into it and leaves the rest, so a graze scrapes and a square hit throws you off. Gravity, air drag (upright or tucked), rolling resistance and a 480 W pair of legs set the speed.
 
 `shared/wreck.ts` is what a fall looks like. The rider (`shared/body.ts`) is thirteen solid parts with a person's weights and lengths, joined at the neck, waist, shoulders, elbows, hips, knees and ankles, each of which bends only as far as a real one. Muscles hold on, reach for the road, cover up, and let go once it is over; flesh hardly bounces, and cloth drags on asphalt. The frame, wheels, helmet and handlebars are real tumbling objects with spin, grip and bounce. A low-side keeps both wheels attached. The approach angle and closing speed determine which axle or bars break, and a helmet can come loose on a hard head strike. `shared/land.ts` is what they can all land on: the road, walls and kerbs, cars, tables, animals, candles, door frames, trees, hydrants, bystanders, and a mattress and an airbag that throw you back up. Bins, cones and crates get swept along (`src/world/props.ts`). The Coinbase coin is a solid disc of its own (`Coin` in `shared/wreck.ts`): ride into it and it rings, tips over, usually onto you, and the email tells you whether it came up heads or tails. Clip it and it spins. Parked cars rock on their springs and their alarm goes off. It is only for show: `physics.ts` decides that you fell. Each fall is taped as it happens, and replays play the tape.
 
@@ -132,7 +132,7 @@ Bins, cones, boxes and barriers work the same way: the whole tumble is worked ou
 
 ## Style
 
-Tricks, drifts, near misses, fast clean bends and car hops score points and give a short sprint, so riding with style is also faster. A trick from a plain jump earns almost nothing unless you clear something. Different moves in a row build a chain (up to ×5); a repeat earns less. Goals live in `src/goals.ts` and are stored on the device.
+Tricks, near misses, fast clean bends and car hops score points and give a short sprint, so riding with style is also faster. A trick from a plain jump earns almost nothing unless you clear something. Different moves in a row build a chain (up to ×5); a repeat earns less. Goals live in `src/goals.ts` and are stored on the device.
 
 ## Quality levels
 
