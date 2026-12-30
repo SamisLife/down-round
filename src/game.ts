@@ -206,7 +206,9 @@ export class Game {
       Promise.all([document.fonts.load('900 40px Overpass'), document.fonts.load('700 20px Overpass')]),
       new Promise((r) => setTimeout(r, 900)),
     ]);
-    const antialias = (devicePixelRatio || 1) < 2.5 && navigator.hardwareConcurrency <= 8, // only the lowest quality draws straight to the screen
+    // Only the lowest quality draws straight to the screen, so only then are smooth edges worth their memory: on a sharp screen, when it was the setting that suited this device last time.
+    const lowest = /"tier":0/.test(localStorage.getItem('hb-quality') ?? '') || /[?&]q=0/.test(location.search),
+      antialias = lowest || ((devicePixelRatio || 1) < 2.5 && navigator.hardwareConcurrency <= 8),
       context = canvas.getContext('webgl2', {
         alpha: false,
         antialias,
@@ -225,6 +227,7 @@ export class Game {
     this.quality = new Quality(info ? String(gl.getParameter(info.UNMASKED_RENDERER_WEBGL)) : '', film);
     this.lens = new Film(this.renderer);
     this.lens.riders = Rider.all;
+    this.lens.phone = this.quality.phone;
     const shaders = warm(
       this.renderer,
       this.quality.tier ? [...this.lens.materials, ...this.lens.later] : [],
@@ -243,8 +246,10 @@ export class Game {
         this.level = this.entry(c.challenge);
         return c;
       }),
-      phone = matchMedia('(pointer: coarse)').matches,
-      art = loadArt(phone ? 4 : 8),
+      phone = this.quality.phone,
+      // A road seen from a bike is all grazing angles: this is what keeps it from turning to mush.
+      sharpness = this.quality.tier ? 8 : 4,
+      art = loadArt(sharpness),
       [bin, light, , ch] = await Promise.all([
         fetchBytes(PLACE.bin),
         fetchBlob(PLACE.light).then((b) => createImageBitmap(b)),
@@ -252,7 +257,7 @@ export class Game {
         asked,
         font,
         art,
-        loadLeaves(phone ? 4 : 8, art),
+        loadLeaves(sharpness, art),
         loadPeople(),
       ]);
     setAniso(Math.min(this.quality.tier === 0 ? 2 : 8, this.renderer.capabilities.getMaxAnisotropy()));
@@ -287,15 +292,15 @@ export class Game {
       this.track.course.startups!.hall[0] - 14,
       this.track.course.startups!.hall[0] + 34,
     ]);
-    this.sun = new Light(this.renderer, this.scene, this.track, phone || this.quality.tier === 0);
+    this.sun = new Light(this.renderer, this.scene, this.track, this.quality.tier === 0 ? 768 : phone ? 1024 : 1280);
     const sharp = async () => {
       if (this.quality.tier > 0 && !(phone && (navigator as { deviceMemory?: number }).deviceMemory! < 4))
-        await sharpen(this.renderer, phone ? 4 : 8, () => this.calm());
+        await sharpen(this.renderer, sharpness, () => this.calm());
     };
     // Only sharper pictures of what is already there may come after you can ride.
     this.todo = [
       () => void loadSky(this.renderer).catch(() => {}),
-      () => void loadDetail(phone ? 4 : 8).catch(() => {}),
+      () => void loadDetail(sharpness).catch(() => {}),
       () =>
         void sharp()
           .then(() => {
@@ -445,7 +450,8 @@ export class Game {
     const q = this.quality,
       budget = q.tier === 2 ? 4_200_000 : 2_400_000,
       cap = Math.min(q.max, Math.sqrt(budget / Math.max(1, w * h))),
-      P = cap * Math.min(1, (q.scale / q.max) * (q.tier ? 1.25 : 1));
+      // On a phone the finished picture always has its full size, so names, edges and the rider stay crisp; only the street behind it is drawn with fewer points.
+      P = cap * (q.phone && q.tier ? 1 : Math.min(1, (q.scale / q.max) * (q.tier ? 1.25 : 1)));
     this.lens.res = Math.min(0.8, (cap * q.scale * 0.8) / (q.max * P));
     // A render-scale change can affect only the film's internal resolution.
     // Reallocating the output canvas in that case stalls the next frame.
@@ -1273,7 +1279,7 @@ export class Game {
         dt,
         this.chase.calm || this.state === 'ready' || this.state === 'lobby' || this.state === 'stage'
           ? 0
-          : slow * (0.008 + 0.007 * Math.min(1, this.sim.v / 23)),
+          : slow * (0.008 + 0.007 * Math.min(1, this.sim.v / 23)) * (this.quality.phone ? 0.5 : 1), // on a small screen a long blur is just a blur
       );
     } finally {
       this.scene.matrixWorldAutoUpdate = true;

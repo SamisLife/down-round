@@ -14,6 +14,8 @@ const LEVELS = 5;
 export class Film {
   visibility?: Visibility;
   on = true;
+  /** On a phone the frames laid over one another are smoothing enough, and extra samples cost what sharpness could have had. */
+  phone = false;
   /** Contact shadows and sunbeams: the costly half, only at top quality and once their shaders are ready. */
   rich = false;
   /** How much of the picture is really drawn, each way. The rest is filled in from the frames before: every frame looks through a slightly different spot in each pixel, and the pictures are laid over one another. */
@@ -156,7 +158,7 @@ export class Film {
     );
     // Sunbeams: walk from the eye into the picture and ask the street's own shadow map, at every step, whether the sun reaches that bit of air.
     this.mAir = mk(
-      `uniform sampler2D d; uniform mat4 iv; uniform vec3 eye; float beam(vec3 q) { float f = dot(q, uSegA) * uSeg.x + uSeg.y; int i = int(floor(f)); if (f < 0.0 || i >= 6) return 1.0; vec3 p = (uSM[i] * vec4(q, 1.0)).xyz; vec2 e = min(p.xy, 1.0 - p.xy); if (min(e.x, e.y) < 0.004 || p.z >= 1.0) return 1.0; return shade(uShadow, vec3((vec2(float(i % 3), float(i / 3)) + p.xy) / vec2(3.0, 2.0), p.z)); }
+      `uniform sampler2D d; uniform mat4 iv; uniform vec3 eye; float beam(vec3 q) { float f = dot(q, uSegA) * uSeg.x + uSeg.y; int i = int(floor(f)); if (f < 0.0 || i >= 6) return 1.0; vec3 p = (uSM[i] * vec4(q, 1.0)).xyz; vec2 e = min(p.xy, 1.0 - p.xy); if (min(e.x, e.y) < 0.004 || p.z >= 1.0) return 1.0; return quick(uShadow, vec3((vec2(float(i % 3), float(i / 3)) + p.xy) / vec2(3.0, 2.0), p.z)); }
       void main(){ vec4 w = iv * vec4(vec3(u, texture2D(d, u).r) * 2.0 - 1.0, 1.0); vec3 v = w.xyz / w.w - eye; float L = length(v); v /= L; float far = min(L, 110.0), j = ign(gl_FragCoord.xy + uFrame * 5.588), s = 0.0, q = 0.0; for (int i = 0; i < 16; i++) { float t = (float(i) + j) / 16.0; t = t * t * far; float st = t - q; q = t; s += beam(eye + v * t) * st * exp(-t * uFog * 1.3); }
       float mu = max(0.0, dot(v, uSun)), ph = 0.05 + 0.30 * pow(mu, 8.0) + 0.85 * pow(mu, 48.0); gl_FragColor = vec4(uSunCol * vec3(1.0, 0.86, 0.62) * (1.0 - 0.8 * uSnow) * (1.0 - 0.9 * uWet) * s * (0.00125 + min(0.0035, uFog * 0.14)) * ph * uExposure, 1.0); }`,
       { ...shared, d: tex(), iv: { value: this.inv }, eye: { value: new THREE.Vector3() } },
@@ -213,7 +215,7 @@ export class Film {
     this.on = t > 0 && ready;
     this.rich = this.on && t === 2;
     this.mBlur.uniforms.taps.value = t === 2 ? 6 : 4;
-    const s = t === 2 ? 2 : 0;
+    const s = t === 2 && !this.phone ? 2 : 0;
     if (this.main.samples !== s) {
       this.main.dispose();
       this.main.samples = s;
@@ -281,6 +283,7 @@ export class Film {
     const r = this.r;
     shared.uFilm.value = this.on ? 1 : 0;
     if (!this.on) {
+      shared.uBias.value = 0;
       r.getDrawingBufferSize(this.s);
       shared.uPx.value = 2 / cam.projectionMatrix.elements[5] / this.s.y;
       shared.uSeen.value = null;
@@ -293,6 +296,7 @@ export class Film {
       return;
     }
     this.size();
+    shared.uBias.value = this.phone ? Math.max(-1, Math.log2(this.res)) : 0;
     this.t += dt;
     shared.uPx.value = 2 / cam.projectionMatrix.elements[5] / this.main.height;
     // Look through a slightly different spot in each pixel every frame.

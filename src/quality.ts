@@ -1,4 +1,4 @@
-// Watches frame time. Resolution drops first, down to 0.66x (earlier frames fill in what is missing, so it costs little to look at); then the detail tier; then, on ordinary-density screens, resolution again, down to 0.55x.
+// Watches frame time. Resolution drops first, down to 0.66x, on phones to 1.25x (earlier frames fill in what is missing, so it costs little to look at); then the detail tier; then, on ordinary-density screens, resolution again, down to 0.55x.
 // All of it comes back once there is time to spare. Slow frames alone prove nothing: a browser saving battery shows 30 a second however fast the machine is, so `busy` asks how long the work really takes.
 export type Tier = 0 | 1 | 2;
 export class Quality {
@@ -30,7 +30,10 @@ export class Quality {
   private dirty = true;
   /** Set while nobody is riding: the only time the detail tier may rise, because that can cost a frame or two. */ calm = false;
   readonly max: number;
-  readonly min = devicePixelRatio >= 2 ? 0.7 : 0.55;
+  readonly min: number;
+  readonly phone = matchMedia('(pointer: coarse)').matches;
+  /** The last cut in resolution: from where, and what a frame took then. */
+  private cut: { scale: number; ms: number } | null = null;
   locked = false;
   /** This machine has been here before. */ known = false;
   onScale: (s: number) => void = () => {};
@@ -44,15 +47,16 @@ export class Quality {
         tier: Tier;
         wait?: number;
       } | null,
-      known = saved?.v === 2 ? saved : null, // older ones could be stuck at the lowest setting
-      phone = matchMedia('(pointer: coarse)').matches;
+      phone = this.phone,
+      known = saved?.v === (phone ? 3 : 2) ? saved : null; // older ones could be stuck at the lowest setting
     this.known = !!known;
-    this.max = Math.min(devicePixelRatio || 1, phone ? 2 : 1.75);
+    this.max = Math.min(devicePixelRatio || 1, phone ? 2.5 : 1.75);
+    this.min = phone ? Math.min(1, this.max) : devicePixelRatio >= 2 ? 0.7 : 0.55;
     const weak =
       /Intel|HD Graphics|Mali-[4T]|Adreno \(TM\) [345]|SwiftShader|llvmpipe|PowerVR|Radeon\(TM\) (?:RX )?(?:Vega|R\d|Graphics)/i.test(
         gpu,
       );
-    this.scale = Math.min(this.max, known?.scale ?? (weak ? 1 : phone ? 1.5 : this.max));
+    this.scale = Math.min(this.max, known?.scale ?? (weak ? 1 : phone ? 2 : this.max));
     if (known?.wait) this.block = this.wait = known.wait; // more detail was too much last time: do not rush into it again
     this.tier = known?.tier ?? (weak ? 1 : 2);
     const q = new URLSearchParams(location.search).get('q');
@@ -114,8 +118,8 @@ export class Quality {
     // A 60 Hz screen never shows frames faster than 16.7 ms, so "too slow" means clearly missing refreshes.
     const busy = this.busy,
       easy = busy !== null && busy < 9;
-    if (this.ema < 20 || this.ema > 36) this.held = false;
-    else if (this.ema > 26 && busy !== null && busy < 17 && !this.held) {
+    if (this.ema < 20 || this.ema > 36 || (busy !== null && busy > 17)) this.held = false;
+    else if (this.ema > 26 && busy !== null && busy < 16 && !this.held) {
       // The work fits between two refreshes and the frame is late all the same: we are being held back, so nothing given up helps.
       this.held = true;
       this.bad = this.late = 0;
@@ -144,7 +148,7 @@ export class Quality {
       this.bad = this.late = 0;
       this.good += raw;
       if (this.good > 1500) {
-        this.start = null;
+        this.start = this.cut = null;
         this.save();
       }
       if (this.good > (easy ? 1600 : 5000) && this.step(1, easy)) this.good = 0;
@@ -152,10 +156,24 @@ export class Quality {
   }
   /** False when there was nothing to do yet. */
   private step(dir: 1 | -1, easy = false) {
+    const took = this.busy ?? this.ema;
     this.loads.length = dir < 0 || this.scale < this.max - 0.01 ? 0 : this.loads.length;
     if (dir < 0) {
       this.start ??= { ms: this.ema, scale: this.scale, tier: this.tier };
-      const floor = this.tier > 0 ? Math.min(0.66, this.max) : this.min;
+      const floor = this.tier > 0 ? Math.min(this.phone ? 1.25 : 0.66, this.max) : this.min,
+        ms = took;
+      if (this.phone && this.tier > 0 && this.cut && ms > this.cut.ms * 0.92) {
+        // Fewer points did not make it faster: on a phone it is often the number of things that counts. So the sharpness comes back, and detail goes.
+        const { scale } = this.cut;
+        this.cut = null;
+        this.setTier((this.tier - 1) as Tier);
+        this.setScale(scale);
+        this.later();
+        this.hold = 700;
+        this.loads.length = 0;
+        return true;
+      }
+      this.cut = this.scale > floor + 0.01 ? { scale: this.scale, ms } : null;
       if (this.scale > floor + 0.01) this.setScale(Math.max(floor, this.scale * (this.ema > 26 ? 0.72 : 0.86)));
       else if (this.tier > 0) {
         this.setTier((this.tier - 1) as Tier);
@@ -201,7 +219,7 @@ export class Quality {
   private save() {
     if (!this.dirty) return;
     const s = JSON.stringify({
-      v: 2,
+      v: this.phone ? 3 : 2,
       scale: this.scale,
       tier: this.tier,
       wait: this.wait > 30_000 ? this.wait : undefined,

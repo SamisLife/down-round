@@ -66,12 +66,13 @@ export class Light {
   readonly asked = [false, false];
   private half = new THREE.Matrix4().set(0.5, 0, 0, 0.5, 0, 0.5, 0, 0.5, 0, 0, 0.5, 0.5, 0, 0, 0, 1);
 
-  constructor(r: THREE.WebGLRenderer, scene: THREE.Scene, track: Track, small: boolean) {
+  constructor(r: THREE.WebGLRenderer, scene: THREE.Scene, track: Track, size: 768 | 1024 | 1280) {
     this.r = r;
     this.scene = scene;
-    const T = small ? 768 : 1280;
+    const T = size,
+      D = size < 1024 ? 512 : 1024;
     this.atlas = depthTarget(T * 3, T * 2);
-    this.dyn = depthTarget(small ? 512 : 1024, small ? 512 : 1024);
+    this.dyn = depthTarget(D, D);
     for (const t of [this.atlas, this.dyn]) {
       r.setRenderTarget(t);
       r.clear();

@@ -2,15 +2,25 @@
 import { beforeEach, test } from 'node:test';
 import assert from 'node:assert/strict';
 const box = new Map<string, string>();
+let touch = false;
 Object.assign(globalThis, {
   devicePixelRatio: 2,
   location: { search: '' },
-  matchMedia: () => ({ matches: false }),
+  matchMedia: () => ({ matches: touch }),
   localStorage: { getItem: (k: string) => box.get(k) ?? null, setItem: (k: string, v: string) => box.set(k, v) },
 });
 const { Quality } = await import('../src/quality.ts');
 type Q = InstanceType<typeof Quality>;
-beforeEach(() => box.clear());
+beforeEach(() => {
+  box.clear();
+  touch = false;
+  Object.assign(globalThis, { devicePixelRatio: 2 });
+});
+function phone(gpu = 'Apple GPU') {
+  touch = true;
+  Object.assign(globalThis, { devicePixelRatio: 3 });
+  return new Quality(gpu);
+}
 /** A screen that shows a frame every `beat` ms at best, and a machine that needs `work(q)` ms for one. */
 function play(q: Q, seconds: number, beat: number, work: (q: Q) => number, probe = true) {
   let low = 9;
@@ -127,4 +137,50 @@ test('the title stays awake long enough to retry a saved tier when the GPU has h
   }
   assert.equal(q.tier, 2);
   assert.equal(JSON.parse(box.get('hb-quality')!).tier, 2);
+});
+
+test('a good phone starts sharp and climbs to its best', () => {
+  const q = phone();
+  assert.deepEqual([q.scale, q.tier], [2, 2]);
+  play(q, 30, HZ, cost(8));
+  assert.deepEqual([q.scale, q.tier], [2.5, 2]);
+});
+test('a phone short of pixels gives up some, never so many that the street turns to mush', () => {
+  const q = phone();
+  let least = 9;
+  q.onScale = (s) => (least = Math.min(least, s));
+  play(q, 60, HZ, (p) => 4 + 4.4 * p.scale ** 2);
+  assert.equal(q.tier, 2);
+  assert.ok(least >= 1.25 && q.scale < 2, `${least} ${q.scale}`);
+});
+test('when fewer pixels do not help a phone, it gives up detail and stays sharp', () => {
+  const q = phone();
+  play(q, 60, HZ, (p) => [9, 14, 24][p.tier]);
+  assert.equal(q.tier, 1);
+  assert.ok(q.scale >= 2, `${q.scale}`);
+});
+test('a phone saving battery at 30 frames a second keeps its picture', () => {
+  const q = phone();
+  play(q, 60, 2 * HZ, cost(12));
+  assert.equal(q.tier, 2);
+  assert.ok(q.scale >= 2, `${q.scale}`);
+});
+test('a weak phone still settles on something smooth', () => {
+  const q = phone('Adreno (TM) 506');
+  play(q, 60, HZ, cost(60));
+  let late = 0;
+  for (let i = 0; i < 3600; i++) {
+    const w = cost(60)(q),
+      raw = Math.ceil(w / HZ - 1e-6) * HZ;
+    if (q.curious) q.load(w);
+    q.frame(raw);
+    if (raw > 20) late++;
+  }
+  assert.ok(late / 3600 < 0.05, `${late} late at ${q.scale}x, detail ${q.tier}`);
+});
+test('a blurry setting an earlier version left on a phone is forgotten, a new one is kept', () => {
+  box.set('hb-quality', JSON.stringify({ v: 2, scale: 0.66, tier: 1 }));
+  assert.deepEqual([phone().scale, phone().tier], [2, 2]);
+  box.set('hb-quality', JSON.stringify({ v: 3, scale: 1.5, tier: 1 }));
+  assert.deepEqual([phone().scale, phone().tier], [1.5, 1]);
 });

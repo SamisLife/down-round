@@ -58,6 +58,8 @@ export const shared = {
   /** Rain: everything shines, and the cloud is dark. */
   uWet: { value: 0 },
   uHi: { value: 1 },
+  /** The street may be drawn smaller than it is shown, and earlier frames fill in the rest. Its pictures are then read as sharp as the finished size deserves. */
+  uBias: { value: 0 },
   uTime: { value: 0 },
   uHaze: { value: 0.00112 },
   uExposure: { value: 1 },
@@ -86,7 +88,13 @@ uniform vec3 uSun, uSunCol, uSH[9], uSegA; uniform sampler2D uSky; uniform sampl
 
 #ifdef RAW_SHADOW
 uniform highp sampler2D uShadow, uDyn; float shade(highp sampler2D t, vec3 p) { vec2 n = vec2(textureSize(t, 0)), q = p.xy * n - 0.5, f = fract(q); ivec2 i = ivec2(floor(q)); vec4 z = step(vec4(p.z), vec4(texelFetch(t, i, 0).r, texelFetch(t, i + ivec2(1, 0), 0).r, texelFetch(t, i + ivec2(0, 1), 0).r, texelFetch(t, i + ivec2(1, 1), 0).r)); return mix(mix(z.x, z.y, f.x), mix(z.z, z.w, f.x), f.y); }
+/** A soft edge from nine samples. Four taps in between texels, each compared by hand, would need sixteen. */
+float soft(highp sampler2D t, vec3 p) { vec2 q = p.xy * vec2(textureSize(t, 0)), f = fract(q) - 0.5, a = 0.5 * (0.5 - f) * (0.5 - f), b = 0.75 - f * f, c = 0.5 * (0.5 + f) * (0.5 + f); ivec2 i = ivec2(floor(q)); vec3 x = vec3(a.x, b.x, c.x), z = vec3(p.z);
+#define ROW(y) dot(x, step(z, vec3(texelFetch(t, i + ivec2(-1, y), 0).r, texelFetch(t, i + ivec2(0, y), 0).r, texelFetch(t, i + ivec2(1, y), 0).r)))
+  return a.y * ROW(-1) + b.y * ROW(0) + c.y * ROW(1); }
+float quick(highp sampler2D t, vec3 p) { return step(p.z, texelFetch(t, ivec2(p.xy * vec2(textureSize(t, 0))), 0).r); }
 #else
+#define quick shade
 uniform highp sampler2DShadow uShadow; uniform highp sampler2DShadow uDyn; float shade(highp sampler2DShadow t, vec3 p) { return texture(t, p); }
 #endif
  uniform mat4 uSM[${TILES}]; uniform mat4 uDynM; uniform vec4 uSeg; uniform vec2 uTexel; uniform float uFar;
@@ -107,10 +115,20 @@ float sunlight(vec3 w, vec3 n, float baked) {
   float s = baked; vec3 q = w + n * 0.05 + uSun * 0.04; float f = dot(q, uSegA) * uSeg.x + uSeg.y; int i = int(floor(f));
   if (f >= 0.0 && i < ${TILES}) { vec3 p = (uSM[i] * vec4(q, 1.0)).xyz; vec2 e = min(p.xy, 1.0 - p.xy);
     if (min(e.x, e.y) > 0.004 && p.z < 1.0) { vec2 a = (vec2(float(i % 3), float(i / 3)) + p.xy) / vec2(3.0, 2.0); float z = p.z - 0.00022;
+#ifdef RAW_SHADOW
+      if (uHi > 0.5) s = soft(uShadow, vec3(a, z));
+#else
       if (uHi > 0.5) { float r = hash(gl_FragCoord.xy * 0.731 + uFrame * 3.17) * 6.283; vec2 d = vec2(cos(r), sin(r)) * uTexel * 1.7, k = vec2(-d.y, d.x) * vec2(uTexel.x / uTexel.y, uTexel.y / uTexel.x);
         s = 0.25 * (shade(uShadow, vec3(a + d, z)) + shade(uShadow, vec3(a - d, z)) + shade(uShadow, vec3(a + k * 0.6, z)) + shade(uShadow, vec3(a - k * 0.6, z))); }
+#endif
       else s = shade(uShadow, vec3(a, z)); s = mix(baked, s, smoothstep(0.004, 0.05, min(e.y, 1.0))); } }
-  if (uDynOn > 0.5) { vec3 p = (uDynM * vec4(w + n * 0.012, 1.0)).xyz; vec2 e = min(p.xy, 1.0 - p.xy); if (min(e.x, e.y) > 0.01 && p.z < 1.0) { vec2 d = vec2(0.0011, 0.0); s = min(s, 0.25 * (shade(uDyn, vec3(p.xy + d.xy, p.z - 0.0007)) + shade(uDyn, vec3(p.xy - d.xy, p.z - 0.0007)) + shade(uDyn, vec3(p.xy + d.yx, p.z - 0.0007)) + shade(uDyn, vec3(p.xy - d.yx, p.z - 0.0007)))); } }
+  if (uDynOn > 0.5) { vec3 p = (uDynM * vec4(w + n * 0.012, 1.0)).xyz; vec2 e = min(p.xy, 1.0 - p.xy); if (min(e.x, e.y) > 0.01 && p.z < 1.0) { 
+#ifdef RAW_SHADOW
+    s = min(s, soft(uDyn, vec3(p.xy, p.z - 0.0007)));
+#else
+    vec2 d = vec2(0.0011, 0.0); s = min(s, 0.25 * (shade(uDyn, vec3(p.xy + d.xy, p.z - 0.0007)) + shade(uDyn, vec3(p.xy - d.xy, p.z - 0.0007)) + shade(uDyn, vec3(p.xy + d.yx, p.z - 0.0007)) + shade(uDyn, vec3(p.xy - d.yx, p.z - 0.0007))));
+#endif
+  } }
   return s * (1.0 - 0.62 * min(1.0, uFog * 40.0)) * (1.0 - (0.66 * uSnow + 0.74 * uWet) * (1.0 - uNight)); // not much of the sun gets through fog, or snow cloud
 }
 vec3 ambient(vec3 n) { return 1.45 * max(vec3(0.0), uSH[0] + uSH[1] * n.y + uSH[2] * n.z + uSH[3] * n.x + uSH[4] * n.x * n.y + uSH[5] * n.y * n.z + uSH[6] * (3.0 * n.z * n.z - 1.0) + uSH[7] * n.x * n.z + uSH[8] * (n.x * n.x - n.y * n.y)); }
@@ -206,6 +224,8 @@ void main() {
 }`;
 const FRAG = /* glsl */ `
 ${COMMON}
+uniform float uBias;
+#define crisp(t, p) texture(t, p, uBias)
 uniform sampler2DArray uAlb, uNrm; uniform mat4 uRoom; uniform float uRoomK; uniform vec3 uKind; uniform float uBare; uniform float uStill; uniform float uOpacity, uCap; uniform sampler2D uMap, uLightMap, uSplat; uniform vec4 uRegion;
 varying vec3 vCol, vW, vN; varying vec2 vUv, vL; varying vec3 vM;
 #ifdef COAT
@@ -225,7 +245,7 @@ float folds(vec3 p, float shirt) {
 void main() {
   vec3 N = normalize(vN), V = normalize(cameraPosition - vW), base = vCol, weave = vec3(1.0); if (!gl_FrontFacing) N = -N; float rough = vM.y, metal = vM.z, ao = vL.y, lit = vL.x; vec3 G = N, glow = vec3(0.0); float drift = 0.0;
 #ifdef USE_TEX
-  vec4 t = texture2D(uMap, vUv); base *= t.rgb;
+  vec4 t = crisp(uMap, vUv); base *= t.rgb;
   if (uKind.z > 0.5) {
     // The sign canvases contain display colours. Darken the rolled edge and scuff the laminate.
     vec2 edge = min(vUv,1.0-vUv);
@@ -242,10 +262,10 @@ void main() {
   #endif
 #elif defined(SPLAT)
   vec3 k = texture2D(uSplat, vUv).rgb; float m = noise(vW.xz * 0.21) * 0.5 + noise(vW.xz * 1.7) * 0.5; vec2 g = vW.xz; float bank = (1.0 - smoothstep(0.80, 0.93, G.y)); k = mix(k, vec3(0.0, 1.0, 0.0), bank); // steep banks are always planted
-  vec3 gr = texture(uAlb, vec3(g * 0.31, 6.0)).rgb * mix(vec3(0.37, 0.36, 0.26), vec3(0.56, 0.49, 0.36), m), pv = texture(uAlb, vec3(g * 0.28, 5.0)).rgb * 0.92, rd = texture(uAlb, vec3(g * 0.2, 4.0)).rgb;
-  base = gr * k.g + pv * k.r + rd * k.b; rough = 0.9; if (uHi > 0.5) { vec3 q = texture(uNrm, vec3(g * 0.31, 6.0)).rgb; N = normalize(N + vec3(q.x - 0.5, 0.0, 0.5 - q.y) * 1.6 * k.g); }
+  vec3 gr = crisp(uAlb, vec3(g * 0.31, 6.0)).rgb * mix(vec3(0.37, 0.36, 0.26), vec3(0.56, 0.49, 0.36), m), pv = crisp(uAlb, vec3(g * 0.28, 5.0)).rgb * 0.92, rd = crisp(uAlb, vec3(g * 0.2, 4.0)).rgb;
+  base = gr * k.g + pv * k.r + rd * k.b; rough = 0.9; if (uHi > 0.5) { vec3 q = crisp(uNrm, vec3(g * 0.31, 6.0)).rgb; N = normalize(N + vec3(q.x - 0.5, 0.0, 0.5 - q.y) * 1.6 * k.g); }
 #else
-  if (vM.x < 200.0) { vec3 uv = vec3(vUv, vM.x), a = texture(uAlb, uv).rgb, q = texture(uNrm, uv).rgb; if (vM.x > 2.5 && vM.x < 5.5) a = mix(a, vec3(dot(a, vec3(0.3, 0.59, 0.11))) * vec3(1.02, 1.0, 0.97), 0.62); /* the scans of paving are redder than city concrete */ if (vM.x == 2.0) a = mix(a, vec3(dot(a, vec3(0.3, 0.59, 0.11))) * vec3(1.12, 1.0, 0.93), 0.34) * 1.12; weave = a; base *= a; rough = rough > 0.0 ? rough * (0.6 + 0.5 * q.z) : q.z;
+  if (vM.x < 200.0) { vec3 uv = vec3(vUv, vM.x), a = crisp(uAlb, uv).rgb, q = crisp(uNrm, uv).rgb; if (vM.x > 2.5 && vM.x < 5.5) a = mix(a, vec3(dot(a, vec3(0.3, 0.59, 0.11))) * vec3(1.02, 1.0, 0.97), 0.62); /* the scans of paving are redder than city concrete */ if (vM.x == 2.0) a = mix(a, vec3(dot(a, vec3(0.3, 0.59, 0.11))) * vec3(1.12, 1.0, 0.93), 0.34) * 1.12; weave = a; base *= a; rough = rough > 0.0 ? rough * (0.6 + 0.5 * q.z) : q.z;
     if (uHi > 0.5) { vec3 dx = dFdx(vW), dy = dFdy(vW); vec2 ux = dFdx(vUv), uy = dFdy(vUv); vec3 T = cross(dy, N) * ux.x + cross(N, dx) * uy.x, B = cross(dy, N) * ux.y + cross(N, dx) * uy.y; float s = inversesqrt(max(max(dot(T, T), dot(B, B)), 1e-20)); q = q * 2.0 - 1.0; N = normalize(N * sqrt(max(0.04, 1.0 - dot(q.xy, q.xy))) + (T * q.x + B * q.y) * s); }
   }
 #endif
@@ -275,7 +295,7 @@ void main() {
         base = dye * weave;
       }
       vec2 q = vec2(p.z / 0.33 + 0.5, (p.y - 1.057) / 0.395);
-      vec4 pr = texture2D(uMap, clamp(q,0.0,1.0));
+      vec4 pr = crisp(uMap, clamp(q,0.0,1.0));
       if (p.x < 0.015) base = mix(base, pr.rgb, pr.a * 0.97);
     } else {
       // Faded denim at the knees, shadow under the jersey and around each cuff.
@@ -356,7 +376,7 @@ void main() {
       base = mix(base, mix(vec3(0.30, 0.31, 0.33) * (0.85 + 0.9 * (fine + 0.5)), base * 0.42, wet), slush); base = mix(base, white, cover);
       rough = mix(mix(rough, mix(0.34, 0.17, wet), slush), 0.88, cover); metal *= 1.0 - cover; ao = mix(ao, min(1.0, ao * 1.15), cover); drift = cover;
       if (near > 0.0 && cover > 0.02) { // soft lumps, grains, and the step down into a rut
-        N = normalize(mix(N, G, cover)); if (uHi > 0.5) { vec3 q = texture(uNrm, vec3(vW.xz * 0.30, 0.0)).rgb + texture(uNrm, vec3(vW.zx * 1.3, 3.0)).rgb * 0.7; N = normalize(N + vec3(q.x - 0.85, 0.0, q.y - 0.85) * 0.55 * cover * near); }
+        N = normalize(mix(N, G, cover)); if (uHi > 0.5) { vec3 q = crisp(uNrm, vec3(vW.xz * 0.30, 0.0)).rgb + crisp(uNrm, vec3(vW.zx * 1.3, 3.0)).rgb * 0.7; N = normalize(N + vec3(q.x - 0.85, 0.0, q.y - 0.85) * 0.55 * cover * near); }
         float hgt = 0.05 * smoothstep(0.05, 0.75, depth) + 0.03 * big + 0.018 * mid + 0.003 * fine; vec3 dx = dFdx(vW), dy = dFdy(vW), r1 = cross(dy, G), r2 = cross(G, dx); float det = dot(dx, r1); vec3 gr = sign(det) * (dFdx(hgt) * r1 + dFdy(hgt) * r2) / max(1e-7, abs(det)); N = normalize(N - gr * min(1.0, 1.2 / max(0.001, length(gr))) * 0.8 * near * lie);
       } } }
 #endif
