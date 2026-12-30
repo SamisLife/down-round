@@ -1,15 +1,13 @@
 // Loads the scanned surfaces, leaves and sky. Small versions first so you can ride at once; sharp ones swap in quietly.
 import * as THREE from 'three';
+import { fetchBlob } from '../loading.ts';
 import { shared } from './material.ts';
 
 let names: string[] = [],
   hiGain: number[] = [],
   loGain: number[] = [];
-const bmp = async (u: string) => {
-  const r = await fetch(u);
-  if (!r.ok) throw new Error(`${u}: ${r.status}`);
-  return createImageBitmap(await r.blob(), { colorSpaceConversion: 'none', premultiplyAlpha: 'none' });
-};
+const bmp = async (u: string) =>
+  createImageBitmap(await fetchBlob(u), { colorSpaceConversion: 'none', premultiplyAlpha: 'none' });
 let cv: CanvasRenderingContext2D | null = null;
 function pixels(b: ImageBitmap) {
   if (!cv || cv.canvas.width < b.width || cv.canvas.height < b.height) {
@@ -94,7 +92,7 @@ function skyTexture(b: ImageBitmap) {
   t.needsUpdate = true;
   return t;
 }
-/** The sharp sky, as soon as the first picture is up. */
+/** The sharp sky, once you can ride. */
 export async function loadSky(r: THREE.WebGLRenderer) {
   const t = skyTexture(await bmp('/art/hi/sky.webp'));
   r.initTexture(t);
@@ -137,9 +135,9 @@ export async function loadArt(aniso: number) {
   B.needsUpdate = true;
   shared.uNrm.value = B;
 }
-/** Leaves, just after the first picture and before anything grows. */
-export async function loadLeaves(aniso: number) {
-  const [l, a] = await Promise.all([bmp('/art/lo/leaves.webp'), bmp('/art/lo/leaves-a.webp')]),
+/** Leaves. Their brightness is in the same table as the rest of the art, so they wait for that. */
+export async function loadLeaves(aniso: number, art: Promise<unknown>) {
+  const [l, a] = await Promise.all([bmp('/art/lo/leaves.webp'), bmp('/art/lo/leaves-a.webp'), art]),
     w = l.width,
     h = l.height;
   shared.uLeaf.value = leafTexture(pixels(l), pixels(a), w, h, aniso, loGain);

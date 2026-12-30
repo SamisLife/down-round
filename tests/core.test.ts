@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { readFileSync, statSync } from 'node:fs';
 import { Sim } from '../shared/physics.ts';
 import { decodeGhost, encodeGhost, F_CRASH, fromB64, sampleGhost, toB64 } from '../shared/ghost.ts';
 import { checkRun, cleanName } from '../shared/validate.ts';
@@ -136,4 +136,20 @@ test('a car alarm flashes and honks to one beat, and gives up in the end', async
   }
   assert.ok(flips >= 20 && flips % 2 === 0, `${flips} switches`);
   assert.ok(flasher(0.5).on && flasher(0.5).lit > 0.95 && !flasher(1).on && flasher(1.05).lit < 0.05);
+});
+test('the loading bar knows how much there is to load', () => {
+  const size = (f: string) => statSync(new URL(`../public/${f}`, import.meta.url)).size,
+    layers = JSON.parse(readFileSync(new URL('../public/art/light.json', import.meta.url), 'utf8')).layers as string[],
+    all = [
+      'data/20th.bin',
+      'data/20th-light.webp',
+      'art/people.bin',
+      ...['sky', 'leaves', 'leaves-a', ...layers].map((n) => `art/lo/${n}.webp`),
+    ],
+    bytes = Number(
+      /BYTES = ([\d_]+)/
+        .exec(readFileSync(new URL('../src/loading.ts', import.meta.url), 'utf8'))![1]
+        .replaceAll('_', ''),
+    );
+  assert.ok(Math.abs(bytes / all.reduce((n, f) => n + size(f), 0) - 1) < 0.02);
 });

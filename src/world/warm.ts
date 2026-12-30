@@ -1,4 +1,5 @@
 // Compiles every shader the game uses while the map is still downloading. Left to first use, they would compile one after another and freeze the first seconds.
+import { breathe } from '../loading.ts';
 import * as THREE from 'three';
 import { puffMat } from '../fx.ts';
 import { shadeMat } from './dasher.ts';
@@ -25,6 +26,11 @@ function geometry(k: Kind) {
   }
   g.setIndex([0, 1, 2]);
   return g;
+}
+interface Program {
+  isReady(): boolean;
+  getUniforms(): unknown;
+  getAttributes(): unknown;
 }
 /** `first` resolves when the opening picture can be drawn without a stall. Call `rest` once it is on screen; started sooner, it would hold that picture up. */
 export function warm(
@@ -61,17 +67,23 @@ export function warm(
   };
   // Asking a finished program about its inputs still blocks for a moment, so ask now, one at a time, while the network is the bottleneck.
   const asked = new Set<unknown>(),
-    go = async (l: THREE.Mesh[]) => {
+    go = async (l: THREE.Mesh[], step?: (k: number) => void) => {
       const s = new THREE.Scene();
       s.add(...l);
       keep.push(s);
-      await r.compileAsync(s, cam);
-      for (const p of [...(r.info.programs ?? [])] as { getUniforms(): unknown; getAttributes(): unknown }[]) {
+      const compiled = r.compileAsync(s, cam),
+        all = () => [...(r.info.programs ?? [])] as unknown as Program[],
+        look = step && setInterval(() => step((0.7 * all().filter((p) => p.isReady()).length) / all().length), 60);
+      await compiled.finally(() => clearInterval(look));
+      const programs = all();
+      for (let i = 0; i < programs.length; i++) {
+        const p = programs[i];
+        step?.(0.7 + (0.2 * i) / programs.length);
         if (asked.has(p)) continue;
         asked.add(p);
         p.getUniforms();
         p.getAttributes();
-        await new Promise((ok) => setTimeout(ok));
+        await breathe();
       }
       if (!drawn) {
         drawn = true;
@@ -93,20 +105,9 @@ export function warm(
     mesh(flatMat({})),
     mesh(flatMat({}), 'many'),
   ]);
-  const rest = async () => {
+  const rest = async (step: (k: number) => void) => {
     await first;
-    const seen = keep[0],
-      tick = () => new Promise((ok) => setTimeout(ok, 16));
-    // The film camera draws into another kind of buffer, which drivers treat as new work: go through what is already on screen, one thing at a time.
-    if (film.length)
-      for (const o of [...seen.children]) {
-        const s = new THREE.Scene();
-        s.add(o);
-        prime(s, cam);
-        keep.push(s);
-        await tick();
-      }
-    for (const m of [
+    const list = [
       mesh(mat({ skin: true }), 'skinned'),
       mesh(mat({ map: tex })),
       mesh(mat({ map: tex, double: true })),
@@ -134,12 +135,22 @@ export function warm(
       mesh(flatMat({ map: tex, face: true })),
       ...film.map((m) => mesh(m)),
       ...more.map((o) => Object.assign(o.clone(), { visible: true })),
-    ]) {
-      await go([m]);
-      if (film.length && !film.includes(m.material as THREE.Material)) prime(keep[keep.length - 1], cam);
-      await new Promise((ok) => setTimeout(ok, 20));
+    ];
+    // All at once: the driver works on several at a time.
+    await go(list, step);
+    const seen = [...keep[0].children];
+    keep.pop();
+    const each = [...seen, ...list];
+    for (let i = 0; i < each.length; i++) {
+      const s = new THREE.Scene();
+      s.add(each[i]);
+      keep.push(s);
+      // The film camera draws into another kind of buffer, which drivers treat as new work.
+      if (film.length && !film.includes((each[i] as THREE.Mesh).material as THREE.Material)) prime(s, cam);
+      step(0.9 + (0.1 * (i + 1)) / each.length);
+      await breathe();
     }
-  }; // one at a time, so no single pause is long
+  };
   /** For a machine that started without the film camera and turns out to be fast enough for it. */
   const later = async (l: THREE.Material[]) => {
     for (const m of l) await go([mesh(m)]);

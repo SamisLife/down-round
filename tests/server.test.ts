@@ -17,6 +17,7 @@ const t = track(),
 before(async () => {
   dir = mkdtempSync(join(tmpdir(), 'hb-'));
   writeFileSync(join(dir, 'index.html'), '<title>x</title><!--META--><body>');
+  writeFileSync(join(dir, 'intro.mp4'), '0123456789');
   s = await start({ port: 0, data: null, dist: dir });
   url = `http://localhost:${s.port}`;
 });
@@ -31,6 +32,14 @@ const post = (path: string, body: unknown) =>
 let first = '',
   key = '';
 
+test('the clip is served in parts, which Safari insists on', async () => {
+  const r = await fetch(`${url}/intro.mp4`, { headers: { Range: 'bytes=2-4' } });
+  assert.equal(r.status, 206);
+  assert.equal(r.headers.get('content-range'), 'bytes 2-4/10');
+  assert.equal(await r.text(), '234');
+  assert.equal((await fetch(`${url}/intro.mp4`, { headers: { Range: 'bytes=10-' } })).status, 416);
+  assert.equal((await fetch(`${url}/intro.mp4`)).status, 200);
+});
 test('a run is stored, ranked, and served back as a ghost', async () => {
   const a = await (await run('alice', 'Alice', slow)).json();
   assert.equal(a.rank, 1);

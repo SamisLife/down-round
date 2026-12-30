@@ -24,22 +24,90 @@
   <div id="own"></div>
   <div id="score"><b id="pts"></b><span id="mult"></span></div>
   <div id="trick"><b id="trickName"></b><span id="trickPts"></span><i><s></s></i></div>
+  <svg id="jump" viewBox="-15 -22 30 44"><path d="M-10 18 0 9 10 18"/><path d="M-10 5 0-4 10 5"/><path d="M-10-8 0-17 10-8"/></svg>
   <p id="hint"></p>
   <div id="quiz"></div>
   <div id="crew"></div>
   <p id="pop"></p>
   <p id="count"></p>
+  <div id="press"></div>
 </div>
 
+<div id="shade"></div>
 <main id="title">
   <h1>Down Round</h1>
   <p id="motto">Do things that don’t brake</p>
-  <p id="dare">20th Street, the Y Combinator one</p>
-  <div id="levels" class="levels" role="group" aria-label="Level"></div>
-  <button id="go" type="button"><span id="goText">Loading the hill</span></button>
-  <p id="keys"></p>
-  <p id="next"></p>
+  <p id="dare"></p>
+  <button id="go" type="button"><i id="fill"></i><span id="goText">Loading the hill</span></button>
+  <p id="keys">or any key</p>
+  <div id="levels" hidden class="levels" role="group" aria-label="Level"></div>
 </main>
+
+<!-- The controls. The clip and the ride show the same keys. `data-on` is when each is pressed in intro.mp4, written by tools/bake-intro.mjs. -->
+<aside id="teach" aria-label="Controls" hidden>
+  <video muted loop playsinline disablepictureinpicture tabindex="-1"></video>
+  <div class="cap" data-skill="fast" data-end="1.9">
+    <p class="k"><kbd data-key="W" data-on="0.53-1.9">W<i>↑</i></kbd><b>Go faster</b></p>
+    <p class="t"><span class="phone"></span><b>Let go to go faster</b></p>
+  </div>
+  <div class="cap" data-skill="steer" data-end="3.9">
+    <p class="k"><kbd data-key="A" data-on="2.47-3.13">A<i>←</i></kbd><kbd data-key="D" data-on="2.13-2.47 3.13-3.4">D<i>→</i></kbd><b>Steer</b></p>
+    <p class="t"><span class="phone"><i data-key="A" data-on="2.47-3.13"></i><i data-key="D" data-on="2.13-2.47 3.13-3.4"></i></span><b>Hold a side to steer</b></p>
+  </div>
+  <div class="cap" data-skill="brake" data-end="5.5">
+    <p class="k"><kbd data-key="S" data-on="4.3-5.5">S<i>↓</i></kbd><b>Brake</b></p>
+    <p class="t"><span class="phone"><i data-key="S" data-on="4.3-5.5"></i><i data-key="S" data-on="4.3-5.5"></i></span><b>Hold both sides to brake</b></p>
+  </div>
+  <div class="cap" data-skill="jump" data-end="7.5">
+    <p class="k"><kbd class="wide" data-key="Space" data-on="5.97-6.27">Space</kbd><b>Jump</b></p>
+    <p class="t"><span class="phone up"><i data-key="Space" data-on="5.97-6.27"></i></span><b>Swipe up to jump</b></p>
+  </div>
+  <div class="cap" data-skill="flip" data-end="9.6">
+    <p class="k"><b>Hold</b><kbd data-key="S" data-on="7.5-8.43">S<i>↓</i></kbd><b>Backflip</b></p>
+    <p class="t"><span class="phone"><i data-key="S" data-on="7.5-8.43"></i><i data-key="S" data-on="7.5-8.43"></i></span><b>Hold both sides to backflip</b></p>
+  </div>
+  <div class="cap" data-skill="spin" data-end="11.5">
+    <p class="k"><b>Hold</b><kbd data-key="A" data-on="">A<i>←</i></kbd><b>or</b><kbd data-key="D" data-on="9.63-10.33">D<i>→</i></kbd><b>360</b></p>
+    <p class="t"><span class="phone"><i data-key="A" data-on=""></i><i data-key="D" data-on="9.63-10.33"></i></span><b>Hold a side to spin</b></p>
+  </div>
+</aside>
+<script>
+// Plain and inline, so that the clip is on screen before the game's own code has arrived.
+(function () {
+  var box = document.getElementById('teach'), film = box.firstElementChild, body = document.body, on = false, own = 0, was = 0;
+  var caps = [].slice.call(box.querySelectorAll('.cap')).map(function (e) {
+    return { e: e, end: +e.dataset.end, keys: [].slice.call(e.querySelectorAll('[data-on]')).map(function (k) {
+      return { k: k, at: k.dataset.on.split(' ').filter(Boolean).map(function (r) { return r.split('-').map(Number); }) };
+    }) };
+  });
+  function known(k) { try { return localStorage.getItem('hb-known-' + k) || localStorage.getItem('hb-known-trick'); } catch (e) { return false; } }
+  if (matchMedia('(pointer: coarse)').matches) body.classList.add('touch');
+  function draw(now) {
+    if (!on) return;
+    own = (own + Math.min(100, now - was) / 1000) % caps[caps.length - 1].end; was = now;
+    var t = film.hidden || film.paused ? own : film.currentTime, i = 0;
+    while (i < caps.length - 1 && t >= caps[i].end) i++;
+    caps.forEach(function (c, j) {
+      c.e.classList.toggle('now', i === j);
+      if (i === j) c.keys.forEach(function (q) { q.k.classList.toggle('down', q.at.some(function (r) { return t >= r[0] && t < r[1]; })); });
+    });
+    requestAnimationFrame(draw);
+  }
+  function look() {
+    var show = /loading|ready/.test(body.dataset.state) && !(known('jump') && known('flip'));
+    if (show === on) return;
+    on = show; box.hidden = !show; body.classList.toggle('teaching', show);
+    if (!show) return film.pause();
+    if (!film.src) film.src = '/intro.mp4';
+    was = performance.now(); requestAnimationFrame(draw);
+    if (matchMedia('(prefers-reduced-motion: reduce)').matches) return void (film.hidden = true);
+    var p = film.play(); if (p) p.catch(function (e) { if (on && e.name !== 'AbortError') film.hidden = true; }); // battery saver: the keys still show
+  }
+  film.onerror = function () { film.hidden = true; };
+  new MutationObserver(look).observe(body, { attributes: true, attributeFilter: ['data-state'] });
+  look();
+})();
+</script>
 
 <nav id="bar">
   <button id="live" type="button">Race a batch</button>

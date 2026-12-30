@@ -124,18 +124,18 @@ test('seven questions, one right door each, and never the same interview twice',
   }
 });
 test('right answers pay, wrong ones cost speed, and the third one ends it', () => {
-  const good = interview(at(2, '', 4), (g) => g.right);
+  const good = interview(at(2, '', 1), (g) => g.right);
   assert.ok(good.finished);
   assert.deepEqual(
     good.answers.map((a) => a.ok),
     Array(7).fill(true),
   );
-  const bad = interview(at(2, '', 4), (g) => (g.right + 1) % g.doors.length);
+  const bad = interview(at(2, '', 1), (g) => (g.right + 1) % g.doors.length);
   assert.equal(bad.why, 'answer');
   assert.equal(bad.wrong, STRIKES);
   assert.equal(bad.finished, 0);
   assert.equal(bad.answers.length, 3);
-  const two = interview(at(2, '', 4), (g, i) => (i < 2 ? (g.right + 1) % g.doors.length : g.right));
+  const two = interview(at(2, '', 1), (g, i) => (i < 2 ? (g.right + 1) % g.doors.length : g.right));
   assert.equal(two.wrong, 2);
   assert.ok(two.finished > good.finished + 1, 'two wrong answers cost time');
   assert.ok(two.score < good.score);

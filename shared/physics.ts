@@ -10,6 +10,8 @@ import { STRIKES } from './questions.ts';
 export const TICK = 1 / 60;
 /** Bump this when a change makes old times unfair: each course version has its own leaderboard. */
 export const COURSE = 2;
+/** Seconds before your legs have another jump in them. */
+export const JUMP_REST = 3;
 /** `hop` is true for the tick in which the rider springs. In the air, steer spins, brake flips and tuck stretches out. */
 export interface Input {
   steer: number;
@@ -24,6 +26,8 @@ export type SimEvent =
   | 'near'
   | 'land'
   | 'hop'
+  | 'rested' // ready to jump again
+  | 'tired' // asked to jump too soon
   | 'air'
   | 'finish'
   | 'kerb'
@@ -69,6 +73,8 @@ export const BIKE = {
   hop: 5.2,
 };
 /** Tricks, in radians a second. A full turn takes about 0.85 s. */
+/** Seconds before a ramp in which the brake key already means a backflip. */
+export const RUNUP = 1;
 const SPIN = 8.2,
   FLIP = 8.4,
   TAU = Math.PI * 2;
@@ -153,6 +159,7 @@ export class Sim {
   private grace = 0;
   private hopWait = 0;
   private hopped = 0;
+  rest = 0; // seconds until you can jump again
   private twist = 0; // a knock turns your path at once; the bike and body follow over a few frames
   private spinV = 0;
   private flipV = 0;
@@ -214,6 +221,30 @@ export class Sim {
       rel = this.vy - this.slope() * this.v;
     return (rel + Math.sqrt(Math.max(0, rel * rel + 2 * G * Math.max(0, this.y - g)))) / G;
   }
+  /** This flight began on a ramp or the mattress. */
+  get ramped() {
+    return this.air && !!this.from;
+  }
+  /** Wheels on the slope of a ramp, or a moment from the mattress. */
+  get climbing() {
+    const l = this.loc,
+      bed = this.track.course.startups?.bed;
+    return (
+      this.launching &&
+      (this.track.ramp(l.s, l.d) > 0.04 ||
+        (!!bed && l.s > bed.s - this.v * 0.2 && l.s < bed.s + bed.len && Math.abs(l.d - bed.d) < bed.w / 2))
+    );
+  }
+  /** On a ramp or the mattress, or about to be: it is `RUNUP` seconds away and straight ahead. Holding the brake here means a backflip, not stopping. */
+  get launching() {
+    const l = this.loc,
+      ahead = Math.max(3, this.v * RUNUP),
+      on = (z: { s: number; len: number; d: number; w: number }) =>
+        l.s > z.s - ahead && l.s < z.s + z.len + 0.3 && Math.abs(l.d - z.d) < z.w / 2;
+    if (this.air || this.crash > 0) return false;
+    const bed = this.track.course.startups?.bed;
+    return (!!bed && on(bed)) || this.track.ramps.some((r) => !!r.name && on(r));
+  }
   /** Rise per metre in the direction you are going. The inside of a bend is steeper than the middle of the road. */
   private slope() {
     const l = this.loc,
@@ -244,10 +275,13 @@ export class Sim {
     const off = wrap(Math.atan2(loc.tz, loc.tx) - this.travel),
       brick = tr.isCrooked(loc.s),
       slope = this.slope();
+    if (this.rest > 0 && (this.rest = Math.max(0, this.rest - dt)) === 0) this.events.push('rested');
     this.hopWait = inp.hop ? 0.13 : this.hopWait - dt;
+    if (inp.hop && this.rest > 0.13) this.events.push('tired');
     if (this.hopped > 0) this.hopped -= dt;
+    const brake = inp.brake && !this.launching;
     this.tucking = inp.tuck && !inp.brake && (!this.air || this.stretch > 0.3);
-    this.braking = inp.brake && !this.air;
+    this.braking = brake && !this.air;
     if (!this.air) {
       if (this.boost > 0) this.boost -= dt;
       this.flip *= 1 - dt * 9;
@@ -265,7 +299,7 @@ export class Sim {
       this.lean += this.leanV * dt;
       let side = Math.tan(this.lean) * G;
       // --- one budget of grip: braking hard in a bend makes the bike run wide
-      let stop = inp.brake ? k.brake * Math.min(1, this.press) : 0;
+      let stop = brake ? k.brake * Math.min(1, this.press) : 0;
       const use = Math.hypot(side, stop) / grip;
       if (use > 1) {
         side /= use;
@@ -282,13 +316,13 @@ export class Sim {
         (this.tucking ? k.dragTuck : k.dragUp) * this.v * this.v;
       const ramp = (tr.ramp(loc.s + 0.3, loc.d) - tr.ramp(loc.s - 0.3, loc.d)) / 0.6;
       if (ramp > 0) a -= G * ramp * Math.cos(off);
-      if (this.v < k.cadence && !inp.brake)
+      if (this.v < k.cadence && !brake)
         a += Math.min(k.launch, k.legs / v) * (this.tucking ? 0.55 : 1) * (1 - Math.max(0, this.v - 8) / 5);
-      if (this.boost > 0 && !inp.brake) a += k.sprint * clamp((23 - this.v) / 6, 0, 1);
+      if (this.boost > 0 && !brake) a += k.sprint * clamp((23 - this.v) / 6, 0, 1);
       a -= stop;
       if (Math.abs(loc.d) > loc.hw && !brick && this.crossingFar(loc.s)) a -= 1.0; // rough pavement
       if (tr.course.startups) a += this.surface();
-      this.v = Math.max(inp.brake ? 0 : 0.6, this.v + a * dt);
+      this.v = Math.max(brake ? 0 : 0.6, this.v + a * dt);
     } else this.fly(inp, dt);
     this.yaw = this.travel + this.steer * 0.05 + this.twist + this.spin;
     this.topSpeed = Math.max(this.topSpeed, this.v);
@@ -326,8 +360,9 @@ export class Sim {
       was = this.vy;
     const skim =
       this.air && !this.sprung && !this.from && this.y - g < 0.22 && Math.abs(this.spin) + Math.abs(this.flip) < 0.2; // a hand's breadth off the road at a crest is still on it, as far as your legs are concerned
-    if (this.hopWait > 0 && (!this.air || skim) && this.hopped <= 0) {
+    if (this.hopWait > 0 && (!this.air || skim) && this.hopped <= 0 && !this.rest) {
       this.hopWait = 0;
+      this.rest = JUMP_REST;
       this.hopped = 0.3;
       this.vy = Math.max(this.vy, rate) + clamp(k.hop - Math.max(0, rate - this.slope() * this.v), 2.2, k.hop);
       /* a ramp already does part of the work */ this.y = Math.max(this.y, g) + CONTACT + 0.01;
@@ -400,7 +435,7 @@ export class Sim {
     this.airTime = 0;
     this.spinV = this.flipV = this.whip = this.stretchT = 0;
     this.onRoof = false;
-    this.away = { steer: Math.sign(inp.steer), tuck: inp.tuck, brake: inp.brake };
+    this.away = { steer: Math.sign(inp.steer), tuck: inp.tuck, brake: inp.brake && !this.from }; // held up a ramp, the brake key goes straight into the flip
   }
   /** Nothing to push against: the bike keeps its line. Keys pressed after take-off are tricks; let go and it squares up to land. */
   private fly(inp: Input, dt: number) {
@@ -413,7 +448,8 @@ export class Sim {
     const turn = (a: number, v: number, dir: number, rate: number, need: number, safe: boolean): [number, number] => {
       const part = ((Math.abs(a) % TAU) + TAU) % TAU,
         makes = !safe || (TAU - part) / rate < left + 0.08 || part / 8.5 < left - 0.24,
-        go = dir !== 0 && left > 0.24 && makes && (left > need || Math.abs(a) > 0.3),
+        again = safe || Math.abs(a) < 3 || part > 0.6 || left > 0.8, // still holding after one flip: only go round again if there is time
+        go = dir !== 0 && left > 0.24 && makes && again && (left > need || Math.abs(a) > 0.3),
         goal = TAU * Math.round(a / TAU + 0.12 * Math.sign(v)),
         to = go ? dir * rate : clamp((goal - a) * 11, -9.5, 9.5);
       v += (to - v) * Math.min(1, dt * (go ? 10 : 16));
@@ -561,14 +597,17 @@ export class Sim {
     }
     if (S.bed && on(S.bed) && l.s > S.bed.s + 0.7 && high < S.bed.h && this.vy < this.slope() * this.v + 2) {
       // springs give back what you bring; a hop on the way in adds to it
-      const fall = Math.max(0, this.slope() * this.v - this.vy);
+      const fall = Math.max(0, this.slope() * this.v - this.vy),
+        spring = this.hopWait > 0 && !this.rest;
       this.air = false;
       this.spin = 0;
       this.flip = wrap(this.flip);
       this.y = g + S.bed.h;
-      this.vy = this.slope() * this.v + S.bed.up + Math.min(1.6, fall * 0.35) + (this.hopWait > 0 ? 1.3 : 0);
+      this.vy = this.slope() * this.v + S.bed.up + Math.min(1.6, fall * 0.35) + (spring ? 1.3 : 0);
+      if (spring) this.rest = JUMP_REST;
       this.hopWait = 0;
       this.takeoff(inp);
+      this.away.brake = false;
       this.from = 'Airbnb bounce';
       this.fromPts = 100;
       this.events.push('bounce');

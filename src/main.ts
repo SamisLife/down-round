@@ -6,6 +6,7 @@ ui.inbox();
 const game = new Game();
 game.boot().catch((e: unknown) => {
   console.error(e);
+  $('fill').hidden = true;
   const gl = document.createElement('canvas').getContext('webgl2');
   ui.text('goText', gl ? 'Could not load. Tap to retry' : 'This browser has no WebGL 2');
   $('go').onclick = () => location.reload();

@@ -33,6 +33,7 @@ const TYPES: Record<string, string> = {
   '.bin': 'application/octet-stream',
   '.ghost': 'application/octet-stream',
   '.webp': 'image/webp',
+  '.mp4': 'video/mp4',
   '.png': 'image/png',
   '.jpg': 'image/jpeg',
   '.svg': 'image/svg+xml',
@@ -259,7 +260,21 @@ export function start(o: { port?: number; data?: string | null; dist?: string } 
     const f = files.get(u.pathname);
     if (f && u.pathname !== '/index.html') {
       const ae = String(q.headers['accept-encoding']),
+        part = f.type === 'video/mp4' && /^bytes=(\d+)-(\d*)$/.exec(String(q.headers.range)), // Safari plays nothing without this
         enc = f.br && /\bbr\b/.test(ae) ? 'br' : f.gz && /gzip/.test(ae) ? 'gzip' : '';
+      if (part) {
+        const a = Number(part[1]),
+          b = Math.min(f.raw.length - 1, part[2] ? Number(part[2]) : Infinity);
+        if (a > b) return void r.writeHead(416, { 'Content-Range': `bytes */${f.raw.length}` }).end();
+        r.writeHead(206, {
+          'Content-Type': f.type,
+          'Content-Range': `bytes ${a}-${b}/${f.raw.length}`,
+          'Content-Length': b - a + 1,
+          'Accept-Ranges': 'bytes',
+          'Cache-Control': 'public, max-age=3600',
+        }).end(f.raw.subarray(a, b + 1));
+        return;
+      }
       r.writeHead(200, {
         'Content-Type': f.type,
         'Cache-Control': u.pathname.startsWith('/assets/')

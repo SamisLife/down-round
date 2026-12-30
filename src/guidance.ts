@@ -1,11 +1,10 @@
 import type { WebGLRenderer } from 'three';
-import type { Sim } from '../shared/physics.ts';
+import type { Input, Sim } from '../shared/physics.ts';
 import type { Pack } from '../shared/pack.ts';
 import { Chasers } from '../shared/investors.ts';
 import { QUESTIONS, STRIKES } from '../shared/questions.ts';
 import { first, pictured, portrait, type Partner } from './partners.ts';
-import type { Tally } from './goals.ts';
-import { ui, type State } from './ui.ts';
+import { ui, type Skill, type State } from './ui.ts';
 
 export class Guidance {
   gradedUntil = 0;
@@ -40,28 +39,16 @@ export class Guidance {
       left: STRIKES - sim.wrong,
     });
   }
-  hint(sim: Sim, touch: boolean, tally: Tally, pack: Pack | Chasers | null) {
+  hint(sim: Sim, pack: Pack | Chasers | null) {
     const track = sim.track,
       startups = track.course.startups,
       known = this.known,
-      got = tally.got,
       distance = sim.loc.s;
-    if (!known.trick && [...got.keys()].some((q) => /flip|360|Whip|Super/.test(q))) this.learn('trick');
     if (startups?.bell && !sim.crash && distance > startups.bell.s - 95 && distance < startups.bell.s - 8) {
       ui.hint('Go fast, straight up the middle, and through the bell');
       return;
     }
-    const ramp =
-        !known.trick && !sim.crash && track.ramps.some((r) => sim.loc.s > r.s - 26 && sim.loc.s < r.s + r.len + 9),
-      obstacle =
-        !known.jump && !sim.crash
-          ? track.moving.find((c) => {
-              if (!c.scooter && !c.cart && (!c.beast || c.pen)) return false;
-              const q = track.carAt(c, sim.t) - distance;
-              return q > 0 && q < 48;
-            })
-          : undefined,
-      gate = startups?.gates[sim.answers.length];
+    const gate = startups?.gates[sim.answers.length];
     if (!known.answer && gate && !sim.crash && gate.s - distance < 74 && sim.answers.length < 2) {
       ui.hint('Steer into the lane with the right answer');
       return;
@@ -83,24 +70,140 @@ export class Guidance {
     }
     if (startups && sim.t < 60) {
       const soon = (z: { s: number }) => distance > z.s - 34 && distance < z.s;
-      if (!known.trick && startups.down && soon(startups.down)) {
+      if (!(known.flip && known.spin) && startups.down && soon(startups.down)) {
         ui.hint('Your startup is on Reddit. Orange arrow for upvotes, purple slows you down');
         return;
       }
     }
-    ui.hint(
-      ramp
-        ? touch
-          ? 'In the air: hold a side to spin, both to backflip'
-          : 'In the air: left or right spins, down backflips, up stretches out'
-        : obstacle
-          ? `${touch ? 'Swipe up' : 'Space'} to jump over the ${obstacle.beast ? obstacle.beast + 's' : obstacle.cart ? 'carts' : 'Dashers'}`
-          : '',
-    );
+    ui.hint('');
+  }
+
+  /** The control being asked for, the one just learnt (shown a moment longer), and how long each has been up this ride. */
+  private ask: Skill | null = null;
+  private praise = 0;
+  private shown: Partial<Record<Skill, number>> = {};
+  private held: Partial<Record<Skill, number>> = {};
+  private flew = false;
+  private easing = false;
+  private lessons = { flip: 0, spin: 0 };
+  /** Until you have heard of the jump, there is no point in showing when it is ready. */
+  get jumps() {
+    return this.known.jump || this.ask === 'jump';
+  }
+  fresh() {
+    this.ask = null;
+    this.praise = 0;
+    this.shown = {};
+    this.held = {};
+    this.flew = false;
+    ui.press(null);
+  }
+  /**
+   * Shows the one key that is useful right now, until you have used it. Never shown again after that.
+   * Returns how fast time should run: the first ramps give you time to read, when you ride alone.
+   */
+  coach(sim: Sim, inp: Input, dt: number, alone: boolean): number {
+    const known = this.known,
+      down = [
+        inp.tuck ? 'W' : '',
+        inp.brake ? 'S' : '',
+        inp.steer < 0 ? 'A' : inp.steer > 0 ? 'D' : '',
+        sim.rest > 2.6 ? 'Space' : '',
+      ],
+      did = (k: Skill, on: boolean, need = 0.15) => {
+        if (known[k]) return;
+        this.held[k] = on ? (this.held[k] ?? 0) + dt : 0;
+        if (this.held[k]! > need) this.master(k);
+      };
+    if (!sim.crash) {
+      did('steer', !sim.air && !!inp.steer);
+      did('fast', inp.tuck && sim.tucking && sim.v > 8, 0.3);
+      did('brake', sim.braking);
+      did('flip', sim.flip > 5, 0);
+      did('spin', Math.abs(sim.spin) > 5, 0);
+    }
+    const took = sim.air && !this.flew && sim.ramped;
+    this.flew = sim.air;
+    if (this.praise > 0 && (this.praise -= dt) > 0 && (known.flip || !sim.launching)) {
+      ui.press(this.ask, down, true);
+      return 1;
+    }
+    let ask: Skill | null = null,
+      pace = 1;
+    if (sim.crash || sim.finished) ask = null;
+    else if (!known.flip && sim.launching) {
+      ask = 'flip';
+      if (sim.climbing) pace = 0.2;
+    } else if (!known.flip && sim.air && this.ask === 'flip' && (sim.flip > 0.2 || sim.airLeft > 0.7)) {
+      ask = 'flip';
+      pace = sim.flip > 0.2 ? 0.55 : 0.2;
+    } else if (known.flip && !known.spin && took && sim.airLeft > 0.85) {
+      ask = 'spin';
+      pace = 0.14;
+    } else if (this.ask === 'spin' && sim.air && !known.spin && sim.flip < 0.2) {
+      const going = Math.abs(sim.spin) > 0.2;
+      if (going || sim.airLeft > 0.72) {
+        ask = 'spin';
+        pace = going ? 0.55 : 0.14;
+      }
+    } else if (!sim.air) ask = this.next(sim, dt);
+    this.ask = ask;
+    ui.press(ask, down);
+    if (!alone || pace === 1) {
+      this.easing = false;
+      return 1;
+    }
+    // Whoever lets the first few go by is not interested: the key still shows, but time runs on.
+    const k = ask as 'flip' | 'spin';
+    if (!this.easing) this.lessons[k]++;
+    this.easing = true;
+    return this.lessons[k] > 3 ? 1 : pace;
+  }
+  /** On the flat: steering first, then the jump, then speed, then the brake. Each for a few seconds, with the road ahead clear. */
+  private next(sim: Sim, dt: number): Skill | null {
+    const known = this.known,
+      track = sim.track,
+      ahead = (s: number, m: number) => s > sim.loc.s - 1 && s < sim.loc.s + m;
+    if (!known.steer) return 'steer';
+    const inTheWay =
+      !known.jump &&
+      !sim.rest &&
+      track.moving.some((c) => (c.scooter || c.cart || (c.beast && !c.pen)) && ahead(track.carAt(c, sim.t), 40));
+    if (inTheWay) return 'jump';
+    // Nothing new when a ramp is close: there would be no time to read it.
+    const bed = track.course.startups?.bed,
+      lips = bed ? [...track.ramps, bed] : track.ramps,
+      near = lips.some((r) => ahead(r.s, sim.v * 3.2));
+    if (sim.launching || lips.some((r) => ahead(r.s, sim.v * 1.3))) return null;
+    const free: [Skill, boolean, number][] = [
+      ['jump', sim.t > 2.5 && !sim.rest, 6],
+      ['fast', sim.v > 8.5 && (known.jump || (this.shown.jump ?? 0) > 6), 5],
+      ['brake', sim.v > 13 && known.fast, 3],
+    ];
+    for (const [k, ok, long] of free) {
+      const up = this.shown[k] ?? 0;
+      if (known[k] || !ok || up > long || (this.ask !== k && (near || up > long - 1))) continue;
+      this.shown[k] = up + dt;
+      return k;
+    }
+    return null;
+  }
+  jumped() {
+    this.master('jump');
+  }
+  private master(k: Skill) {
+    if (this.known[k]) return;
+    this.learn(k);
+    if (this.ask === k) this.praise = 0.6;
   }
   private known = {
-    trick: this.knows('trick'),
+    // The first players had one note for all the tricks. Whoever has jumped or flipped has been steering for a while.
+    flip: this.knows('flip') || this.knows('trick'),
+    spin: this.knows('spin') || this.knows('trick'),
     jump: this.knows('jump'),
+    steer: this.knows('steer') || this.knows('trick'),
+    fast: this.knows('fast') || this.knows('trick'),
+    brake: this.knows('brake') || this.knows('trick'),
     answer: this.knows('answer'),
     mute: this.knows('mute'),
     terms: this.knows('terms'),
@@ -112,7 +215,7 @@ export class Guidance {
       return false;
     }
   }
-  learn(k: 'trick' | 'jump' | 'answer' | 'mute' | 'terms') {
+  learn(k: Skill | 'answer' | 'mute' | 'terms') {
     if (this.known[k]) return;
     this.known[k] = true;
     try {

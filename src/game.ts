@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { parseHill } from '../shared/hill.ts';
 import { Track, type Loc } from '../shared/track.ts';
-import { Sim, TICK, type Input } from '../shared/physics.ts';
+import { JUMP_REST, Sim, TICK, type Input } from '../shared/physics.ts';
 import { drive } from '../shared/bot.ts';
 import { goals, type Tally } from './goals.ts';
 import {
@@ -40,6 +40,7 @@ import { $, clock, ui, type State } from './ui.ts';
 import { LEVEL, PAPER, PLACE, email, fall, rejection, worth, type Crash, type Letter } from './place.ts';
 import { LEVELS, board, newsOf, popAt, type Level, type News } from '../shared/course.ts';
 import { Guidance } from './guidance.ts';
+import { build, fetchBlob, fetchBytes, progress } from './loading.ts';
 import { Snow } from './world/snow.ts';
 import { Chat } from './chat.ts';
 import { Pack } from '../shared/pack.ts';
@@ -144,15 +145,6 @@ export class Game {
 
   async boot() {
     const canvas = $<HTMLCanvasElement>('view');
-    const file = (u: string) =>
-      fetch(u).then((r) => {
-        if (!r.ok) throw new Error(`${u}: ${r.status}`);
-        return r.arrayBuffer();
-      });
-    const image = (u: string) =>
-      fetch(u)
-        .then((r) => r.blob())
-        .then((b) => createImageBitmap(b));
     const font = Promise.race([
       Promise.all([document.fonts.load('900 40px Overpass'), document.fonts.load('700 20px Overpass')]),
       new Promise((r) => setTimeout(r, 900)),
@@ -188,18 +180,22 @@ export class Game {
       },
       [this.snow.o, this.tracks.o],
     );
+    const shaded = shaders.rest((k) => progress('shaders', k));
+    shaded.catch(() => {}); // reported where it is awaited, below
     const asked = challengeFromUrl().then((c) => {
         this.level = this.entry(c.challenge);
         return c;
       }),
       phone = matchMedia('(pointer: coarse)').matches,
+      art = loadArt(phone ? 4 : 8),
       [bin, light, , ch] = await Promise.all([
-        file(PLACE.bin),
-        image(PLACE.light),
+        fetchBytes(PLACE.bin),
+        fetchBlob(PLACE.light).then((b) => createImageBitmap(b)),
         asked.then(() => this.pacer(this.level)),
         asked,
         font,
-        loadArt(phone ? 4 : 8),
+        art,
+        loadLeaves(phone ? 4 : 8, art),
         loadPeople(),
       ]);
     setAniso(Math.min(this.quality.tier === 0 ? 2 : 8, this.renderer.capabilities.getMaxAnisotropy()));
@@ -221,7 +217,6 @@ export class Game {
     this.label();
     if (ch.missing) ui.toast('That ghost could not be loaded. Racing the pace bot instead.', 4500);
     const steps = this.world.steps(this.quality.tier === 0);
-    for (const s of steps.first) s();
     setSpots([
       72,
       130,
@@ -237,17 +232,10 @@ export class Game {
       if (this.quality.tier > 0 && !(phone && (navigator as { deviceMemory?: number }).deviceMemory! < 4))
         await sharpen(this.renderer, phone ? 4 : 8, () => this.calm());
     };
+    // Only sharper pictures of what is already there may come after you can ride.
     this.todo = [
-      dressRiders,
-      ...steps.near.slice(0, 1),
-      () => this.litter(),
-      ...this.casting(),
-      ...steps.near.slice(1),
       () => void loadSky(this.renderer).catch(() => {}),
-      () => void loadDetail(phone ? 4 : 8),
-      this.bakeLight()[0],
-      ...steps.rest,
-      ...this.bakeLight(),
+      () => void loadDetail(phone ? 4 : 8).catch(() => {}),
       () =>
         void sharp()
           .then(() => {
@@ -269,25 +257,37 @@ export class Game {
     this.applyTier(this.quality.tier);
     addEventListener('resize', () => this.resize());
     this.resize();
-    this.reset();
-    this.nextGoals();
-    this.bind();
+    await build([
+      ...steps.first,
+      dressRiders,
+      () => this.litter(),
+      ...this.casting(),
+      ...steps.near,
+      ...steps.rest,
+      () => this.reset(),
+    ]);
+    // Nobody rides before everything on the road can be seen: the shaders, the pictures on the signs, the light, and one whole frame.
+    await shaded;
+    this.warm = true;
+    this.applyTier(this.quality.tier);
+    const next = (this.level === 4 ? this.suits : this.pair) ?? [];
+    await build([
+      ...next.flatMap((w) => [...prepare(w), () => void portrait(this.renderer, w, 'happy')]),
+      ...this.world.yc!.pictures(this.level).map((t) => () => this.renderer.initTexture(t)),
+      ...this.bakeLight(),
+    ]);
+    if (this.track.draw.level !== this.level) this.reset(); // another level was picked meanwhile
     this.prepare();
     this.chase.title(this.target(), 0);
     for (const r of this.rivals) r.rider.visible = false;
-    await shaders.first;
     this.lens.cut();
     this.lens.render(this.scene, this.cam, 0.016, 0);
+    await this.shown(gl as WebGL2RenderingContext);
+    this.bind();
     this.set('ready');
     ui.ready(this.ctl.touch);
     this.t0 = this.last = performance.now();
     performance.mark('playable');
-    void this.shown(gl as WebGL2RenderingContext)
-      .then(() => Promise.all([shaders.rest(), loadLeaves(phone ? 4 : 8)]))
-      .then(() => {
-        this.warm = true;
-        this.applyTier(this.quality.tier);
-      });
     const code = new URLSearchParams(location.search).get('room')?.toUpperCase();
     if (code && /^[A-Z]{4,6}$/.test(code)) this.join(code);
     this.renderer.setAnimationLoop((t) => this.frame(t));
@@ -392,9 +392,13 @@ export class Game {
     this.cam.updateProjectionMatrix();
     this.chase.lift(this.state !== 'race' && this.state !== 'coast' && this.state !== 'count', this.panel(this.state));
   }
+  /** When the email came up. */
+  private mailed = 0;
   private set(s: State) {
+    if (s === 'replay' && this.state !== s) this.mailed = performance.now();
     this.state = s;
     ui.state(s);
+    if (s !== 'race') ui.press(null);
     this.chase?.lift(s === 'ready' || s === 'lobby' || s === 'replay', this.panel(s));
   }
   private panel(s: State) {
@@ -426,7 +430,7 @@ export class Game {
       L = LEVEL[this.level];
     ui.levels('levels', this.level, me.level, (l) => this.pick(l));
     if (c) ui.dare(c.name, c.ghost.time);
-    else ui.plain(L.dare);
+    else ui.plain(this.level === 1 ? 'Do things that don’t brake' : L.dare);
     ui.text('boardTitle', `Level ${this.level}, ${L.name}`);
   }
   /** The friend you are racing, if they rode this level. */
@@ -439,7 +443,6 @@ export class Game {
     this.level = l;
     this.chosen = null;
     this.label();
-    this.nextGoals();
     void this.pacer(l);
     if (this.state !== 'ready') return;
     const yc = this.world.yc!;
@@ -587,7 +590,6 @@ export class Game {
     this.chosen = null;
     this.soon = null;
     this.label();
-    this.nextGoals();
     this.start();
   };
 
@@ -676,6 +678,8 @@ export class Game {
     this.props?.clear();
     this.chat.reset();
     this.guidance.gradedUntil = 0;
+    this.guidance.fresh();
+    this.pace = 1;
     ui.quiz(null);
     this.slow = 0;
     this.sim = new Sim(this.track, this.room ? (this.lane - 3.5) * 1.15 : 0);
@@ -763,10 +767,6 @@ export class Game {
       this.news ? { head: PAPER[this.news].head, sub: PAPER[this.news].sub(this.level) } : null,
     );
   }
-  private nextGoals() {
-    const g = goals.open(this.level);
-    ui.text('next', g.length ? `Next: ${g.map((q, i) => (i ? q[0].toLowerCase() + q.slice(1) : q)).join(', ')}` : '');
-  }
   private toTitle() {
     this.reset();
     this.label();
@@ -807,7 +807,12 @@ export class Game {
       )
         this.start();
       else if (k === 'KeyR' && !this.room && this.state !== 'loading') this.start();
-      else if (k === 'Enter' && this.state === 'replay' && !(document.activeElement instanceof HTMLButtonElement)) {
+      else if (
+        // Space too, as that is where your thumb is. Not at once: you may still be asking for a jump.
+        (k === 'Enter' || (k === 'Space' && performance.now() - this.mailed > 700)) &&
+        this.state === 'replay' &&
+        !(document.activeElement instanceof HTMLButtonElement)
+      ) {
         if ($('cta').hidden || this.room) this.start();
         else this.onward();
       }
@@ -845,7 +850,7 @@ export class Game {
     });
     n.addEventListener('change', () => {
       me.name = n.value;
-      n.value = me.name;
+      ui.to(me.name);
       if (this.posted)
         net.rename(this.posted, me.name).catch(() => ui.toast('Could not update the name on the leaderboard.'));
       this.room?.send({ k: 'name', name: me.name });
@@ -902,8 +907,8 @@ export class Game {
     if (this.todo.length) {
       if (this.state === 'race' && raw > 20) this.ease = 2;
       /* running late: let the ride catch its breath */ if (this.ease > 0) this.ease--;
-      else if (this.warm && this.later.length && this.state === 'ready') this.later.shift()!();
-      else if (this.warm) {
+      else if (this.later.length && this.state === 'ready') this.later.shift()!();
+      else {
         share.ms = this.state === 'ready' ? 9 : 2.5;
         if (this.todo[0]() !== true) {
           this.todo.shift();
@@ -911,9 +916,9 @@ export class Game {
         }
       }
     } else {
-      this.quality.calm = this.warm && (this.state === 'ready' || this.state === 'replay' || this.state === 'lobby');
+      this.quality.calm = this.state === 'ready' || this.state === 'replay' || this.state === 'lobby';
       this.quality.frame(raw);
-      if (this.warm && (this.state === 'replay' || this.state === 'ready')) {
+      if (this.state === 'replay' || this.state === 'ready') {
         if (this.later.length) this.later.shift()!();
         else if (this.more.length) {
           share.ms = 2.5;
@@ -925,7 +930,10 @@ export class Game {
     if (this.state === 'race' || this.state === 'coast') {
       const k = this.slow > 0 ? (this.lost ? 0.3 : 0.38) : 1;
       this.slow = Math.max(0, this.slow - dt);
-      this.ride(dt * k);
+      const pace =
+        this.state === 'race' && !this.auto ? this.guidance.coach(this.sim, this.ctl.state, dt, !this.room) : 1;
+      this.pace += (pace - this.pace) * Math.min(1, dt * (pace < this.pace ? 14 : 7));
+      this.ride(dt * k * (this.slow > 0 ? 1 : this.pace));
     } else if (this.state === 'replay') this.replay(dt);
     else if (this.state === 'count') this.counting(dt);
     else this.idle(dt, now);
@@ -1020,6 +1028,19 @@ export class Game {
   private poseYou(dt: number, t: Target) {
     this.riders.poseSim(this.acc, this.you, this.sim, this.prev, this.sit, dt, t.x, t.y, t.z);
   }
+  /** What is left of your jump floats at the rider's right hip, clear of the road ahead. */
+  private legs(t: Target) {
+    const rest = this.sim.rest;
+    if (this.state !== 'race' || this.sim.crash || !this.guidance.jumps) return ui.jump(null);
+    if (rest > this.rest) ui.nudge('spent');
+    this.rest = rest;
+    this.cam.updateMatrixWorld();
+    const right = this.cam.matrixWorld.elements,
+      p = this.beacon.set(t.x + right[0] * 0.8, t.y + 0.8, t.z + right[2] * 0.8).project(this.cam);
+    ui.jump(Math.floor(3 - (3 * rest) / JUMP_REST), ((p.x + 1) / 2) * innerWidth, ((1 - p.y) / 2) * innerHeight);
+  }
+  private beacon = new THREE.Vector3();
+  private rest = 0;
   private jar = 0;
   private slapT = 0;
   /** Parked cars and house fronts close by, for the ears. */
@@ -1245,8 +1266,9 @@ export class Game {
     if (this.state === 'race') {
       ui.hud(time, s.v * MPH, gap);
       ui.chain(Math.max(0, s.chainT / 4.5), s.score, s.chain);
-      this.guidance.hint(s, this.ctl.touch, this.tally, this.pack);
+      this.guidance.hint(s, this.pack);
     }
+    this.legs(t);
     if (s.tick % 6 < 2)
       ui.dots([
         ...this.mates.map((m) => ({ color: m.who.bike, at: at(m.sim.loc.s) })),
@@ -1256,11 +1278,7 @@ export class Game {
       ]);
     if (this.mail && this.state === 'coast' && this.mail.at > 0 && (this.mail.at -= dt) <= 0) {
       this.sound.mail();
-      ui.ping(
-        this.mail.who.name,
-        this.mail.letter.subject,
-        portrait(this.renderer, this.mail.who, this.mail.letter.mood),
-      );
+      ui.ping(this.mail.who.name, this.mail.letter, portrait(this.renderer, this.mail.who, this.mail.letter.mood));
     }
     if (this.state === 'coast' && (this.coast -= dt) <= 0) this.beginReplay();
   }
@@ -1423,7 +1441,11 @@ export class Game {
         if (s.airLeft > 0.4) this.sound.whoosh();
       } else if (e === 'hop') {
         this.sound.hop();
-        this.guidance.learn('jump');
+        this.guidance.jumped();
+      } else if (e === 'rested' || e === 'tired') {
+        if (this.state !== 'race') continue;
+        ui.nudge(e);
+        this.sound[e]();
       } else if (e === 'knock') {
         if (s.tick - this.live > 9) {
           this.live = s.tick;
@@ -1605,6 +1627,8 @@ export class Game {
 
   /** Real seconds of slow motion left. The clock slows with the world, so it never costs time. */
   private slow = 0;
+  /** How fast time runs while the first ramps are being explained. */
+  private pace = 1;
   /** You have come off the bike and not hit the ground yet. */
   private airborne = false;
   /** You have leaned on whichever parked car is right beside you, or landed on it. */
@@ -1728,9 +1752,8 @@ export class Game {
       who,
     );
     ui.goals(this.auto ? [] : goals.finish(this.level, this.tally, false).list);
-    this.nextGoals();
     ui.text('stats', '');
-    $<HTMLInputElement>('name').value = me.name;
+    ui.to(me.name);
     $('share').hidden = true;
     this.prepare();
     $('again').textContent = this.room ? 'Back to the room' : 'Reapply now';
@@ -1775,7 +1798,6 @@ export class Game {
     if (!this.auto) me.unlock(this.level + 1);
     const base = `Top speed ${Math.round(s.topSpeed * MPH)} mph`;
     if (!this.auto) ui.goals(goals.finish(this.level, this.tally).list);
-    this.nextGoals();
     ui.text('stats', base);
     {
       const kind = [...this.mates].sort((a, b) => a.knocks - b.knocks)[0];
@@ -1796,7 +1818,7 @@ export class Game {
         (this.level === 4 ? undefined : kind?.who) ?? (this.pair ??= draw())[0],
       );
     }
-    $<HTMLInputElement>('name').value = me.name;
+    ui.to(me.name);
     this.filming();
     $('share').hidden = false;
     $('again').textContent = this.room ? 'Back to the room' : 'Ride again';

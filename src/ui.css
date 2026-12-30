@@ -28,7 +28,9 @@ html,
 body {
   height: 100%;
   overflow: hidden;
-  background: linear-gradient(#8d97a3, #cdbfa6 48%, #f0d9a8 70%, #8a4a36 72.2%, #5d3226);
+  background: #6b5a48
+    url('data:image/jpeg;base64,/9j//gAPTGF2YzYzLjEuMTAyAP/bAEMACAwMDgwOEBAQEBAQExITFBQUExMTExQUFBUVFRkZGRUVFRQUFRUYGBkZGxwbGhoZGhwcHh4eJCQiIioqKzMzPv/EAHcAAAMBAQEBAAAAAAAAAAAAAAcEBgMFAgABAAMBAQEAAAAAAAAAAAAAAAMCBAABBRAAAQMDAwMDAwUBAAAAAAAAAQIAAxEEBSExEmEyIlFBcYETIxRCYjSRMxEBAQEBAQADAQEBAAAAAAAAAAECETESUSEyAxP/wAARCAAkAEADARIAAhIAAxIA/9oADAMBAAIRAxEAPwDqWBtrqPlQJ6VY6iuTAPFVGt1qFtNJDzIzR28Q2I/1iA5mZHastbpxofg8RxI0oQxBa5yX9ymPrvx6zvg+RaDcMb2mWUo+StHpQb+X9pKozi6n5BUqx1PmeJolYdPUny75UqrWPj7OLyQjowteZifloo0p7F02mxnsTNq8FWST0UAwFJmJxstX1LTqn/mYL5jNIELPmpJYJOWuFGvM6dXP1TMCgXSQiUTo/VtHKtY4A1Y+NaNKSGx6O4s8cmH8k2p3YwreqHYRssfyH3JvBA1bV3P988EghHT3fbfo2Zxzhbeu3DcWwXRKk0Gm7lkWkf8AJi1m/Q11RM655QeRWlEc8xokqrsUvmQL/SqRwCtDrVgmeT6Ev6LrXyv2TwnfwqtzRW/s6vIwC+gBG9Kguj/KznE2L8aDuKNTsCRa6Va9xCuJZCq7v0weoDt0kUfMNfVnB6GcSLWCOKNJSNajVsQ/80/IcTK5OOlsrKtCEgGld3jmO1D7l3Dmm0mEqV6vwhldCY9GtXI6vOPuLWumcPmRVN3kdmrOsIuOWVWya66PPGf1k/Vg162vRp408QuaSAsnq/eb7j8uzP8ALY/lLr1teol/NmIz/9k=')
+    center / cover no-repeat;
   color: var(--ink);
   font:
     700 16px/1.3 Overpass,
@@ -48,9 +50,14 @@ body {
   display: block;
   touch-action: none;
   visibility: hidden;
+  opacity: 0;
 }
 body:not([data-state='loading']) #view {
   visibility: visible;
+  opacity: 1;
+}
+body[data-state='ready'] #view {
+  transition: opacity 0.5s;
 }
 button,
 input {
@@ -93,99 +100,8 @@ button:disabled {
 [hidden] {
   display: none !important;
 }
-
-#title {
-  position: fixed;
-  left: var(--pad);
-  bottom: calc(var(--bot) + 30px);
-  max-width: min(560px, calc(100vw - 32px));
-  pointer-events: none;
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-}
-#title h1 {
-  font-weight: 900;
-  font-size: clamp(44px, 9vw, 92px);
-  line-height: 0.9;
-  letter-spacing: -0.035em;
-  background: var(--plate);
-  padding: 0.19em 0.2em 0.06em;
-  border-radius: 10px;
-  box-shadow:
-    inset 0 0 0 4px var(--plate),
-    inset 0 0 0 7px var(--ink);
-}
-#motto {
-  margin-top: 10px;
-  font-weight: 800;
-  font-size: clamp(17px, 2.4vw, 22px);
-  color: #fff;
-  text-shadow: 0 1px 6px rgb(0 0 0 / 0.55);
-}
-body.dared #motto {
+body:not([data-state='ready']):not([data-state='loading']) :is(#title, #bar, #credit, #teach) {
   display: none;
-}
-#dare {
-  margin-top: 8px;
-  padding: 9px 14px 6px;
-  background: var(--ink);
-  color: var(--plate);
-  border-radius: 6px;
-  font-size: clamp(17px, 2.4vw, 22px);
-}
-body.dared #dare {
-  background: var(--orange);
-  color: #fff;
-  font-weight: 900;
-  font-size: clamp(26px, 5vw, 44px);
-  line-height: 1;
-  padding: 13px 16px 8px;
-}
-#go {
-  pointer-events: auto;
-  margin-top: 14px;
-  min-height: 60px;
-  padding: 14px 24px 10px;
-  font-size: 22px;
-  font-weight: 900;
-  border-width: 3px;
-}
-body[data-state='ready'] #go {
-  background: var(--orange);
-  color: #fff;
-}
-#keys {
-  margin-top: 10px;
-  font-size: 15px;
-  color: #fff;
-  text-shadow:
-    0 1px 3px rgb(0 0 0 / 0.75),
-    0 0 14px rgb(0 0 0 / 0.5);
-}
-body:not([data-state='ready']):not([data-state='loading']) :is(#title, #bar, #credit) {
-  display: none;
-}
-#bar {
-  position: fixed;
-  top: var(--top);
-  right: var(--pad);
-  display: flex;
-  gap: 8px;
-  flex-wrap: wrap;
-  justify-content: flex-end;
-}
-#credit {
-  position: fixed;
-  right: var(--pad);
-  bottom: var(--bot);
-  font-size: 13px;
-  font-weight: 700;
-  color: #fff;
-  text-shadow: 0 1px 3px rgb(0 0 0 / 0.8);
-}
-#credit a {
-  color: inherit;
 }
 
 #hud {
@@ -399,6 +315,120 @@ body:has(#crew.on) #trick {
 #score span {
   font-size: 20px;
 }
+/* Your jump, beside the rider. Jumping sends the three chevrons off; they come back one a second, and light up when all are in.
+   Not a ring or a bar that fills: those look like something you hold a button for. */
+#jump {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 32px;
+  margin: -23px 0 0 -16px;
+  overflow: visible;
+  visibility: hidden;
+  fill: none;
+  stroke: #fff;
+  stroke-width: 6;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  filter: drop-shadow(0 0 1.5px rgb(0 0 0 / 0.75)) drop-shadow(0 1px 4px rgb(0 0 0 / 0.5));
+}
+#jump.on {
+  visibility: visible;
+}
+/* Red: not yet. Orange: nearly. Green: go, and then plain white again. */
+#jump:is([data-back='0'], [data-back='1']) {
+  stroke: #ff4536;
+}
+#jump[data-back='2'] {
+  stroke: #ffa126;
+}
+#jump path {
+  opacity: 0.3;
+}
+#jump path.in {
+  opacity: 1;
+  transition: opacity 0.15s;
+}
+#jump.ready path {
+  opacity: 1;
+}
+#jump.spent path {
+  animation: spent 0.42s ease-in backwards;
+}
+#jump path:nth-child(2) {
+  animation-delay: 0.05s !important;
+}
+#jump path:first-child {
+  animation-delay: 0.1s !important;
+}
+#jump.rested {
+  animation: full 1.3s linear;
+}
+#jump.rested path {
+  animation: rested 0.34s ease-out;
+}
+#jump.ask path {
+  animation: ask 0.9s ease-in-out infinite;
+}
+#jump.tired {
+  animation: tired 0.28s linear;
+}
+@keyframes full {
+  0%,
+  65% {
+    stroke: #35e07f;
+  }
+}
+@keyframes ask {
+  0%,
+  60%,
+  100% {
+    translate: none;
+  }
+  25% {
+    translate: 0 -7px;
+  }
+}
+@keyframes spent {
+  0% {
+    opacity: 1;
+    stroke: #fff;
+  }
+  80% {
+    opacity: 0;
+    stroke: #fff;
+    translate: 0 -30px;
+  }
+  81%,
+  100% {
+    opacity: 0;
+    translate: none;
+  }
+}
+@keyframes rested {
+  40% {
+    translate: 0 -7px;
+  }
+}
+@keyframes tired {
+  20%,
+  60% {
+    translate: -5px;
+  }
+  40%,
+  80% {
+    translate: 5px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  #jump,
+  #jump path {
+    animation: none !important;
+  }
+  #jump.rested {
+    animation: full 1.3s linear !important;
+  }
+}
 #hint {
   position: absolute;
   left: 16px;
@@ -437,28 +467,10 @@ body:has(#crew.on) #trick {
 #goals:empty {
   display: none;
 }
-#next {
-  font-size: 15px;
-  color: #fff;
-  text-shadow: 0 1px 3px rgb(0 0 0 / 0.8);
-  margin-top: 6px;
-}
 
 /* The startup hill: YC orange for the one loud button, and the result set as an email. */
 body.yc {
   --orange: #e85500;
-}
-body.yc.dared #dare {
-  background: var(--orange);
-}
-#fine:not(:empty) {
-  display: block;
-  margin-top: 2px;
-}
-body.yc #credit {
-  max-width: min(340px, 40vw);
-  text-align: right;
-  line-height: 1.25;
 }
 body.yc #score b {
   font-size: clamp(30px, 3vw, 44px);
@@ -656,56 +668,8 @@ dialog .main {
   #final {
     font-size: 60px;
   }
-  #title {
-    right: var(--pad);
-  }
-  #title h1 {
-    font-size: min(14.6vw, 84px);
-  }
-  #go {
-    width: 100%;
-  }
-  #credit {
-    font-size: 13px;
-  }
-  body.yc #credit {
-    max-width: none;
-    position: static;
-  }
-  body.yc #credit {
-    position: fixed;
-    bottom: 6px;
-    left: 16px;
-    right: 16px;
-    font-size: 11px;
-    text-align: left;
-  }
-  body.yc #title {
-    bottom: calc(var(--bot) + 58px);
-  }
-  #bar button {
-    padding-inline: 11px;
-  }
 }
 @media (max-height: 460px) {
-  #title {
-    bottom: calc(var(--bot) + 6px);
-  }
-  #title h1 {
-    font-size: 40px;
-    padding-inline: 0.34em;
-  }
-  #motto {
-    display: none;
-  }
-  #go {
-    margin-top: 8px;
-    min-height: 48px;
-    padding-block: 8px 5px;
-  }
-  #keys {
-    display: none;
-  }
   .plate {
     padding: 14px 16px 12px;
     gap: 6px;
@@ -719,26 +683,24 @@ dialog .main {
   }
 }
 
-/* The email. Plain system type and quiet greys, as in any mail program, so that it reads as real mail before it reads as a joke. */
+/* The email. It looks like Gmail, so that everybody knows at a glance what just happened: you have mail. */
 body.yc #done {
   --ink: #202124;
-  width: min(540px, calc(100vw - 32px));
+  width: min(560px, calc(100vw - 32px));
   max-height: calc(100% - var(--top) - var(--bot));
   padding: 0;
   gap: 0;
-  background: #fff;
+  background: #f6f8fc;
   color: #202124;
-  border-radius: 14px;
+  border-radius: 20px;
   box-shadow:
     0 18px 60px rgb(0 0 0 / 0.42),
     0 2px 8px rgb(0 0 0 / 0.25);
   font:
-    400 15px/1.5 -apple-system,
-    system-ui,
-    'Segoe UI',
+    400 14.5px/1.5 'Google Sans Text',
     Roboto,
-    'Helvetica Neue',
     Arial,
+    Helvetica,
     sans-serif;
   overflow: hidden;
   animation: open 0.32s cubic-bezier(0.2, 0.9, 0.3, 1);
@@ -753,46 +715,132 @@ body.yc #done {
     transform: none;
   }
 }
-#bar3 {
+/* The frame: pale blue, with the logo, the search field and your initial, round a white card. */
+#gmail {
   display: flex;
   align-items: center;
-  gap: 22px;
-  padding: 11px 20px;
-  background: #f3f5f8;
-  border-bottom: 1px solid #e3e6ea;
-  color: #5f6368;
-  font-size: 12.5px;
+  height: 56px;
+  padding: 0 14px 0 18px;
+  color: #444746;
   flex: none;
 }
-#bar3 span {
-  margin-left: auto;
+#gmail .m {
+  width: 31px;
+  margin: 0 9px 0 17px;
+  flex: none;
 }
-#bar3 i,
+#gmail .word {
+  height: 21px;
+  margin-top: 5px;
+  flex: none;
+  overflow: visible;
+  fill: none;
+  stroke: #444746;
+  stroke-width: 2.1;
+}
+#gmail .word .dotted {
+  fill: #444746;
+  stroke: none;
+}
+#gmail p {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  height: 40px;
+  margin: 0 14px 0 24px;
+  padding: 0 14px;
+  border-radius: 20px;
+  background: #e9eef6;
+  font-size: 15px;
+}
+#you {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  background: #7b1fa2;
+  color: #fff;
+  font-weight: 400;
+  font-size: 17px;
+  line-height: 1;
+  flex: none;
+}
+#card {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  margin: 0 8px 8px;
+  border-radius: 16px;
+  background: #fff;
+  overflow: hidden;
+}
+#tools {
+  display: flex;
+  align-items: center;
+  gap: 21px;
+  padding: 12px 16px 6px;
+  color: #444746;
+  font-size: 12px;
+  flex: none;
+}
+#tools span {
+  margin-left: auto;
+  color: #5e5e5e;
+}
+#gmail i,
+#tools i,
+#from i,
 #acts button::before,
 #clip::before {
-  width: 18px;
-  height: 18px;
+  width: 20px;
+  height: 20px;
   background: currentColor;
   -webkit-mask: var(--i) center / contain no-repeat;
   mask: var(--i) center / contain no-repeat;
   flex: none;
 }
+.menu {
+  --i: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4 7h16M4 12h16M4 17h16'/%3E%3C/svg%3E");
+}
+.find {
+  --i: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M15.5 15.5 20 20M17 10.5a6.5 6.5 0 1 1-13 0 6.5 6.5 0 0 1 13 0z'/%3E%3C/svg%3E");
+}
 .back {
-  --i: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M20 12H5m6-7-7 7 7 7'/%3E%3C/svg%3E");
+  --i: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M20 12H5m6-7-7 7 7 7'/%3E%3C/svg%3E");
 }
 .box {
-  --i: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4 8h16v12H4zM3 4h18v4H3zm7 8h4'/%3E%3C/svg%3E");
+  --i: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4 8v12h16V8M4 8l2-4h12l2 4zm8 3.5v5m-2.5-2 2.5 2.5 2.5-2.5'/%3E%3C/svg%3E");
+}
+.spam {
+  --i: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M8.5 3.5h7l5 5v7l-5 5h-7l-5-5v-7zM12 8v5m0 3v.1'/%3E%3C/svg%3E");
 }
 .bin {
-  --i: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13'/%3E%3C/svg%3E");
+  --i: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4.5 6.5h15M9.5 6V4h5v2M6.5 6.5V20h11V6.5M10.3 10v6.5M13.7 10v6.5'/%3E%3C/svg%3E");
 }
 .dot {
-  --i: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M3 6h18v13H3zm0 1 9 7 9-7'/%3E%3C/svg%3E");
+  --i: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M13 5.5H3.5v13h17V11M3.5 7l8.5 6 4-2.8M19.5 5v.1'/%3E%3C/svg%3E");
+}
+.prev {
+  --i: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m14.5 6-6 6 6 6'/%3E%3C/svg%3E");
+}
+.next {
+  --i: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m9.5 6 6 6-6 6'/%3E%3C/svg%3E");
+}
+.star {
+  --i: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m12 4 2.4 5.2 5.6.7-4.1 3.9 1.1 5.7-5-2.8-5 2.8 1.1-5.7L4 9.9l5.6-.7z'/%3E%3C/svg%3E");
+}
+.down {
+  --i: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m8 10.5 4 4 4-4z'/%3E%3C/svg%3E");
+}
+.more {
+  --i: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='3.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M12 6v.1M12 12v.1M12 18v.1'/%3E%3C/svg%3E");
 }
 #letter {
   overflow: auto;
   overscroll-behavior: contain;
-  padding: 18px 20px 14px;
+  padding: 8px 20px 14px;
   display: flex;
   flex-direction: column;
   gap: 12px;
@@ -804,26 +852,28 @@ body.yc #done {
 }
 body.yc #verdict {
   font-weight: 400;
-  font-size: 23px;
-  line-height: 1.25;
+  font-size: 22px;
+  line-height: 1.27;
   letter-spacing: 0;
+  color: #1f1f1f;
 }
 body.yc #verdict::after {
-  content: 'Inbox';
+  content: 'Inbox  ×';
+  white-space: pre;
   display: inline-block;
-  vertical-align: 0.22em;
+  vertical-align: 0.24em;
   margin-left: 10px;
-  padding: 1px 6px;
+  padding: 1px 5px;
   border-radius: 4px;
-  background: #e6e9ed;
-  color: #45494f;
+  background: #ddd;
+  color: #555;
   font-size: 12px;
   line-height: 1.4;
 }
 #from {
   display: grid;
-  grid-template-columns: 64px 1fr auto;
-  column-gap: 12px;
+  grid-template-columns: 48px 1fr auto;
+  column-gap: 14px;
   align-items: center;
 }
 #face {
@@ -831,33 +881,46 @@ body.yc #verdict::after {
 }
 #face canvas {
   display: block;
-  width: 64px;
-  height: 64px;
+  width: 48px;
+  height: 48px;
   border-radius: 50%;
 }
 #from p {
   align-self: end;
   line-height: 1.3;
   min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 #sender {
-  font-weight: 600;
+  font-weight: 700;
+  color: #1f1f1f;
   margin-right: 6px;
 }
 #addr,
 #when {
-  color: #5f6368;
-  font-size: 13px;
+  color: #5e5e5e;
+  font-size: 12.5px;
 }
-#when {
+#meta {
   align-self: end;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  color: #5e5e5e;
 }
+#from #meta i {
+  width: 18px;
+  height: 18px;
+}
+/* After a fall the face is larger than Gmail has it: you should see how they look at you. */
 .no #face canvas {
-  width: 104px;
-  height: 104px;
+  width: 80px;
+  height: 80px;
 }
 #done.no #from {
-  grid-template-columns: 104px 1fr auto;
+  grid-template-columns: 80px 1fr auto;
 }
 .no #face {
   animation: fume 0.42s 0.35s 3;
@@ -885,9 +948,12 @@ body.yc #to label {
   display: block;
 }
 body.yc #to #name {
-  width: 13em;
+  field-sizing: content;
+  width: auto;
+  min-width: 3em;
+  max-width: 13em;
   min-height: 30px;
-  padding: 2px 6px;
+  padding: 2px 3px;
   border: 0;
   border-bottom: 1px dashed #b4b9c0;
   border-radius: 3px 3px 0 0;
@@ -899,7 +965,7 @@ body.yc #to #name {
 #mail {
   display: grid;
   gap: 10px;
-  font-size: 15.5px;
+  font-size: 15px;
 }
 #sign {
   line-height: 1.35;
@@ -992,11 +1058,11 @@ body.yc #clip:hover:not(:disabled) {
 body.yc #clip::before {
   content: '';
 }
+/* Where Gmail has Reply and Forward. What to do next is the blue one. */
 #acts {
   display: flex;
   gap: 10px;
-  padding: 12px 20px 14px;
-  border-top: 1px solid #e3e6ea;
+  padding: 10px 16px 14px;
   background: #fff;
   flex: none;
 }
@@ -1006,34 +1072,31 @@ body.yc #clip::before {
   align-items: center;
   justify-content: center;
   gap: 9px;
-  min-height: 46px;
+  min-height: 44px;
   padding: 8px 10px;
-  border: 1px solid #9aa0a6;
-  border-radius: 23px;
+  border: 1px solid #747775;
+  border-radius: 22px;
   background: #fff;
-  color: #202124;
+  color: #444746;
   font: inherit;
-  font-weight: 600;
+  font-weight: 500;
   font-size: 15px;
 }
 #acts button:hover {
   background: #eef1f5;
 }
-#acts #share {
-  background: var(--orange);
-  border-color: var(--orange);
-  color: #fff;
-}
-#acts #share:hover {
-  background: #c94a00;
-}
 #acts button::before {
   content: '';
 }
+#acts #share,
 .no #acts #again {
-  background: var(--orange);
-  border-color: var(--orange);
+  background: #0b57d0;
+  border-color: #0b57d0;
   color: #fff;
+}
+#acts #share:hover,
+.no #acts #again:hover {
+  background: #0842a0;
 }
 #again {
   --i: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M10 6 4 12l6 6M4 12h9a7 7 0 0 1 7 7'/%3E%3C/svg%3E");
@@ -1045,16 +1108,16 @@ body.yc #clip::before {
   position: fixed;
   top: var(--top);
   left: 50%;
-  width: min(400px, calc(100vw - 24px));
+  width: min(430px, calc(100vw - 20px));
   display: flex;
   align-items: center;
-  gap: 12px;
-  padding: 10px 14px;
-  border-radius: 16px;
+  gap: 13px;
+  padding: 12px 15px 12px 13px;
+  border-radius: 24px;
   background: rgb(255 255 255 / 0.96);
-  color: #202124;
+  color: #1f1f1f;
   font:
-    400 14.5px/1.35 -apple-system,
+    400 15px/1.3 -apple-system,
     system-ui,
     'Segoe UI',
     Roboto,
@@ -1070,15 +1133,50 @@ body.yc #clip::before {
 #ping.on {
   transform: translate(-50%, 0);
 }
-#ping canvas {
-  width: 46px;
-  height: 46px;
-  border-radius: 50%;
+#ping > i {
+  display: grid;
+  place-items: center;
+  width: 50px;
+  height: 50px;
+  border-radius: 12px;
+  background: #fff;
+  box-shadow: 0 0 0 1px rgb(0 0 0 / 0.1);
   flex: none;
 }
+#ping .m {
+  width: 34px;
+}
+#ping p {
+  flex: 1;
+  min-width: 0;
+  display: grid;
+}
+#ping p > * {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+#ping small {
+  display: flex;
+  gap: 5px;
+  font-size: 12.5px;
+  color: #5e5e5e;
+}
+#ping time::before {
+  content: '· ';
+}
 #ping b {
-  display: block;
   font-weight: 600;
+}
+#ping em {
+  font-style: normal;
+  color: #5e5e5e;
+}
+#ping canvas {
+  width: 54px;
+  height: 54px;
+  border-radius: 50%;
+  flex: none;
 }
 #crew {
   position: absolute;
@@ -1177,8 +1275,8 @@ body.yc #cta:hover {
 }
 #done.on #acts #share {
   background: #fff;
-  border-color: #9aa0a6;
-  color: #202124;
+  border-color: #747775;
+  color: #444746;
 }
 #done.on #acts #share:hover {
   background: #eef1f5;
@@ -1405,18 +1503,38 @@ body.asked #pop {
   #acts #share {
     flex: 1.4;
   }
-  #bar3 {
-    padding: 8px 16px;
+  /* One row for the logo and the tools, as there is little height. */
+  #gmail {
+    height: 46px;
+    padding: 0 12px;
   }
-  #addr {
-    display: block;
+  #gmail .m {
+    margin-left: 14px;
+  }
+  #gmail p {
+    height: 34px;
+    margin: 0 10px 0 16px;
+  }
+  #you {
+    width: 30px;
+    height: 30px;
+  }
+  #tools {
+    display: none;
+  }
+  #card {
+    margin: 0 5px 5px;
+  }
+  #addr,
+  #from .star {
+    display: none;
   }
   .no #face canvas {
-    width: 88px;
-    height: 88px;
+    width: 68px;
+    height: 68px;
   }
   #done.no #from {
-    grid-template-columns: 88px 1fr auto;
+    grid-template-columns: 68px 1fr auto;
   }
 }
 @media (max-height: 460px) {
@@ -1426,8 +1544,34 @@ body.asked #pop {
     width: min(480px, 58vw);
     max-height: calc(100% - 16px);
   }
-  #bar3 {
+  body.yc #verdict {
+    font-size: 19px;
+  }
+  .no #face canvas {
+    width: 60px;
+    height: 60px;
+  }
+  #done.no #from {
+    grid-template-columns: 60px 1fr auto;
+  }
+  #gmail {
+    height: 40px;
+    padding: 0 12px;
+  }
+  #gmail p {
+    height: 30px;
+    margin: 0 10px 0 16px;
+  }
+  #you {
+    width: 28px;
+    height: 28px;
+    font-size: 15px;
+  }
+  #tools {
     display: none;
+  }
+  #card {
+    margin: 0 5px 5px;
   }
   #letter {
     padding: 12px 16px;
@@ -1567,8 +1711,8 @@ body.asked #pop {
     animation: none;
   }
 }
-/* On small screens the way to the next level stays in sight while the letter scrolls under it. */
-@media (max-width: 640px), (max-height: 460px) {
+/* On small screens and in low windows the way to the next level stays in sight while the letter scrolls under it. */
+@media (max-width: 640px), (max-height: 780px) {
   #cta {
     position: sticky;
     bottom: 0;
@@ -1621,50 +1765,487 @@ body.asked #pop {
     animation: none;
   }
 }
-
-/* Five levels: two by two with the last one across, or in a row where there is no height to spare */
-#levels button:nth-child(5):last-child {
-  grid-column: 1 / -1;
-}
-#levels {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  width: min(440px, 100%);
-}
-#levels button {
-  grid-template-columns: auto 1fr;
-}
-#levels button span {
-  white-space: nowrap;
-}
-@media (max-width: 640px) {
-  #levels {
-    width: 100%;
-  }
-}
-@media (max-height: 460px) {
-  #next {
-    max-width: 46vw;
-  }
-  #levels {
-    grid-template-columns: repeat(5, auto);
-    width: auto;
-  }
-  #levels button:nth-child(5):last-child {
-    grid-column: auto;
-  }
-  #levels button {
-    padding: 6px 9px 4px;
-    font-size: 13px;
-    column-gap: 6px;
-  }
-  #levels button b {
-    font-size: 19px;
-  }
-}
 #roomLevels {
   flex-wrap: wrap;
 }
 #roomLevels button {
   flex: 1 1 40%;
+}
+.cap p {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 9px;
+  min-height: 52px;
+  font-size: 21px;
+}
+.cap .t,
+body.touch .cap .k {
+  display: none;
+}
+body.touch .cap .t {
+  display: flex;
+}
+.cap b {
+  font-weight: 900;
+  padding-top: 0.15em;
+}
+.cap kbd {
+  position: relative;
+  display: inline-grid;
+  place-items: center;
+  width: 54px;
+  height: 48px;
+  padding: 0.12em 0.45em 0 0;
+  border-radius: 9px;
+  background: #fff;
+  color: var(--ink);
+  font: inherit;
+  font-weight: 900;
+  font-size: 23px;
+  line-height: 1;
+  text-shadow: none;
+  box-shadow:
+    inset 0 0 0 2px var(--ink),
+    0 5px 0 var(--ink);
+  transition:
+    translate 0.06s,
+    box-shadow 0.06s,
+    background 0.06s;
+}
+.cap kbd.wide {
+  width: 132px;
+  padding-right: 0;
+}
+.cap kbd i {
+  position: absolute;
+  right: 5px;
+  bottom: 3px;
+  font: 800 15px/1 system-ui;
+}
+.cap kbd.down {
+  translate: 0 4px;
+  background: var(--orange);
+  color: #fff;
+  box-shadow:
+    inset 0 0 0 2px var(--ink),
+    0 1px 0 var(--ink);
+}
+/* A phone, and the thumbs on it. */
+.cap .phone {
+  position: relative;
+  width: 74px;
+  height: 42px;
+  border-radius: 9px;
+  background: linear-gradient(90deg, #fff calc(50% - 1px), #c9c9c4 0 calc(50% + 1px), #fff 0);
+  box-shadow: inset 0 0 0 3px var(--ink);
+}
+.cap .phone i {
+  position: absolute;
+  top: 11px;
+  left: 9px;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  border: 2px solid var(--ink);
+  opacity: 0.25;
+}
+.cap .phone i:nth-child(2) {
+  left: auto;
+  right: 9px;
+}
+.cap .phone i.down {
+  opacity: 1;
+  background: var(--orange);
+}
+.cap .phone.up {
+  background: #fff;
+}
+.cap .phone.up i {
+  left: 27px;
+  top: 17px;
+}
+.cap .phone.up i.down {
+  top: 5px;
+  transition: top 0.2s;
+}
+#press {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: calc(var(--bot) + 62px);
+  color: #fff;
+  text-shadow:
+    0 1px 3px rgb(0 0 0 / 0.7),
+    0 0 18px rgb(0 0 0 / 0.6);
+  opacity: 0;
+  transition: opacity 0.18s;
+}
+#press.on {
+  opacity: 1;
+}
+#press.beside {
+  top: 0;
+  right: auto;
+  bottom: auto;
+  width: max-content;
+}
+#press .cap p {
+  gap: 13px;
+  font-size: clamp(24px, 2.4vw, 32px);
+}
+#press kbd {
+  width: 70px;
+  height: 60px;
+  font-size: 30px;
+}
+#press kbd.wide {
+  width: 168px;
+}
+#press.beside kbd.wide {
+  width: 118px;
+  height: 50px;
+  font-size: 24px;
+}
+#press.beside .cap p {
+  gap: 11px;
+  font-size: clamp(20px, 2vw, 26px);
+}
+#press.done :is(kbd, .phone i).down,
+#press.done kbd:only-of-type {
+  background: var(--good);
+  color: #fff;
+}
+#hud:has(#press.on) #hint {
+  opacity: 0;
+  transition: none;
+}
+@media (max-width: 640px) {
+  .cap p {
+    font-size: 18px;
+  }
+  #press .cap p {
+    font-size: 20px;
+    white-space: nowrap;
+  }
+  /* the arrows above it already show the swipe */
+  #press.beside .phone {
+    display: none;
+  }
+}
+@media (max-height: 460px) {
+  .cap p {
+    font-size: 15px;
+  }
+  #press {
+    bottom: calc(var(--bot) + 18px);
+  }
+}
+
+/* The way in: the street, a name and one button. Everything else is small, white and out of the way. */
+#shade {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  background:
+    linear-gradient(to top, rgb(22 14 9 / 0.66), rgb(22 14 9 / 0.28) 32%, transparent 58%),
+    linear-gradient(to bottom, rgb(22 14 9 / 0.34), transparent 18%);
+}
+body:not([data-state='ready']):not([data-state='loading']) #shade {
+  display: none;
+}
+#title {
+  position: fixed;
+  left: calc(var(--pad) + clamp(8px, 2.6vw, 44px));
+  bottom: calc(var(--bot) + clamp(16px, 4.4vh, 48px));
+  pointer-events: none;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  color: #fff;
+  text-shadow: 0 1px 18px rgb(22 14 9 / 0.45);
+}
+#title h1 {
+  font-weight: 900;
+  font-size: clamp(64px, 8.6vw, 148px);
+  line-height: 0.86;
+  letter-spacing: -0.05em;
+  margin-left: -0.04em;
+}
+#motto {
+  margin-top: 0.5em;
+  font-size: clamp(18px, 1.7vw, 25px);
+}
+#dare {
+  display: none;
+  margin-top: 0.3em;
+  font-weight: 900;
+  font-size: clamp(30px, 3.4vw, 50px);
+  line-height: 1;
+  letter-spacing: -0.02em;
+  color: #ffb27d;
+}
+body.dared #motto {
+  display: none;
+}
+body.dared #dare {
+  display: block;
+}
+/* While loading, the button is the bar. Full, it is the way in. */
+#go {
+  position: relative;
+  overflow: hidden;
+  pointer-events: auto;
+  margin-top: clamp(18px, 3vh, 30px);
+  width: 260px;
+  min-height: 62px;
+  padding: 0.3em 0 0;
+  border: 0;
+  border-radius: 31px;
+  font-size: 23px;
+  font-weight: 900;
+  color: #fff;
+  text-shadow: none;
+}
+#goText {
+  position: relative;
+}
+#fill {
+  position: absolute;
+  inset: 0;
+  background: var(--orange);
+  transform-origin: left;
+  transform: scaleX(0);
+  animation: code 7s cubic-bezier(0.1, 0.6, 0.4, 1) forwards;
+}
+@keyframes code {
+  to {
+    transform: scaleX(0.3);
+  }
+}
+body[data-state='loading'] #go {
+  cursor: default;
+  background: rgb(255 255 255 / 0.24);
+  color: #fff;
+}
+body[data-state='ready'] #go {
+  background: var(--orange);
+  animation: ready 0.32s ease-out;
+}
+body[data-state='ready'] #go:hover {
+  background: #ff6a14;
+}
+body[data-state='ready'] #fill {
+  display: none;
+}
+@keyframes ready {
+  40% {
+    scale: 1.05;
+  }
+}
+#keys {
+  width: 260px;
+  margin-top: 9px;
+  text-align: center;
+  font-size: 14px;
+  opacity: 0.8;
+}
+body[data-state='loading'] #keys {
+  visibility: hidden;
+}
+body.touch #keys {
+  display: none;
+}
+/* Levels: a row of numbers, and the name of the one you are on. Not there until there is a choice. */
+#levels {
+  margin: 14px 0 0 -10px;
+  gap: 0;
+  align-items: center;
+}
+#levels button {
+  display: flex;
+  flex: none;
+  min-width: 40px;
+  justify-content: center;
+  padding: 7px 10px 3px;
+  border: 0;
+  background: none;
+  color: #fff;
+  font-size: 18px;
+  opacity: 0.72;
+}
+#levels button b {
+  font-size: 22px;
+}
+#levels button :is(span, small) {
+  display: none;
+}
+#levels button:hover {
+  opacity: 1;
+}
+#levels button:disabled {
+  opacity: 0.3;
+}
+#levels button[aria-pressed='true'] {
+  opacity: 1;
+}
+#levels button[aria-pressed='true'] b {
+  color: #ffb27d;
+}
+#levels button[aria-pressed='true'] span {
+  display: inline;
+  white-space: nowrap;
+}
+#bar {
+  position: fixed;
+  top: var(--top);
+  right: calc(var(--pad) + clamp(0px, 1.6vw, 28px));
+  display: flex;
+}
+#bar button {
+  padding: 8px 14px 6px;
+  border: 0;
+  background: none;
+  color: #fff;
+  font-size: 16px;
+  text-shadow: 0 1px 10px rgb(22 14 9 / 0.6);
+  opacity: 0.88;
+}
+#bar button:hover {
+  opacity: 1;
+  text-decoration: underline;
+  text-underline-offset: 5px;
+}
+#credit {
+  position: fixed;
+  right: calc(var(--pad) + clamp(8px, 2.6vw, 44px));
+  bottom: calc(var(--bot) + 4px);
+  max-width: 360px;
+  text-align: right;
+  font-size: 11.5px;
+  line-height: 1.35;
+  color: rgb(255 255 255 / 0.78);
+  text-shadow: 0 1px 4px rgb(22 14 9 / 0.8);
+}
+#credit a {
+  color: inherit;
+}
+#fine:not(:empty) {
+  display: block;
+}
+#teach {
+  position: fixed;
+  right: calc(var(--pad) + clamp(8px, 2.6vw, 44px));
+  bottom: calc(var(--bot) + 74px);
+  width: min(380px, 30vw);
+  border-radius: 16px;
+  overflow: hidden;
+  background: rgb(22 14 9 / 0.4);
+  box-shadow:
+    0 0 0 1px rgb(255 255 255 / 0.3),
+    0 14px 44px rgb(22 14 9 / 0.4);
+  color: #fff;
+  pointer-events: none;
+}
+#teach video {
+  display: block;
+  width: 100%;
+  aspect-ratio: 16 / 9;
+}
+#teach .cap {
+  display: none;
+  padding: 7px 0 9px;
+}
+#teach .cap.now {
+  display: block;
+}
+@media (max-width: 640px) {
+  #title {
+    left: 20px;
+    right: 20px;
+    bottom: calc(var(--bot) + 66px);
+  }
+  #title h1 {
+    font-size: min(16.2vw, 84px);
+    white-space: nowrap;
+  }
+  #go {
+    width: 100%;
+  }
+  #bar {
+    left: 6px;
+    right: 6px;
+    justify-content: space-between;
+  }
+  #credit {
+    left: 20px;
+    right: 20px;
+    bottom: 8px;
+    max-width: none;
+    text-align: left;
+    font-size: 11px;
+  }
+  #teach {
+    left: 20px;
+    right: 20px;
+    width: auto;
+    bottom: auto;
+    top: calc(var(--top) + 54px);
+  }
+  #teach .cap {
+    padding: 3px 0 5px;
+  }
+}
+@media (max-height: 460px) {
+  #title {
+    bottom: calc(var(--bot) + 4px);
+  }
+  #title h1 {
+    font-size: 58px;
+  }
+  #motto {
+    margin-top: 6px;
+    font-size: 17px;
+  }
+  #go {
+    margin-top: 12px;
+    min-height: 50px;
+    font-size: 20px;
+  }
+  #levels {
+    margin-top: 4px;
+  }
+  #credit {
+    max-width: 300px;
+    font-size: 10.5px;
+  }
+  #teach {
+    width: min(250px, 30vw);
+    bottom: calc(var(--bot) + 62px);
+  }
+  #teach .cap {
+    padding: 2px 0;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  body[data-state='ready'] #go {
+    animation: none;
+  }
+}
+/* The leaderboard and the lobby, in the same quiet manner. */
+#lobby,
+#board {
+  border-radius: 20px;
+  box-shadow: 0 18px 60px rgb(22 14 9 / 0.4);
+}
+:is(#lobby, #board) button {
+  border: 1.5px solid rgb(22 24 26 / 0.16);
+  border-radius: 13px;
+}
+:is(#lobby, #board) .main {
+  border: 0;
+  border-radius: 27px;
+}
+:is(#lobby, #board) .main:hover:not(:disabled) {
+  background: #ff6a14;
 }

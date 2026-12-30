@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { Sim, type Input } from '../shared/physics.ts';
+import { JUMP_REST, Sim, type Input } from '../shared/physics.ts';
 import { drive } from '../shared/bot.ts';
 import { decodeGhost, encodeGhost, F_STRETCH, Recorder, type Ghost } from '../shared/ghost.ts';
 import { checkRun } from '../shared/validate.ts';
@@ -183,6 +183,21 @@ test('one fall and you stay down', () => {
   for (let i = 0; i < 600; i++) s.step(idle);
   assert.ok(s.crash > 0 && s.crashes === 1 && !s.finished && s.loc.s < x + 12);
 });
+test('after a jump your legs need three seconds, and asking sooner does nothing', () => {
+  const s = at(395, 0, 14),
+    seen: [string, number][] = [];
+  for (let i = 0; i < 60 * 8; i++) {
+    s.step({ ...drive(s), hop: true });
+    for (const e of s.events) if (e === 'hop' || e === 'rested') seen.push([e, s.t]);
+    if (i === 60) assert.ok(s.events.includes('tired'));
+  }
+  assert.deepEqual(
+    seen.slice(0, 4).map((q) => q[0]),
+    ['hop', 'rested', 'hop', 'rested'],
+  );
+  assert.ok(Math.abs(seen[1][1] - seen[0][1] - JUMP_REST) < 0.02);
+  assert.ok(seen[2][1] - seen[0][1] >= JUMP_REST - 0.02);
+});
 test('jumping over nothing earns next to nothing', () => {
   const s = at(395, 0, 14);
   let n = 0;
@@ -194,7 +209,7 @@ test('jumping over nothing earns next to nothing', () => {
       brake: s.air && s.airTime > 0.05 && s.airTime < 0.6,
     }),
       (n += s.events.includes('hop') ? 1 : 0));
-  assert.ok(n >= 3);
+  assert.equal(n, 2);
   assert.ok(s.score < 500, String(s.score));
 });
 test('parked cars can be jumped or bounced off, and ridden into only once', () => {
@@ -215,4 +230,34 @@ test('parked cars can be jumped or bounced off, and ridden into only once', () =
     assert.match(r.n, /Car hop|Over a car/);
     assert.equal(r.s.crashes, 0);
   }
+});
+test('held on the way up a ramp, the brake key is a backflip: it does not slow you, and it always lands', () => {
+  for (const level of [1, 2, 3, 4, 5] as const) {
+    const tr = track(undefined, { level, news: '', seed: 1 });
+    for (const r of tr.ramps.filter((q) => q.s < tr.finish))
+      for (const early of [0.9, 0.3]) {
+        const s = new Sim(tr);
+        let into = 0,
+          best = 0;
+        while (s.t < 100 && !s.crash && !s.finished) {
+          const go = r.s - s.loc.s < early * s.v,
+            d = drive(s);
+          if (go && !into) into = s.v;
+          s.step(go ? { steer: s.air ? 0 : d.steer, tuck: false, brake: true } : d);
+          if (into && s.loc.s < r.s) assert.ok(s.v > into - 1, `${r.name}: slowed to ${s.v} from ${into}`);
+          if (into) best = Math.max(best, s.flip);
+          if (into && s.loc.s > r.s + r.len + 2 && !s.air) break;
+        }
+        assert.equal(s.crash, 0, `${level} ${r.name} ${early}: ${s.why}`);
+        assert.ok(best > 5, `${level} ${r.name} ${early}: no flip`);
+      }
+  }
+});
+test('away from ramps the brake still brakes, and a hop with the brake held is only a hop', () => {
+  const s = at(140, 0, 12);
+  for (let k = 0; k < 30; k++) s.step({ ...idle, brake: true });
+  assert.ok(s.v < 10, String(s.v));
+  let flip = 0;
+  for (let k = 0; k < 60; k++) (s.step({ ...idle, brake: true, hop: !k }), (flip = Math.max(flip, s.flip)));
+  assert.equal(flip, 0);
 });

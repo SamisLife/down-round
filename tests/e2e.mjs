@@ -163,7 +163,7 @@ async function letters() {
   await a.until(() => window.game.debug.posted, 5000);
   assert.match(await text(a, 'verdict'), /interview/);
   assert.match(await text(a, 'addr'), /@downround\.example/);
-  assert.match(await text(a, 'legal'), /Parody.*did not write this/);
+  assert.match(await text(a, 'legal'), /Parody, not real mail.*did not write it/);
   assert.ok(await a.page.$('#face canvas'));
   assert.match(await text(a, 'mail'), /Hi Casey.*\$[\d.]+[MB]/);
   assert.match(await text(a, 'stats'), /Rank\s\d+\sof/);
@@ -209,8 +209,20 @@ async function lose() {
     m.air = false;
     G.pilot = () => ({ steer: 0, tuck: true, brake: false });
   });
+  await g.until(() => document.getElementById('ping').classList.contains('on'), 12000);
+  const banner = await g.page.$eval('#ping', (e) => [
+    e.innerText,
+    !!e.querySelector('svg.m'),
+    !!e.querySelector('canvas'),
+  ]);
+  assert.deepEqual(banner.slice(1), [true, true]);
+  assert.match(banner[0], /^Gmail/);
   await g.until(() => window.game.debug.state === 'replay', 12000);
   assert.equal(await text(g, 'sender'), await g.page.evaluate(() => window.game.lost.who.name));
+  for (const q of ['sender', 'verdict']) assert.ok(banner[0].includes(await text(g, q)), `${q} in the notification`);
+  assert.equal(await text(g, 'you'), 'C');
+  assert.match(await text(g, 'legal'), /Parody, not real mail/);
+  ok('a Gmail notification, then the email in Gmail');
   assert.match(await text(g, 'mail'), /Hi Casey/);
   assert.equal(
     await g.page.evaluate(() => {
@@ -251,7 +263,8 @@ async function crash() {
       window.game.sim.y - window.game.track.height(window.game.sim.loc.s, window.game.sim.loc.d) > 0.9,
     2000,
   );
-  ok('space jumps');
+  assert.equal(await g.page.$eval('#jump', (e) => e.matches('.on:not(.ready)')), true);
+  ok('space jumps, and the chevrons beside you fly off');
   await g.page.evaluate(() => {
     const G = window.game,
       s = G.sim,
@@ -295,12 +308,13 @@ async function crash() {
     await g.page.screenshot({ path: process.env.SHOT2, type: 'jpeg' });
   }
   ok('hit a Dasher: run over, and an email about lunch');
-  await g.page.keyboard.press('r');
+  await sleep(900);
+  await g.page.keyboard.press('Space');
   await sleep(400);
   const d = await g.dbg();
   assert.equal(d.state, 'race');
   assert.ok(d.s < start + 12);
-  ok('back to the top of the hill');
+  ok('Space, and back to the top of the hill');
   assert.deepEqual(g.errors, []);
   await g.browser.close();
 }
@@ -596,9 +610,149 @@ async function rejects() {
 async function cold() {
   const a = await open({ url: `${base}/?debug` }),
     t = await a.page.evaluate(() => performance.getEntriesByName('playable')[0].startTime);
+  // Again on a slow line, to watch the bar.
+  const c = await a.browser.createBrowserContext(),
+    p = await c.newPage(),
+    line = await p.createCDPSession();
+  await line.send('Network.enable');
+  await line.send('Network.emulateNetworkConditions', {
+    offline: false,
+    latency: 40,
+    downloadThroughput: 1e6,
+    uploadThroughput: 1e6,
+  });
+  await p.evaluateOnNewDocument(() => {
+    window.bar = [];
+    const look = () => {
+      const e = document.getElementById('fill');
+      if (document.body?.dataset.state === 'ready') return;
+      if (e) window.bar.push(new DOMMatrix(getComputedStyle(e).transform).a);
+      requestAnimationFrame(look);
+    };
+    look();
+  });
+  await p.goto(base);
+  await p.waitForFunction(() => document.body.dataset.state === 'ready', { timeout: 20000 });
+  const bar = await p.evaluate(() => window.bar);
+  assert.ok(
+    bar.every((v, i) => !i || v >= bar[i - 1] - 0.002),
+    'the bar never goes back',
+  );
+  assert.ok(bar[0] < 0.1 && bar.at(-1) > 0.6 && bar.at(-1) < 1, `${bar[0]} to ${bar.at(-1)}`);
+  assert.equal(await p.$eval('#fill', (e) => getComputedStyle(e).display), 'none');
+  ok(`the loading bar fills, to ${Math.round(bar.at(-1) * 100)}% just before the hill appears`);
+  // Whoever presses the moment the button opens has everything in front of them: nothing is added to the street afterwards.
+  for (const level of [1, 5]) {
+    const q = await c.newPage();
+    await q.setViewport({ width: 1280, height: 720 });
+    await q.evaluateOnNewDocument(() => {
+      window.seen = () => {
+        const all = [];
+        const go = (o) => {
+          if (!o.visible) return;
+          if (o.isMesh) all.push(o.uuid);
+          o.children.forEach(go);
+        };
+        go(window.game.world.root);
+        return all;
+      };
+      const look = () => {
+        if (document.body?.dataset.state !== 'ready') return requestAnimationFrame(look);
+        window.first = window.seen();
+        document.getElementById('go').click();
+        window.clear = getComputedStyle(document.getElementById('view')).opacity;
+        window.faces = document.querySelectorAll('#crew canvas').length;
+      };
+      look();
+    });
+    await q.goto(`${base}/?debug&news=&level=${level}`);
+    await q.waitForFunction(() => window.first, { timeout: 20000 });
+    await sleep(3000);
+    const [had, later, clear, faces] = await q.evaluate(() => [
+      window.first.length,
+      window.seen().filter((u) => !window.first.includes(u)).length,
+      window.clear,
+      window.faces,
+    ]);
+    assert.ok(had > 300 && later === 0, `level ${level}: ${had} things at the start, ${later} came later`);
+    assert.equal(clear, '1');
+    assert.equal(faces, 2);
+    await q.close();
+  }
+  ok('drop in at once, and the whole street is already there');
   await a.browser.close();
   assert.ok(t < 3000, `playable in ${t} ms`);
   ok(`playable in ${Math.round(t)} ms`);
+}
+/** A first visit: the clip on the title, then each key on the road until it has been used. */
+async function lessons() {
+  const g = await open({ url: `${base}/?debug&level=1&news=` }),
+    coach = () => g.page.evaluate(() => window.game.guidance.ask),
+    known = (k) => g.page.evaluate((k) => localStorage.getItem('hb-known-' + k), k),
+    film = () =>
+      g.page.$eval('#teach video', (v) => ({
+        on: v.offsetParent !== null || v.offsetWidth > 0,
+        t: v.currentTime,
+        paused: v.paused,
+      }));
+  assert.equal(await g.page.$eval('#levels', (e) => e.hidden), true); // nothing to choose from yet
+  await sleep(700);
+  const f = await film();
+  assert.ok(f.on && !f.paused && f.t > 0.3, JSON.stringify(f));
+  assert.equal(await g.page.$$eval('.cap.now', (e) => e.length), 1);
+  ok('the title plays the controls clip');
+  await g.page.keyboard.press('Enter');
+  await g.until(() => window.game.debug.state === 'race');
+  assert.equal((await film()).paused, true);
+  assert.equal(await coach(), 'steer');
+  await g.page.keyboard.down('d');
+  await g.until(() => localStorage.getItem('hb-known-steer'), 2000);
+  await g.page.keyboard.up('d');
+  ok('asks you to steer until you have');
+  await g.page.evaluate(() => {
+    const G = window.game;
+    G.pack = null;
+    for (const m of G.mates) m.rider.remove();
+    while (G.sim.loc.s < 88) G.warp(G.sim.t + 0.05);
+  });
+  await g.until(() => window.game.guidance.ask === 'flip' && window.game.pace < 0.4, 5000);
+  assert.match(await g.page.$eval('#press.on', (e) => e.innerText.replace(/\s+/g, ' ')), /Hold S.* Backflip/);
+  await g.page.keyboard.down('s');
+  await g.until(() => window.game.sim.flip > 5, 8000);
+  await g.page.keyboard.up('s');
+  await g.until(() => !window.game.sim.air, 5000);
+  assert.equal(await g.page.evaluate(() => window.game.sim.why), '');
+  assert.equal(await known('flip'), '1');
+  ok('the first ramp slows time, says Hold S, and the backflip lands');
+  await g.until(() => window.game.pace > 0.95, 3000);
+  await g.until(() => window.game.guidance.ask === 'jump', 5000);
+  await sleep(100);
+  const apart = await g.page.evaluate(() => {
+    const [a, b] = ['jump', 'press'].map((id) => document.getElementById(id).getBoundingClientRect());
+    return [b.left - a.right, (b.top + b.bottom - a.top - a.bottom) / 2];
+  });
+  assert.ok(apart[0] > 0 && apart[0] < 40 && Math.abs(apart[1]) < 16, `the key is beside the arrows: ${apart}`);
+  const colour = () => g.page.$eval('#jump', (e) => getComputedStyle(e).stroke),
+    white = 'rgb(255, 255, 255)',
+    colours = [];
+  assert.equal(await colour(), white);
+  await g.page.keyboard.press('Space');
+  await g.until(() => localStorage.getItem('hb-known-jump'), 2000);
+  for (let k = 0; k < 120 && colours.at(-1) !== white; k++) {
+    const c = await colour();
+    if (/^rgb\((255, 69, 54|255, 161, 38|53, 224, 127|255, 255, 255)\)$/.test(c) && c !== colours.at(-1))
+      colours.push(c);
+    if (await g.page.evaluate(() => !!window.game.sim.crash)) break;
+    await sleep(50);
+  }
+  assert.deepEqual(colours, ['rgb(255, 69, 54)', 'rgb(255, 161, 38)', 'rgb(53, 224, 127)', white]);
+  ok('the arrows beside the key go red, orange, green, and white again');
+  await g.page.keyboard.press('Escape');
+  await sleep(200);
+  assert.equal(await g.page.$eval('#teach', (e) => e.hidden), true);
+  ok('then Space to jump. After that the clip has nothing left to teach, and is gone');
+  assert.deepEqual(g.errors, []);
+  await g.browser.close();
 }
 // `node tests/e2e.mjs solo levels` runs only those.
 const only = process.argv.slice(2),
@@ -609,7 +763,7 @@ for (const r of [
   ...(await group(solo, live, phone, offline)),
   ...(await group(startups, letters)),
   ...(await group(levels, rejects)),
-  ...(await group(onward)),
+  ...(await group(onward, lessons)),
 ])
   if (r.status === 'rejected') {
     bad++;

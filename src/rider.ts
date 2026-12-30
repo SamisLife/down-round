@@ -2,6 +2,7 @@
 import * as THREE from 'three';
 import { FRONT_AXLE as FRONT, REAR_AXLE as REAR, WHEEL_RADIUS as R } from '../shared/dimensions.ts';
 import { F_AIR, F_BRAKE, F_CRASH, F_TUCK, F_STRETCH } from '../shared/ghost.ts';
+import { fetchBytes } from './loading.ts';
 import { L } from './world/geo.ts';
 import { flatMat, mat, shared } from './world/material.ts';
 import { paper } from './world/paper.ts';
@@ -75,7 +76,7 @@ const LOOK: Record<number, [layer: number, rough: number, color: string, tint: n
 };
 const GLOVE: (typeof LOOK)[0] = [L.smooth, 0.75, '#1d1f22', 0];
 export async function loadPeople() {
-  const buf = await (await fetch('/art/people.bin')).arrayBuffer(),
+  const buf = await fetchBytes('/art/people.bin'),
     len = new DataView(buf).getUint32(0, true),
     meta = JSON.parse(new TextDecoder().decode(new Uint8Array(buf, 4, len))) as {
       secs: Record<string, [string, number, number]>;

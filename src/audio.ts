@@ -368,6 +368,14 @@ export class Sound {
     this.tone(f * 2.02, 0.7, 0.06, 0.02, 'triangle', f * 4.1);
     this.tone(f * 2.1, 0.8, 0.17, 0.62, 'sine', f * 0.9);
   }
+  /** The jump is back: a small bright tick. */
+  rested() {
+    this.tone(990, 0.1, 0.06, 0, 'triangle', 1320);
+  }
+  /** Asked to jump too soon. */
+  tired() {
+    this.hit(210, 0.08, 0.3);
+  }
   hop() {
     this.contact('tyre', 0.16);
     this.slap(0.52, 0.014);

@@ -8,6 +8,7 @@ export const clock = (s: number, cents = true) => {
     r = c % 6000;
   return `${m}:${String(Math.floor(r / 100)).padStart(2, '0')}${cents ? '.' + String(r % 100).padStart(2, '0') : ''}`;
 };
+export type Skill = 'steer' | 'jump' | 'fast' | 'brake' | 'flip' | 'spin';
 export type State = 'loading' | 'ready' | 'race' | 'coast' | 'replay' | 'lobby' | 'count';
 const last = new Map<string, string>();
 const text = (id: string, v: string) => {
@@ -41,25 +42,29 @@ const copy = (f: HTMLCanvasElement, n: number) => {
   return c;
 };
 
+const GMAIL =
+  '<svg class="m" viewBox="52 42 88 66"><path fill="#4285f4" d="M58 108h14V74L52 59v43c0 3.32 2.69 6 6 6"/><path fill="#34a853" d="M120 108h14c3.32 0 6-2.69 6-6V59l-20 15"/><path fill="#fbbc04" d="M120 48v26l20-15v-8c0-7.42-8.47-11.65-14.4-7.2"/><path fill="#ea4335" d="M72 74V48l24 18 24-18v26L96 92"/><path fill="#c5221f" d="M52 51v8l20 15V48l-5.6-4.2c-5.94-4.45-14.4-.22-14.4 7.2"/></svg>';
+const el = (html: string) => {
+  const t = document.createElement('template');
+  t.innerHTML = html.trim();
+  return t.content.firstElementChild as HTMLElement;
+};
+
 export const ui = {
   /** What the headline does to every dollar on screen. */
   rate: 1,
-  /** The result is an email: the same buttons and fields, put where a mail window has them. */
+  /** The result is an email in Gmail: the same buttons and fields, put where Gmail has them. */
   inbox() {
     const box = $('done'),
-      el = (html: string) => {
-        const t = document.createElement('template');
-        t.innerHTML = html.trim();
-        return t.content.firstElementChild as HTMLElement;
-      },
+      card = el('<div id="card"></div>'),
       letter = el('<div id="letter"></div>'),
       acts = el('<div id="acts"></div>');
     const from = el(
-        '<div id="from"><span id="face"></span><p><b id="sender"></b><span id="addr"></span></p><time id="when"></time><div id="to"></div></div>',
+        '<div id="from"><span id="face"></span><p><b id="sender"></b><span id="addr"></span></p><span id="meta"><time id="when"></time><i class="star"></i><i class="more"></i></span><div id="to"></div></div>',
       ),
       label = box.querySelector('label')!;
     label.textContent = 'to';
-    from.querySelector('#to')!.append(label, $('name'));
+    from.querySelector('#to')!.append(label, $('name'), el('<i class="down"></i>'));
     letter.append(
       $('verdict'),
       from,
@@ -74,15 +79,30 @@ export const ui = {
     );
     acts.append($('again'), $('share'));
     $('final').hidden = true;
-    box.replaceChildren(
+    card.append(
       el(
-        '<div id="bar3" aria-hidden="true"><i class="back"></i><i class="box"></i><i class="bin"></i><i class="dot"></i><span>1 of 1</span></div>',
+        '<div id="tools" aria-hidden="true"><i class="back"></i><i class="box"></i><i class="spam"></i><i class="bin"></i><i class="dot"></i><i class="more"></i><span>1 of 1</span><i class="prev"></i><i class="next"></i></div>',
       ),
       letter,
       acts,
+    );
+    box.replaceChildren(
+      el(
+        `<div id="gmail" aria-hidden="true"><i class="menu"></i>${GMAIL}<svg class="word" viewBox="0 0 66 25"><path d="M17.3 6.2A8 8 0 1 0 19 11.3h-7.6M23.6 19V8.6m0 4.6c0-5.4 7-5.4 7 0V19m0-5.8c0-5.4 7-5.4 7 0V19M52.4 8.6V19M60.2 0.8V19M56.3 8.6V19"/><circle cx="47.3" cy="13.8" r="5.05"/><circle class="dotted" cx="56.3" cy="4.4" r="1.5"/></svg><p><i class="find"></i>Search mail</p><b id="you"></b></div>`,
+      ),
+      card,
       $('final'),
     );
     box.setAttribute('aria-label', 'Email with your result');
+    $('name').addEventListener('input', () => ui.initial());
+  },
+  /** Who the email is to, and the first letter of it in the corner. */
+  to(name: string) {
+    $<HTMLInputElement>('name').value = name;
+    ui.initial();
+  },
+  initial() {
+    text('you', ([...$<HTMLInputElement>('name').value.trim()][0] ?? '?').toUpperCase());
   },
   letter(m: Letter, who: { name: string; role: string }, face: HTMLCanvasElement, lost = false, solo = true) {
     const go = $('cta');
@@ -126,7 +146,7 @@ export const ui = {
     b.textContent = first;
     r.textContent = `${who.role}, cartoon edition`;
     $('sign').replaceChildren(b, r);
-    text('legal', `Parody. ${who.name} did not write this and Y Combinator did not send it.`);
+    text('legal', `Parody, not real mail. ${who.name} did not write it, and neither Y Combinator nor Gmail sent it.`);
     $('letter').scrollTop = 0;
   },
   /** One more line at the end of the email, for something that was still in the air when it was written. */
@@ -135,18 +155,14 @@ export const ui = {
     p.textContent = s;
     $('mail').append(p);
   },
-  /** The banner that drops in when the email arrives. */
-  ping(name: string, subject: string, face: HTMLCanvasElement) {
+  /** The notification that drops in when the email arrives, as a phone shows new mail. */
+  ping(name: string, m: Letter, face: HTMLCanvasElement) {
     const e = $('ping'),
-      p = document.createElement('p'),
-      b = document.createElement('b');
-    b.textContent = name;
-    p.append(b, subject);
-    face.className = '';
-    const c = document.createElement('canvas');
-    c.width = c.height = 120;
-    c.getContext('2d')!.drawImage(face, 0, 0, 120, 120);
-    e.replaceChildren(c, p);
+      p = el('<p><small>Gmail<time>now</time></small><b></b><span></span><em></em></p>');
+    p.querySelector('b')!.textContent = name;
+    p.querySelector('span')!.textContent = m.subject;
+    p.querySelector('em')!.textContent = m.body.slice(1).join(' ');
+    e.replaceChildren(el(`<i>${GMAIL}</i>`), p, copy(face, 144));
     e.classList.add('on');
     clearTimeout(pingT);
     pingT = window.setTimeout(() => e.classList.remove('on'), 2600);
@@ -279,6 +295,7 @@ export const ui = {
   },
   /** The level buttons, on the title and in the lobby. */
   levels(id: 'levels' | 'roomLevels', now: Level, open: Level, pick: (l: Level) => void) {
+    $(id).hidden = id === 'levels' && Math.max(now, open) < 2;
     $(id).replaceChildren(
       ...LEVELS.map((l) => {
         const b = document.createElement('button'),
@@ -291,7 +308,7 @@ export const ui = {
         if (l > open && l !== now) {
           b.disabled = true;
           const s = document.createElement('small');
-          s.textContent = `Finish level ${l - 1} first`;
+          b.title = s.textContent = `Finish level ${l - 1} first`;
           b.append(s);
         }
         b.setAttribute('aria-pressed', String(l === now));
@@ -313,16 +330,12 @@ export const ui = {
   text,
   ready(touch: boolean) {
     text('goText', touch ? 'Tap to drop in' : 'Drop in');
-    text(
-      'keys',
-      touch
-        ? 'Hold a side to steer, both sides to brake. Swipe up to jump.'
-        : 'Any key to start. Arrows or A D steer, up tucks, down brakes. Space jumps.',
-    );
+    document.body.classList.toggle('touch', touch);
   },
   plain(line: string) {
     document.body.classList.remove('dared');
-    text('dare', line);
+    text('dare', '');
+    text('motto', line);
     document.title = 'Down Round';
   },
   dare(name: string, time: number) {
@@ -338,6 +351,32 @@ export const ui = {
       text('gap', `${gap > 0 ? '+' : '−'}${Math.abs(gap).toFixed(2)}`);
       $('gap').className = gap > 0 ? 'down' : 'up';
     }
+  },
+  /** How many of the jump's three chevrons are back, drawn at a point on the screen. Null hides them. */
+  jump(back: number | null, x = 0, y = 0) {
+    const e = $('jump');
+    e.classList.toggle('on', back !== null);
+    if (back === null) return;
+    e.classList.toggle('ready', back === e.children.length);
+    e.dataset.back = String(back);
+    for (let i = 0; i < e.children.length; i++) e.children[i].classList.toggle('in', i < back);
+    e.style.transform = `translate(${x.toFixed(1)}px, ${y.toFixed(1)}px)`;
+    // The key for it sits right beside, or on an upright phone just under, where there is room.
+    const p = $('press');
+    e.classList.toggle('ask', p.matches('.beside.on:not(.done)'));
+    if (!p.matches('.beside')) return;
+    const under = innerWidth <= 640,
+      w = p.offsetWidth,
+      left = Math.min(innerWidth - w - 12, under ? x - w / 2 : x + 30),
+      top = under ? y + 26 : y - p.offsetHeight / 2;
+    p.style.transform = `translate(${left.toFixed(1)}px, ${top.toFixed(1)}px)`;
+  },
+  /** They fly off when you jump, bob when they are all back, and shake when you ask too soon. */
+  nudge(how: 'spent' | 'rested' | 'tired') {
+    const e = $('jump');
+    e.classList.remove('spent', 'rested', 'tired');
+    void e.getBoundingClientRect(); // so that the same animation can run twice
+    e.classList.add(how);
   },
   /** The latest move, its points, and how long the chain has left. */
   trick(name: string, pts: number, chain: number, score = 0) {
@@ -361,6 +400,21 @@ export const ui = {
   hint(s: string) {
     if (s) text('hint', s);
     $('hint').classList.toggle('on', !!s);
+  },
+  /** One control, drawn as on the loading card: these keys are down. `done`: that was it. */
+  press(skill: Skill | null, down: string[] = [], done = false) {
+    const e = $('press');
+    if (!skill) return e.classList.remove('on');
+    if (e.dataset.skill !== skill) {
+      e.dataset.skill = skill;
+      e.classList.toggle('beside', skill === 'jump');
+      e.style.transform = '';
+      e.replaceChildren(document.querySelector(`#teach [data-skill='${skill}']`)!.cloneNode(true));
+    }
+    e.classList.add('on');
+    e.classList.toggle('done', done);
+    for (const k of e.querySelectorAll<HTMLElement>('[data-key]'))
+      k.classList.toggle('down', down.includes(k.dataset.key!));
   },
   goals(list: { text: string; done: boolean }[]) {
     $('goals').replaceChildren(
