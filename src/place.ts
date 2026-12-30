@@ -1,7 +1,7 @@
 // Every word on the page that belongs to 20th Street: names, prices, and the emails.
 import type { HillId, Level, News } from '../shared/course.ts';
 import { board } from '../shared/course.ts';
-import { money } from '../shared/money.ts';
+import { beyond, money } from '../shared/money.ts';
 import type { Why } from '../shared/physics.ts';
 import type { Tally } from './goals.ts';
 
@@ -37,11 +37,11 @@ export const PAPER: Record<Exclude<News, ''>, { head: string; sub: (l: Level) =>
   ai: { head: 'Everything is AI now', sub: () => 'You are worth 10 times more, until the bubble pops' },
   down: { head: 'Markets fall before breakfast', sub: () => 'Down round: you start at half the valuation' },
 };
-/** Dollars: the standard deal to start with, doubling every 600 points. */
+/** Dollars: the standard deal to start with, doubling every 600 points. Past a Decacorn it gets harder, as it does: no more doubling, but steps that stay about as big. */
 export const worth = (score: number) => {
   const v = 5e5 * 2 ** (Math.max(0, score) / 600);
-  return v <= 1e10 ? v : 1e10 * (v / 1e10) ** 0.4;
-}; // past a Decacorn it gets harder, as it does: a wild run ends in the hundreds of billions, not trillions
+  return v <= 1e10 ? v : beyond(Math.log2(v / 1e10));
+};
 /** What a share opens at: about $20 for a company worth a billion, more for a bigger one, with as many shares as that takes. */
 export const listing = (v: number) => {
   const p = Math.max(1, 20 * (Math.max(v, 1) / 1e9) ** 0.32),
@@ -247,6 +247,28 @@ const FALLS: Record<
     say: (mph: string, worth: string, price: string) => [string, string][];
   }
 > = {
+  friend: {
+    subject: 'Co-founder trouble',
+    mood: 'meh',
+    reason: 'Pushed off by a friend',
+    pop: 'You got pushed off!',
+    own: 'got pushed off by a friend',
+    tip: 'You can push back, you know.',
+    say: (mph, v) => [
+      [
+        'Most startups die because the founders fight.',
+        `Yours died of an elbow, at ${mph}. We had not seen that one before.`,
+      ],
+      [
+        `You were worth ${v}, and you had a friend.`,
+        'Pick your co-founders carefully. Then keep an arm’s length from them.',
+      ],
+      [
+        'We ask every founder: how well do you know each other?',
+        `Well enough, it seems, to know where to push at ${mph}.`,
+      ],
+    ],
+  },
   partner: {
     subject: 'We’re not moving forward',
     mood: 'angry',

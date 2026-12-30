@@ -220,7 +220,10 @@ export class Room {
     () => {};
   /** The line dropped, and is back. */
   onLine: (up: boolean) => void = () => {};
-  onPos: (p: Record<string, number[]>) => void = () => {};
+  /** Where everybody is, and the investors after those who have any. */
+  onPos: (p: Record<string, number[]>, suits: Record<string, number[]>) => void = () => {};
+  /** A friend has ridden into you. */
+  onPush: (from: number, a: number[]) => void = () => {};
   onGone: (why: string) => void = () => {};
   private ws!: WebSocket;
   private rtt = 60;
@@ -257,7 +260,8 @@ export class Room {
           seed: Number(m.seed) || 1,
           base: Number(m.base) || 0,
         });
-      else if (m.k === 'p') this.onPos(m.p);
+      else if (m.k === 'p') this.onPos(m.p, m.b ?? {});
+      else if (m.k === 'push') this.onPush(m.from, m.a);
       else if (m.k === 't') this.rtt = performance.now() - m.c;
       else if (m.k === 'full') this.full = true;
     };

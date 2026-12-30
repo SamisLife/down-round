@@ -2,6 +2,7 @@
 // Say what a rider can see coming: the sign beside the ramp or what is painted on it. The names of the moves ("Hockey stick growth") only come up after landing.
 // Nothing goes in here that happens by itself: the big ramps are all on the natural line, and whoever finishes has been through the bell. tests/levels.test.ts rides every level to make sure.
 import { board, type Level } from '../shared/course.ts';
+import { revalued } from '../shared/money.ts';
 /** `value`: what the run is worth in dollars, after the headline has had its way with it. */
 export interface Tally {
   time: number;
@@ -148,6 +149,20 @@ const read = (l: Level): string[] => {
     return [];
   }
 };
+/** Once per device: records from when a wild run went into the thousands of trillions, in today's money, so that they can still be beaten. */
+const settle = () => {
+  try {
+    if (localStorage.getItem('hb-money')) return;
+    for (const k of Object.keys(localStorage))
+      if (k.startsWith('hb-worth-')) {
+        const v = Number(localStorage.getItem(k));
+        if (v > 0) localStorage.setItem(k, String(revalued(v)));
+      }
+    localStorage.setItem('hb-money', '2');
+  } catch {
+    /* private mode */
+  }
+};
 export const goals = {
   /** The three for this ride: what you have done least often, in order. So there is always something, also after the last one. */
   open(l: Level): Task[] {
@@ -193,6 +208,7 @@ export const goals = {
   },
   /** The highest valuation on this device, for a level or at the end of a match. Returns the one before this, or 0. */
   worth(k: Level | 'match', v: number, was = 0) {
+    settle();
     try {
       const b = Math.max(was, Number(localStorage.getItem(RICH(k)) ?? 0) || 0);
       if (v > b) localStorage.setItem(RICH(k), String(v));

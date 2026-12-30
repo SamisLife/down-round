@@ -181,4 +181,14 @@ test('an IPO has a believable share price, however wild the ride', async () => {
   assert.equal(listing(1e9).price, '$20.00');
   assert.equal(listing(1e9).shares, '50 million');
   assert.ok(worth(17500) < 1e12);
+  // Two friends who rode about as well end a match in the same league: this was $14784T against $95.7T.
+  assert.ok(worth(118000 / 3) < 2e12 && worth(118000 / 3) / worth(85000 / 3) < 3);
+  assert.ok(Math.abs(worth(8600) / worth(8560) - 1) < 0.05, 'no jump where the doubling stops');
+  // Old records in new money: the same ride is worth the same as today.
+  const { revalued } = await import('../shared/money.ts');
+  for (const score of [500, 8000, 12000, 30000]) {
+    const v = 5e5 * 2 ** (score / 600),
+      then = v <= 1e10 ? v : 1e10 * (v / 1e10) ** 0.4;
+    assert.ok(Math.abs(revalued(then) / worth(score) - 1) < 1e-6, String(score));
+  }
 });

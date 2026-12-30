@@ -432,6 +432,7 @@ export class Game {
     if (s === 'replay' && this.state !== s) this.mailed = performance.now();
     this.state = s;
     ui.state(s);
+    if (s !== 'watch') this.host(null, 0);
     this.chase?.lift(s === 'ready' || s === 'lobby' || s === 'replay', this.panel(s));
   }
   private panel(s: State) {
@@ -677,10 +678,12 @@ export class Game {
     for (const m of this.mates) m.rider.remove();
     this.mates = [];
     this.pack = null;
-    if (this.room) return;
+    // With friends the road is full enough, but investors come after everybody. Yours are only there for you.
+    if (this.room && this.level !== 4) return;
     const A = this.level === 4,
       pair = (A ? this.suits : this.pair) ?? draw(Math.random, [], A ? INVESTORS : undefined),
-      pack = (this.pack = A ? new Chasers(this.track) : new Pack(this.track));
+      side = this.room ? () => (this.seed % 2 ? 0.2 : 0.8) : Math.random, // the same deals from the same side for everybody
+      pack = (this.pack = A ? new Chasers(this.track, side) : new Pack(this.track));
     pack.quiet = this.auto;
     this.mates = pair.map((who, i) => {
       const sim = pack.riders[i],
@@ -699,10 +702,12 @@ export class Game {
       this.note(sim, m.prev);
       return m;
     });
+    if (this.room) return; // the next ones are found while the standings are up
     const jobs = this.casting();
     this.later.unshift(...jobs);
   }
-  private reset(ride = false) {
+  /** `match`: this is the start of a level with friends. */
+  private reset(ride = false, match = false) {
     if (!this.room) {
       const n = ride ? (this.soon ?? this.roll()) : { news: '' as News, seed: 1 };
       this.lay(n.news, n.seed);
@@ -748,7 +753,7 @@ export class Game {
     this.world.settle();
     this.called = this.wrote = false;
     this.demo = 0;
-    if (ride) this.enlist();
+    if (ride || match) this.enlist();
     else {
       for (const m of this.mates) m.rider.remove();
       this.mates = [];
@@ -903,6 +908,15 @@ export class Game {
       if (this.hosting) this.press();
       else this.back();
     });
+    const eye = $('back'),
+      hold = (on: boolean) => (e: Event) => {
+        e.preventDefault();
+        this.ctl.held = on;
+        eye.classList.toggle('down', on);
+      };
+    eye.addEventListener('pointerdown', hold(true));
+    for (const t of ['pointerup', 'pointercancel', 'lostpointercapture', 'contextmenu'])
+      eye.addEventListener(t, hold(false));
     $('roomLeave').addEventListener('click', () => this.leave());
     $('roomWatch').addEventListener('click', () => this.watch());
     $('watchBack').addEventListener('click', () => this.turn(-1));
@@ -1188,6 +1202,23 @@ export class Game {
       p = this.beacon.set(t.x + right[0] * 0.8, t.y + 0.8, t.z + right[2] * 0.8).project(this.cam);
     ui.jump(Math.floor(3 - (3 * rest) / JUMP_REST), ((p.x + 1) / 2) * innerWidth, ((1 - p.y) / 2) * innerHeight);
   }
+  private glancing = false;
+  /** Look behind you while the key is down: to see who is coming, or who is no longer coming. */
+  private glance(t: Target) {
+    const on = this.ctl.back && !this.auto;
+    if (on !== this.glancing) this.lens.cut(); // a cut, not a very fast pan
+    this.glancing = on;
+    if (!on) return;
+    this.chase.behind(t);
+    this.guidance.learn('back');
+  }
+  /** Somebody is after you, and you cannot see them. */
+  private get after() {
+    if (!this.matched) return false;
+    for (const p of this.peers.values())
+      if (p.heard && this.sim.loc.s - p.s > 6 && this.sim.loc.s - p.s < 60) return true;
+    return false;
+  }
   private beacon = new THREE.Vector3();
   private rest = 0;
   private jar = 0;
@@ -1222,7 +1253,10 @@ export class Game {
     const s = this.sim;
     this.was = { v: s.v, score: s.score, airTime: s.airTime };
     s.step(i);
-    if (this.matched) this.rank();
+    if (this.matched) {
+      this.rank();
+      this.shoulder();
+    }
     this.pack?.step(s);
     this.rec.capture(s);
     for (const m of this.mates) {
@@ -1231,6 +1265,38 @@ export class Game {
       if (m.sim.events.includes('knock')) m.rider.jolt(m.sim.t, 0.8);
       if (m.rec.frames.length > n) m.prog.push(Math.max(m.prog.at(-1) ?? 0, m.sim.loc.s));
       if (m.sim.events.includes('knock') || m.sim.events.includes('crash')) this.offend(m);
+    }
+  }
+  /** What friends have done to you since the last tick. */
+  private shoves: { from: number; a: number[] }[] = [];
+  /** You and your friends are as solid as everybody else: ride into them and both of you feel it. */
+  private shoulder() {
+    const s = this.sim,
+      felt = this.shoves.splice(0);
+    if (this.state !== 'race') return;
+    for (const { from, a } of felt) {
+      const p = this.peers.get(from),
+        [vs, vd, into, fall] = a;
+      // Seen here already, and it came to the same.
+      if (!p || (s.t - p.touched < 0.5 && !fall)) continue;
+      p.touched = s.t;
+      s.push({ vs, vd, into, fall: !!fall }, from);
+      p.rider.jolt(p.time, 0.6);
+    }
+    for (const [id, p] of this.peers) {
+      const l = p.live,
+        on = l ? s.t - l.t : 0;
+      if (!l || on > 0.2) continue;
+      const hit = s.brush(
+        { s: l.s + l.vs * on, d: l.d + l.vd * on, y: l.y + this.track.grade(l.s) * l.vs * on, vs: l.vs, vd: l.vd },
+        id,
+      );
+      if (!hit || s.t - p.touched < 0.5) continue;
+      p.touched = s.t;
+      if (!s.crash && Math.abs(hit.vd) > Math.abs(hit.vs)) p.shoved = s.t;
+      p.rider.jolt(p.time, 0.9);
+      const a = [hit.vs, hit.vd, hit.into].map((v) => Math.round(Math.max(-25, Math.min(25, v)) * 100) / 100);
+      this.room!.send({ k: 'push', to: id, a: [...a, hit.fall ? 1 : 0] });
     }
   }
   private offend(m: Mate) {
@@ -1353,8 +1419,93 @@ export class Game {
         a: [s.t, f.x, f.z, f.h, f.yaw, f.lean, f.flags, s.v, f.flip ?? 0, s.score, s.crashes].map(
           (v) => Math.round(v * 1000) / 1000,
         ),
+        b: this.company(),
       });
     }
+  }
+  /** Your investors as your friends see them when they look on: who, x, z, height, heading, lean, speed and what is held up. */
+  private company() {
+    const p = this.pack;
+    if (!(p instanceof Chasers)) return undefined;
+    const out: number[] = [];
+    this.mates.forEach((m, i) => {
+      const s = m.sim;
+      if (Math.abs(s.loc.s - this.sim.loc.s) > 45) return;
+      const f = snapshot(s),
+        o = p.offers[i].at(-1),
+        up = o && s.t < o.t1 ? 1 + (o.good ? 1 : 0) + (o.side > 0 ? 2 : 0) + 4 * o.terms : 0;
+      for (const v of [INVESTORS.indexOf(m.who), f.x, f.z, f.h, f.yaw, f.lean, s.v, up])
+        out.push(Math.round(v * 100) / 100);
+    });
+    return out.length ? out : undefined;
+  }
+  /** The investors after the friend you are watching. */
+  private guests = new Map<number, { rider: Rider; loc: Loc; up: number; seen: boolean }>();
+  private host(p: Peer | null, dt: number) {
+    for (const g of this.guests.values()) g.seen = false;
+    if (p) {
+      const t = p.time,
+        i = Math.max(
+          0,
+          p.suits.findLastIndex((q) => q.t <= t),
+        ),
+        a = p.suits[i],
+        b = p.suits[i + 1] ?? a,
+        k = a && b.t > a.t ? Math.max(0, Math.min(1, (t - a.t) / (b.t - a.t))) : 0;
+      if (a && Math.abs(t - a.t) < 0.6)
+        for (let n = 0; n + 7 < a.a.length; n += 8) {
+          const id = a.a[n],
+            who = INVESTORS[id];
+          if (!who) continue;
+          let m = 0;
+          while (m + 7 < b.a.length && b.a[m] !== id) m += 8;
+          const at = (j: number) => (m + 7 < b.a.length ? lerp(a.a[n + j], b.a[m + j], k) : a.a[n + j]),
+            x = at(1),
+            z = at(2);
+          let g = this.guests.get(id);
+          if (!g) {
+            g = {
+              rider: new Rider(who.bike, { partner: who, name: who.name }).addTo(this.scene),
+              loc: loc0(p.s),
+              up: 0,
+              seen: true,
+            };
+            this.guests.set(id, g);
+          }
+          g.seen = true;
+          this.track.locate(x, z, p.s, g.loc);
+          const yaw = at(4),
+            on = this.riders.seat(x, z, yaw, g.loc),
+            ground = this.track.height(g.loc.s, g.loc.d),
+            paper = a.a[n + 7];
+          g.rider.pose(
+            {
+              x,
+              y: Math.max(ground, on.up) + at(3),
+              z,
+              ground,
+              yaw,
+              lean: at(5),
+              pitch: on.pitch,
+              flags: 0,
+              speed: at(6),
+              steer: 0,
+              time: t,
+              s: g.loc.s,
+            },
+            dt,
+          );
+          g.up += ((paper ? 1 : 0) - g.up) * (1 - Math.exp(-dt * 7));
+          if (paper || g.up < 0.02)
+            g.rider.offer(
+              paper ? { good: !!((paper - 1) & 1), side: (paper - 1) & 2 ? 1 : -1, terms: (paper - 1) >> 2 } : null,
+              g.up,
+            );
+          else g.rider.offer(null, 0);
+          g.rider.visible = Math.hypot(x - this.cam.position.x, z - this.cam.position.z) > 1.15;
+        }
+    }
+    for (const g of this.guests.values()) if (!g.seen) g.rider.visible = false;
   }
   /** Riding in a match, where it counts. */
   private get matched() {
@@ -1424,16 +1575,18 @@ export class Game {
       t.y = q.y;
       t.z = q.z;
       t.s = l.s;
+      if (this.room && t.crash) s.body = l.s;
     }
     this.poseMates(dt, t);
     for (const r of [this.you, ...this.mates.map((m) => m.rider)]) r.duck(this.cam.position);
     const time = s.t + this.acc;
     for (const r of this.rivals) this.riders.poseGhost(r, time, dt, t);
-    this.riders.movePeers(this.peers, this.state, time, dt);
+    this.riders.movePeers(this.peers, this.state, time, dt, this.matched && this.state === 'race' ? s : null);
     this.strike(time);
     this.verdict();
     this.world.yc!.tossed = this.you.tossed;
     this.chase.update(t, dt);
+    this.glance(t);
     this.flyer(s.loc, s.air ? s.y - this.track.height(s.loc.s, s.loc.d) : 0, s.v);
     this.world.update(t.s, time);
     if (this.snow.o.visible) this.powder(dt);
@@ -1462,12 +1615,12 @@ export class Game {
       ui.hud(time, s.v * MPH, this.matched ? undefined : gap);
       if (this.matched && s.tick % 12 < 2) this.rivalry();
       ui.chain(Math.max(0, s.chainT / 4.5), s.score, s.chain);
-      this.guidance.hint(s, this.pack);
+      this.guidance.hint(s, this.pack, this.after, this.ctl.touch);
     }
     this.legs(t);
     if (s.tick % 6 < 2)
       ui.dots([
-        ...this.mates.map((m) => ({ color: m.who.bike, at: at(m.sim.loc.s) })),
+        ...(this.room ? [] : this.mates).map((m) => ({ color: m.who.bike, at: at(m.sim.loc.s) })),
         ...this.rivals.filter((r) => !r.hidden).map((r) => ({ color: r.color, at: at(r.loc.s) })),
         ...[...this.peers.values()].map((p) => ({ color: p.color, at: at(p.s) })),
         { color: this.myColor, at: at(s.loc.s) },
@@ -1609,7 +1762,13 @@ export class Game {
           );
         if (this.track.isCrooked(s.loc.s)) this.fx.burst('leaves', s.x, s.y + 0.5, s.z, 18, vx, vz);
         if (this.lost || this.state === 'race')
-          ui.pop(this.lost?.rider ? `You ran over ${first(this.lost.who)}!` : fall(why).pop);
+          ui.pop(
+            this.lost?.rider
+              ? `You ran over ${first(this.lost.who)}!`
+              : this.room && why === 'friend'
+                ? `${this.peers.get(s.felledBy)?.name ?? 'Your friend'} pushed you off!`
+                : fall(why).pop,
+          );
         if (why === 'dasher') {
           this.fx.burst('lunch', s.x + Math.cos(s.travel), s.y + 1, s.z + Math.sin(s.travel), 34, vx * 0.6, vz * 0.6);
           this.world.yc?.knock(s.hitId - 1000, s.t);
@@ -2412,7 +2571,7 @@ export class Game {
       this.level = level;
       this.street(seed);
       ui.stake(base, level);
-      this.reset();
+      this.reset(false, true);
       this.brief();
       for (const p of this.peers.values()) this.line(p);
       this.goAt = Date.now() + ms;
@@ -2421,7 +2580,10 @@ export class Game {
       this.set('count');
       this.standings();
     };
-    r.onPos = (m) => {
+    r.onPush = (from, a) => {
+      if (this.matched && this.state === 'race' && this.shoves.length < 8) this.shoves.push({ from, a });
+    };
+    r.onPos = (m, suits) => {
       const now = performance.now() / 1000;
       for (const [id, a] of Object.entries(m)) {
         const p = this.peers.get(Number(id));
@@ -2430,7 +2592,17 @@ export class Game {
         // The freshest news sets their clock. It may drift back a little, for when the line gets slower.
         const off = a[0] - now;
         p.off = p.off === null || Math.abs(off - p.off) > 0.6 ? off : Math.max(off, p.off - 0.003);
+        // Down, right after you leaned on them.
+        if (this.matched && (a[10] ?? 0) > (p.buf.at(-1)?.[10] ?? 0) && this.sim.t - p.shoved < 2) {
+          p.shoved = -9;
+          ui.pop(`You pushed ${p.name} off!`);
+          this.sound.cheer();
+        }
         p.buf.push(a);
+        if (suits[id]) {
+          p.suits.push({ t: a[0], a: suits[id] });
+          if (p.suits.length > 30) p.suits.shift();
+        }
         if (p.buf.length > 2400) p.buf.shift();
         p.heard = now;
         this.track.locate(a[1], a[2], p.at.s, p.at);
@@ -2461,6 +2633,15 @@ export class Game {
       view: null,
       time: 0,
       now: null,
+      clock: null,
+      lead: 0,
+      drawn: null,
+      slip: { x: 0, y: 0, z: 0 },
+      rise: null,
+      live: null,
+      touched: -9,
+      shoved: -9,
+      suits: [],
     };
   }
   /** Lay out the street of a match. Bubbles and down rounds change what a dollar is worth, which would decide it. Weather and traffic may. */
@@ -2601,6 +2782,9 @@ export class Game {
         void portrait(this.renderer, w, m);
       }),
     );
+    if (l !== 4) return;
+    this.suits = null;
+    this.later.unshift(...this.scout());
   }
   /** The big button, whatever it says right now. */
   private press() {
@@ -2711,7 +2895,10 @@ export class Game {
     if (this.done) this.poseYou(dt, this.target());
     for (const r of [this.you, ...[...this.peers.values()].map((q) => q.rider)]) r.duck(this.cam.position);
     this.props?.update(t, [], false);
+    this.host(p, dt);
+    for (const m of this.mates) m.rider.visible = false;
     this.chase.update(v, dt);
+    this.glance(v);
     this.flyer(p.loc, a[3], v.speed);
     this.world.update(v.s, t);
     this.fx.update(dt, this.cam, v.travel, v.speed, 0, true);
@@ -2801,8 +2988,9 @@ export class Game {
     ui.stake(null);
     ui.call(null);
     document.body.classList.remove('live');
-    for (const p of this.peers.values()) p.rider.remove();
+    for (const p of [...this.peers.values(), ...this.guests.values()]) p.rider.remove();
     this.peers.clear();
+    this.guests.clear();
     this.paintYou();
     history.replaceState(null, '', '/');
     this.lane = 0;

@@ -18,6 +18,10 @@ interface Player {
   /** When the connection dropped, or 0. */
   away: number;
   pos: number[] | null;
+  /** The investors after them, for whoever looks on. */
+  suits: number[] | null;
+  /** When they last pushed somebody. */
+  push: number;
   /** This level: on the road, over the line at, points, falls. */
   racing: boolean;
   fin: number;
@@ -34,6 +38,14 @@ interface Player {
 }
 const count = (v: unknown, max: number) =>
   typeof v === 'number' && Number.isFinite(v) ? Math.round(Math.max(0, Math.min(max, v))) : 0;
+/** A list of plain numbers, this many of them. */
+const numbers = (a: unknown, least: number, most: number, max = 1e6): a is number[] =>
+  Array.isArray(a) &&
+  a.length >= least &&
+  a.length <= most &&
+  a.every((v) => typeof v === 'number' && Number.isFinite(v) && Math.abs(v) < max);
+/** Two riders further apart than this, in metres, cannot be touching, however late the news is. */
+const REACH = 16;
 
 class Room {
   players = new Map<number, Player>();
@@ -137,6 +149,8 @@ class Room {
         ws,
         away: 0,
         pos: null,
+        suits: null,
+        push: 0,
         racing: false,
         fin: 0,
         score: 0,
@@ -151,7 +165,7 @@ class Room {
       this.players.set(id, p);
     }
     ws.on('message', (d, bin) => {
-      if (p.ws !== ws || bin || (d as Buffer).length > 400 || ++p.msgs > 60) return;
+      if (p.ws !== ws || bin || (d as Buffer).length > 600 || ++p.msgs > 60) return;
       let m: unknown;
       try {
         m = JSON.parse(String(d));
@@ -220,7 +234,9 @@ class Room {
     this.dirty = false;
     const o: Record<string, number[]> = {};
     for (const p of this.players.values()) if (p.pos && !p.away) o[p.id] = p.pos;
-    this.all({ k: 'p', p: o });
+    const b: Record<string, number[]> = {};
+    for (const p of this.players.values()) if (p.suits && o[p.id]) b[p.id] = p.suits;
+    this.all(Object.keys(b).length ? { k: 'p', p: o, b } : { k: 'p', p: o });
   }
   /** Add up what this level is worth so far. */
   private tally() {
@@ -272,7 +288,7 @@ class Room {
     for (const p of this.players.values()) {
       p.base = p.total;
       p.fin = p.score = p.falls = 0;
-      p.pos = null;
+      p.pos = p.suits = null;
       p.out = p.ready = false;
       p.racing = !p.away;
     }
@@ -284,14 +300,18 @@ class Room {
   on(p: Player, m: Record<string, unknown>) {
     if (m.k === 'go') {
       if (this.phase === 'lobby' && p === this.host && this.here.length >= MIN_PLAYERS) this.go();
-    } else if (
-      m.k === 's' &&
-      Array.isArray(m.a) &&
-      m.a.length >= 8 &&
-      m.a.length <= 11 &&
-      m.a.every((v) => typeof v === 'number' && Number.isFinite(v) && Math.abs(v) < 1e6)
-    ) {
-      p.pos = m.a as number[];
+    } else if (m.k === 'push') {
+      // One rider bumps into another. Their own page works out what comes of it; this only makes sure that it can be true.
+      const o = this.players.get(Number(m.to)),
+        now = Date.now();
+      if (!o || o === p || o.away || o.fin || p.fin || !o.pos || !p.pos || this.phase !== 'race') return;
+      if (!o.racing || !p.racing || o.out || p.out || now - p.push < 250 || !numbers(m.a, 4, 4, 30)) return;
+      if (Math.hypot(o.pos[1] - p.pos[1], o.pos[2] - p.pos[2]) > REACH) return;
+      p.push = now;
+      this.send(o, { k: 'push', from: p.id, a: m.a });
+    } else if (m.k === 's' && numbers(m.a, 8, 11)) {
+      p.pos = m.a;
+      p.suits = numbers(m.b, 8, 16) ? m.b : null;
       this.dirty = true;
       if (this.phase === 'race' && p.racing && !p.fin && !p.out) {
         p.score = count(m.a[9], 1e5);

@@ -1,3 +1,4 @@
+import { revalued } from '../shared/money.ts';
 import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
@@ -159,12 +160,16 @@ test('a database from before valuations keeps its runs', () => {
   const old = mkdtempSync(join(tmpdir(), 'dr-old-')),
     db = new DatabaseSync(join(old, 'hillbomb.db'));
   db.exec(`CREATE TABLE runs (id TEXT PRIMARY KEY, hill TEXT NOT NULL, rider TEXT NOT NULL, key TEXT NOT NULL, name TEXT NOT NULL, ms INTEGER NOT NULL, ghost BLOB NOT NULL, at INTEGER NOT NULL);
-    INSERT INTO runs VALUES ('abc', '20th.2', 'r', 'k', 'Early', 47510, x'00', 1)`);
+    INSERT INTO runs VALUES ('abc', '20th.2', 'r', 'k', 'Early', 47510, x'00', 1);
+    ALTER TABLE runs ADD COLUMN worth REAL;
+    INSERT INTO runs VALUES ('wild', '20th.2', 'w', 'k', 'Wild', 47510, x'00', 1, 1.4784e16), ('mild', '20th.2', 'm', 'k', 'Mild', 47510, x'00', 1, 2.5e9)`);
   db.close();
   for (let i = 0; i < 2; i++) {
     const w = new Store(old);
     assert.equal(w.get('abc')?.name, 'Early');
     assert.equal(w.get('abc')?.worth, null);
+    assert.ok(Math.abs(w.get('wild')!.worth! / revalued(1.4784e16) - 1) < 1e-9, 'once, not every time it opens');
+    assert.equal(w.get('mild')?.worth, 2.5e9);
     const { id } = w.add('20th.2', 'p', 'New', 50000, new Uint8Array(1), 3e6);
     assert.equal(w.get(id)?.worth, 3e6);
     w.close();
@@ -199,7 +204,7 @@ function client(room: string, name: string, at = url, seat = '') {
 const nap = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 test('a room starts together, relays riders, and has eight seats', async () => {
-  const c = [];
+  const c: ReturnType<typeof client>[] = [];
   for (let i = 0; i < 8; i++) {
     c.push(client('TESTR', `P${i}`));
     await c[i].wait((m) => m.k === 'room');
@@ -221,6 +226,22 @@ test('a room starts together, relays riders, and has eight seats', async () => {
   c[1].send({ k: 's', a: [1, 2, 3, 0, 0, 0, 0, 5] });
   c[1].send({ k: 's', a: [1, 'x'] });
   c[1].ws.send('junk');
+  // Investors ride along with the news, and a push reaches the one who is pushed, if the two can be touching.
+  c[2].send({ k: 's', a: [1, 4, 3, 0, 0, 0, 0, 5], b: [0, 1, 2, 0, 0, 0, 9, 2] });
+  c[3].send({ k: 's', a: [1, 90, 3, 0, 0, 0, 0, 5], b: [0, 'x'] });
+  const id = (i: number) => c[i].got.findLast((m) => m.k === 'room')!.you as number;
+  const news = await c[0].wait((m) => m.k === 'p' && m.p[id(2)] && m.p[id(3)] && m.p[id(1)]);
+  assert.deepEqual(news.b, { [id(2)]: [0, 1, 2, 0, 0, 0, 9, 2] });
+  c[3].send({ k: 'push', to: id(2), a: [0, 2, 3, 1] }); // far away
+  c[1].send({ k: 'push', to: id(2), a: [0, 2, 3] });
+  c[1].send({ k: 'push', to: id(2), a: [0, 2, 3, 1] });
+  c[1].send({ k: 'push', to: id(2), a: [0, 9, 9, 1] }); // too soon after the last one
+  await c[2].wait((m) => m.k === 'push');
+  await nap(40);
+  assert.deepEqual(
+    c[2].got.filter((m) => m.k === 'push'),
+    [{ k: 'push', from: id(1), a: [0, 2, 3, 1] }],
+  );
   const me1 = c[1].got.findLast((m) => m.k === 'room')!.you;
   const p = await c[0].wait((m) => m.k === 'p' && m.p[me1]);
   assert.deepEqual(p.p[me1], [1, 2, 3, 0, 0, 0, 0, 5]);

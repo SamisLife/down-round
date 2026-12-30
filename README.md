@@ -20,14 +20,14 @@ Then open http://localhost:5173. For the production version: `npm run build`, th
 1. **The Application**: your startup is a Reddit post. Take the orange arrow and it reaches the front page, the purple one and the comments turn on you. Posts and comments are in `src/world/reddit.ts`. Then jump Dropbox, Airbnb, Coinbase and DoorDash, then ride through the YC office on Demo Day.
 2. **The Interview**: seven questions, each with two or three doors across the road. Ride through the right answer. Three wrong ones end the run. The questions are in `shared/questions.ts` (the first answer is the right one; the doors are shuffled each run).
 3. **The Batch**: runaway Instacart carts, Docker whales loaded with containers, and a Twitch chat that covers the screen until you ride over MUTE CHAT.
-4. **Series A**: thick fog, and two investors who come after you with term sheets. Green ones are good: the investor rides past and holds a line, and you go and get it. Red ones are bad: the investor comes to you, and you steer away, jump, or brake hard so that they overshoot. More sheets hang over the road. Each red signature costs 30% of the company; the third one ends the run, because the board replaces you. The terms are in `shared/terms.ts`, how investors behave (and how pushy they are, `PUSH`) in `shared/investors.ts`. The investors and their funds are invented. In live rooms there are only the loose sheets, no investors.
+4. **Series A**: thick fog, and two investors who come after you with term sheets. Green ones are good: the investor rides past and holds a line, and you go and get it. Red ones are bad: the investor comes to you, and you steer away, jump, or brake hard so that they overshoot. More sheets hang over the road. Each red signature costs 30% of the company; the third one ends the run, because the board replaces you. The terms are in `shared/terms.ts`, how investors behave (and how pushy they are, `PUSH`) in `shared/investors.ts`. The investors and their funds are invented. In a match everybody has two investors of their own, that nobody else sees, unless they look on after their own ride.
 5. **IPO**: the same street at night, as a stock chart. Red candles rise and fall and end the run; green ones are ramps. Bears can be jumped or steered round, bulls charge past and turn off at the corner. Your partners drop back on the approach to the final ramp. You get the first jump over eight bears and through the seven metre opening bell. Miss it and you are public, but nobody heard. The level is `goingPublic` in `shared/course.ts` and `src/world/ipo.ts`; the animal models live in `src/world/animals.ts`; night itself (moonlight, lamps, windows, a bike light) is `src/world/night.ts` and applies to any course with `night` set. The tickers shown are those of real YC companies; no prices are given.
 
 Each run draws a headline: nothing, Crypto winter (snow, less grip, coins stay down), Lunch rush (twice the Dashers), AI boom (worth ten times as much until the bubble pops) or Down round, the headline (start at half). Both are set in `shared/course.ts`: `course(meta, { level, news, seed })` returns what is on the road, and is the same for everyone in a live room. `src/world/startups.ts` builds level 1 and swaps levels in place, `src/world/levels.ts` builds what the others add. `fog` on a course sets how thick the fog is. Every level has its own leaderboard, pace ghost and goals. Progress is kept on the device; a challenge link or a live room opens its level for anyone.
 
 ## The hill
 
-Score is a valuation: it starts at $500K and doubles every 600 points (`src/place.ts`). Ramen Profitable is $10M, Unicorn $1B, Decacorn $10B. The leaderboard still goes by time. Everything on the road is listed in `shared/course.ts`; how it looks is in `src/world/startups.ts`.
+Score is a valuation: it starts at $500K and doubles every 600 points up to $10 billion; from there it grows more and more slowly, so that a great ride ends in the hundreds of billions (`src/place.ts`). Ramen Profitable is $10M, Unicorn $1B, Decacorn $10B. The leaderboard still goes by time. Everything on the road is listed in `shared/course.ts`; how it looks is in `src/world/startups.ts`.
 
 Two YC partners ride with you, drawn at random each run from the list in `src/partners.ts`. On the road they use the same animated body and vented helmet as the player, with their own colours and names on the jerseys. The portraits are sculpted in code from descriptions of hair, glasses, facial hair and clothing. They are full riders with the same physics (`shared/pack.ts`), they keep near you and never aim for you. Bump one and you both wobble. If they ride into you, you keep your run. To add or remove someone, edit the list; nothing else refers to them. In live rooms there are no partners.
 
@@ -48,7 +48,9 @@ A challenge link has its own picture for chat apps and social networks: a backfl
 - Whoever is down, or comes in half-way, rides along behind a friend who is still on the road (`look` in `src/game.ts`).
 - Once the first rider is down, the others have a minute. The next level starts when everybody is ready, or after 17 seconds.
 - Whoever loses the connection or loads the page again keeps their seat for 20 seconds. Whoever comes in half-way starts level with the last.
-- AI boom and Down round, the headline, are left out: they change what a dollar is worth. So are the two partners, and on level 4 the investors who ride after you.
+- AI boom and Down round, the headline, are left out: they change what a dollar is worth. So are the two partners. The investors on level 4 do come, but each rider has their own: they are only news to somebody who is watching that rider.
+- Friends are solid. Lean on one and you both wobble; do it hard and they go down, or into whatever they were next to, and it says who did it (`brush` and `push` in `shared/physics.ts`). Riding into the back of somebody is your own fall. Nobody can be pushed off in the first four seconds, nor in the first four after getting up. Side by side a friend is drawn where they are now, not where the last news had them (`lead` in `src/rider-view.ts`), so that both of you see the same push.
+- Hold C or Q to look behind you, on a phone the eye.
 - The room remembers who won, for the rematch. A ride without a fall also counts for your own best time and the leaderboard.
 
 It is a fan-made parody, not affiliated with Y Combinator or the companies shown. Logos are paths from [Simple Icons](https://simpleicons.org) (CC0 files; the trademarks belong to the companies). The street, heights and buildings are real. Invented: the inside of the office, and its place across the end of the ride (the real one stands beside the street). The bridge deck's height is drawn straight between its two ends, because the survey has the freeway below it.
@@ -102,6 +104,13 @@ docker run -p 8787:8787 -v down-round:/data down-round
 | `TRUST_PROXY` | set to `1` behind a proxy (the Dockerfile does), so rate limits see real addresses. Leave unset if the server faces the internet directly |
 
 Rooms live in memory, so run a single instance.
+
+It runs at https://downround.samimaghnaoui.com on one small server (Amazon Lightsail, Ubuntu, 1 GB). `deploy/` has all of it: `setup.sh` prepares a fresh server, [Caddy](https://caddyserver.com) takes care of HTTPS, and `update.sh` looks at `main` every minute. It builds what is new, gives it a trial run out of sight, and only then swaps it in, so a version that does not start never goes live. After changing anything in `deploy/`, copy the folder over and run `setup.sh` again.
+
+```bash
+sudo journalctl -u down-round -n 30                     # what the updates did
+cd /srv/down-round && sudo docker compose logs -f game  # what the game says
+```
 
 ## Working on it
 

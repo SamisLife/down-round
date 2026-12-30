@@ -157,20 +157,37 @@ async function live() {
   assert.ok(Math.abs(x.t - y.t) < 0.5, `clocks ${x.t} ${y.t}`);
   ok(`started together, ${Math.abs(x.t - y.t).toFixed(2)} s apart`);
   await a.page.screenshot({ path: process.env.SHOT ?? 'dist/.live.jpg', type: 'jpeg' });
-  await b.page.evaluate(() => {
-    const s = window.game.sim;
-    s.score = 3000;
-    s.collide = () => {
-      delete s.collide;
-      s.wipeout('car');
-    };
+  // Looking behind you turns the picture round for as long as you hold the key.
+  const facing = () =>
+    a.page.evaluate(() => {
+      const { cam, track, sim } = window.game,
+        at = track.at(sim.loc.s),
+        e = cam.matrixWorld.elements;
+      return -(e[8] * at.tx + e[10] * at.tz);
+    });
+  await a.page.evaluate(() => (window.game.auto = false));
+  await a.page.keyboard.down('c');
+  await sleep(150);
+  const back = await facing();
+  await a.page.keyboard.up('c');
+  await sleep(150);
+  assert.ok(back < -0.7 && (await facing()) > 0.7, `${back}`);
+  await a.page.evaluate(() => (window.game.auto = true));
+  ok('hold C to look behind you');
+  // A hard push from a friend: down, and it says who did it.
+  await b.until(() => window.game.sim.t > 4.3, 4000);
+  await b.page.evaluate(() => (window.game.sim.score = 3000));
+  await a.page.evaluate(() => {
+    const G = window.game;
+    G.room.send({ k: 'push', to: [...G.peers.keys()][0], a: [0, 2.5, 3.5, 1] });
   });
   await b.until(() => window.game.sim.crash > 0 && window.game.you.down, 2000);
+  assert.equal(await text(b, 'pop'), 'Sami W pushed you off!');
   assert.equal(await text(b, 'trickName'), 'Down round');
   assert.match(await text(b, 'trickPts'), /^−\$\d+K$/);
   await b.until(() => !window.game.sim.crash && !window.game.you.down && window.game.sim.v > 3, 5000);
   assert.equal((await b.dbg()).state, 'race');
-  ok('a fall is not the end: up again and riding');
+  ok('pushed off by a friend, up again and riding');
   await b.page.keyboard.press('Escape');
   assert.equal((await b.dbg()).state, 'race', 'one Esc does not leave your friends');
   await nearly(a, true);

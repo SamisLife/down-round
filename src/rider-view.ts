@@ -1,6 +1,15 @@
 import type { Loc, Track } from '../shared/track.ts';
-import { TICK, type Sim } from '../shared/physics.ts';
-import { F_AIR, F_BRAKE, GHOST_HZ, sampleGhost, snapshot, type Ghost, type GhostFrame } from '../shared/ghost.ts';
+import { TICK, type Other, type Sim } from '../shared/physics.ts';
+import {
+  F_AIR,
+  F_BRAKE,
+  F_CRASH,
+  GHOST_HZ,
+  sampleGhost,
+  snapshot,
+  type Ghost,
+  type GhostFrame,
+} from '../shared/ghost.ts';
 import { FRONT_AXLE, REAR_AXLE } from '../shared/dimensions.ts';
 import type { Splits } from '../shared/match.ts';
 import type { Target } from './camera.ts';
@@ -57,6 +66,22 @@ export interface Peer {
   view: Target | null;
   time: number;
   now: number[] | null;
+  /** Their clock as used for drawing: it follows `off` without jumping. */
+  clock: number | null;
+  /** How much of the delay is made up for, 0 to 1: side by side you see them where they are now, not where they were. */
+  lead: number;
+  /** Where they were drawn last and how fast they went, and what is left of a jump in the news. */
+  drawn: { x: number; z: number; vx: number; vz: number } | null;
+  slip: { x: number; y: number; z: number };
+  /** How high they were drawn last, and how fast that was changing. */
+  rise: { y: number; v: number } | null;
+  /** Close enough to touch: where they are at time `t` of your ride. */
+  live: (Other & { t: number }) | null;
+  /** When you two last touched, and when you last pushed them, on the clock of your ride. */
+  touched: number;
+  shoved: number;
+  /** The investors after them, with the time of the news. */
+  suits: { t: number; a: number[] }[];
 }
 
 /** Projects local, recorded and network riders onto the same road surface. */
@@ -196,13 +221,28 @@ export class RiderView {
     return t - (low + Math.min(1, Math.max(0, fraction))) / GHOST_HZ;
   }
 
+  /** How high above sea level a friend was at one piece of news. Their height above the road alone would throw them up and down where a ramp ends in between. */
+  private altitude(a: number[], near: number) {
+    let y = this.altitudes.get(a);
+    if (y === undefined) {
+      const at = this.track.locate(a[1], a[2], near, this.wheel);
+      this.altitudes.set(a, (y = this.track.height(at.s, at.d) + Math.max(0, a[3])));
+    }
+    return y;
+  }
+  private altitudes = new WeakMap<number[], number>();
   /** Other riders, drawn 150 ms in the past so there is always a pair of samples to blend. */
-  movePeers(peers: Map<number, Peer>, state: State, time: number, dt: number) {
+  movePeers(peers: Map<number, Peer>, state: State, time: number, dt: number, you: Sim | null = null) {
     const now = performance.now() / 1000;
     for (const peer of peers.values()) {
+      if (peer.off === null || peer.clock === null || Math.abs(peer.off - peer.clock) > 0.5) peer.clock = peer.off;
+      else peer.clock += Math.max(-dt * 0.1, Math.min(dt * 0.1, peer.off - peer.clock));
       const samples = peer.buf,
-        sampleTime = state === 'replay' ? time : now + (peer.off ?? 0) - PEER_DELAY_SECONDS;
+        sampleTime = state === 'replay' ? time : now + (peer.clock ?? 0) - PEER_DELAY_SECONDS;
+      peer.live = null;
       if (!samples.length) {
+        peer.drawn = peer.rise = null;
+        peer.lead = 0;
         peer.rider.visible = state === 'count' || state === 'lobby' || (state === 'race' && time < 1);
         if (peer.rider.group.visible) {
           const start = this.track.point(this.track.start, peer.slot),
@@ -227,30 +267,105 @@ export class RiderView {
       }
       let index = samples.length - 1;
       while (index > 0 && samples[index][0] > sampleTime) index--;
+      // The next piece of news is late: go on as the last two had it, for a moment.
+      if (index && index === samples.length - 1) index--;
       const a = samples[index],
         b = samples[Math.min(samples.length - 1, index + 1)],
-        fraction = b[0] > a[0] ? Math.max(0, Math.min(1.5, (sampleTime - a[0]) / (b[0] - a[0]))) : 0,
-        interpolate = (j: number) => lerp(a[j], b[j], fraction),
-        x = interpolate(1),
+        fraction =
+          b[0] > a[0] ? Math.max(0, Math.min(state === 'replay' ? 1 : 3, (sampleTime - a[0]) / (b[0] - a[0]))) : 0,
+        latest = fraction >= 1 ? b : a,
+        interpolate = (j: number) => lerp(a[j], b[j], fraction);
+      let x = interpolate(1),
         z = interpolate(2);
       this.track.locate(x, z, peer.loc.s, peer.loc);
       if (Math.hypot(this.track.at(peer.loc.s).x - x, this.track.at(peer.loc.s).z - z) > 14)
         peer.loc = this.track.locateGlobal(x, z);
+      const since = Math.max(0.03, b[0] - a[0]),
+        moving = b[0] > a[0] && fraction < 3,
+        vx = moving ? (b[1] - a[1]) / since : 0,
+        vz = moving ? (b[2] - a[2]) / since : 0;
+      let turned = 0;
+      if (state !== 'replay') {
+        const l = peer.loc,
+          vs = vx * l.tx + vz * l.tz,
+          vd = vz * l.tx - vx * l.tz,
+          stale = you ? time - lerp(a[0], b[0], fraction) : 0,
+          flat = (s: number) => this.track.ramp(s, l.d) < 0.02,
+          near =
+            you &&
+            stale > 0 &&
+            stale < 0.6 &&
+            Math.abs(l.s + vs * stale - you.loc.s) < 14 &&
+            !((a[6] | b[6]) & (F_AIR | F_CRASH)) &&
+            flat(l.s) &&
+            flat(l.s + vs * stale) &&
+            flat(l.s + vs * stale + 5);
+        peer.lead += Math.max(-dt * 1.6, Math.min(dt * 1.6, (near ? 1 : 0) - peer.lead));
+        const k = peer.lead * peer.lead * (3 - 2 * peer.lead) * Math.max(0, Math.min(0.6, stale));
+        if (k > 0) {
+          const ds = vs * k,
+            dd = Math.max(-0.8, Math.min(0.8, vd * k * 0.7)),
+            from = this.track.point(l.s, l.d),
+            to = this.track.point(l.s + ds, l.d + dd),
+            t0 = this.track.at(l.s),
+            t1 = this.track.at(l.s + ds);
+          x += to.x - from.x;
+          z += to.z - from.z;
+          turned = Math.atan2(t0.tx * t1.tz - t0.tz * t1.tx, t0.tx * t1.tx + t0.tz * t1.tz);
+        }
+        // News that comes late moves them all at once: let them glide there instead.
+        const d = peer.drawn,
+          slip = peer.slip;
+        if (d) {
+          const jx = d.x + d.vx * dt - x,
+            jz = d.z + d.vz * dt - z,
+            far = Math.hypot(jx, jz);
+          if (far > 8) slip.x = slip.z = 0;
+          else if (far > 0.12) {
+            slip.x += jx;
+            slip.z += jz;
+          }
+        }
+        peer.drawn = { x, z, vx, vz };
+        const fade = Math.exp(-dt * 6);
+        x += slip.x *= fade;
+        z += slip.z *= fade;
+        this.track.locate(x, z, l.s, l);
+        if (near && you && peer.lead > 0.7)
+          peer.live = { t: time, s: l.s, d: l.d, y: this.track.height(l.s, l.d) + Math.max(0, interpolate(3)), vs, vd };
+      }
       peer.s = peer.loc.s;
       const ground = this.track.height(peer.loc.s, peer.loc.d);
       peer.rider.name(Math.hypot(x - this.cameraPosition.x, z - this.cameraPosition.z));
       peer.rider.visible = true;
-      const support = this.seat(x, z, interpolate(4), peer.loc);
+      const yaw = interpolate(4) + turned,
+        support = this.seat(x, z, yaw, peer.loc),
+        flying = !!((a[6] | b[6]) & F_AIR),
+        level = flying
+          ? Math.max(ground, lerp(this.altitude(a, peer.loc.s), this.altitude(b, peer.loc.s), fraction))
+          : Math.max(ground, support.up) + Math.max(0, interpolate(3));
+      let up = level;
+      if (state !== 'replay') {
+        const was = peer.rise,
+          jump = was ? was.y + was.v * dt - level : 0;
+        if (Math.abs(jump) > 0.15 && Math.abs(jump) < 4) peer.slip.y += jump;
+        peer.rise = {
+          y: level,
+          v: was && dt > 0 && Math.abs(jump) < 0.15 ? (level - was.y) / dt : (was?.v ?? 0) * 0.5,
+        };
+        peer.slip.y *= Math.exp(-dt * 9);
+        up = Math.max(ground, level + peer.slip.y);
+      }
       peer.rider.pose(
         {
           x,
-          y: Math.max(ground, support.up) + Math.max(0, interpolate(3)),
+          y: up + (flying ? AXLE_HEIGHT_BIAS : 0),
           z,
           ground,
-          yaw: interpolate(4),
+          yaw,
           lean: interpolate(5),
           pitch: support.pitch,
-          flags: a[6],
+          flags: latest[6],
           flip: a.length > 8 && b.length > 8 ? interpolate(8) : 0,
           speed: interpolate(7),
           steer: Math.max(-1, Math.min(1, (b[4] - a[4]) * 6)),
@@ -260,10 +375,10 @@ export class RiderView {
         dt,
       );
       const down = peer.rider.busy && peer.rider.down,
-        spot = peer.rider.busy ? peer.rider.spot : { x, y: ground + Math.max(0, interpolate(3)), z },
+        spot = peer.rider.busy ? peer.rider.spot : { x, y: up, z },
         way = Math.hypot(b[1] - a[1], b[2] - a[2]);
       peer.time = sampleTime;
-      peer.now = a;
+      peer.now = latest;
       peer.view = {
         x: spot.x,
         y: spot.y,
@@ -277,8 +392,8 @@ export class RiderView {
         crash: down,
         s: peer.s,
         steer: 0,
-        air: !!(a[6] & F_AIR),
-        braking: !!(a[6] & F_BRAKE),
+        air: !!(latest[6] & F_AIR),
+        braking: !!(latest[6] & F_BRAKE),
       };
     }
   }

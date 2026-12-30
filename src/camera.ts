@@ -82,6 +82,23 @@ export class Chase {
     this.roll = 0;
     this.kick = 0;
   }
+  /** Over your shoulder: from ahead of the rider, back up the street. Call it after `update`, which keeps the usual view ready to return to. */
+  behind(target: Target) {
+    const c = this.cam,
+      T = this.track,
+      here = T.at(target.s),
+      far = T.at(Math.max(0, target.s - 16)),
+      cx = Math.cos(this.yaw),
+      cz = Math.sin(this.yaw),
+      x = target.x + cx * 3.3 - cz * 0.55,
+      z = target.z + cz * 3.3 + cx * 0.55,
+      at = T.locate(x, z, target.s + 3.3);
+    c.position.set(x, Math.max(target.y + 1.75, T.height(at.s, at.d) + 1.6), z);
+    // Aim up the hill: that is where they come from.
+    this.look.set(target.x - cx * 9, target.y + (far.y - here.y) * 0.56 + 0.9, target.z - cz * 9);
+    c.up.set(0, 1, 0);
+    c.lookAt(this.look);
+  }
   /** Vertical FOV that keeps the street readable on tall phone screens. */
   private vfov(f: number) {
     const a = this.cam.aspect;

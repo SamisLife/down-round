@@ -1,0 +1,33 @@
+# Runs on the server in /srv/down-round, next to a clone of this repository in ./app.
+name: down-round
+services:
+  game:
+    image: down-round:live # built by update.sh
+    pull_policy: never
+    restart: unless-stopped
+    environment:
+      PUBLIC_URL: https://${DOMAIN}
+    volumes: [data:/data]
+    healthcheck:
+      test:
+        [
+          CMD,
+          node,
+          -e,
+          "fetch('http://localhost:8787/api/board/20th').then((r) => process.exit(r.ok ? 0 : 1), () => process.exit(1))",
+        ]
+      interval: 10s
+      start_period: 20s
+      start_interval: 1s
+    logging: &logs { driver: json-file, options: { max-size: 10m, max-file: '3' } }
+  web:
+    image: caddy:2
+    restart: unless-stopped
+    ports: ['80:80', '443:443', '443:443/udp']
+    environment:
+      DOMAIN: ${DOMAIN}
+    volumes: ['./Caddyfile:/etc/caddy/Caddyfile:ro', 'certs:/data']
+    logging: *logs
+volumes:
+  data: # the leaderboard and every ghost
+  certs:

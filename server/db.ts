@@ -1,4 +1,5 @@
 // Runs live in one SQLite file (built into Node). A leaderboard shows each rider's best.
+import { revalued } from '../shared/money.ts';
 import { DatabaseSync } from 'node:sqlite';
 import { mkdirSync } from 'node:fs';
 import { createHash, randomBytes } from 'node:crypto';
@@ -23,6 +24,17 @@ export class Store {
   private grow() {
     const has = this.db.prepare('PRAGMA table_info(runs)').all() as { name: string }[];
     if (!has.some((c) => c.name === 'worth')) this.db.exec('ALTER TABLE runs ADD COLUMN worth REAL');
+    // Once: valuations from when a wild run went into the thousands of trillions, in today's money.
+    const { user_version: v } = this.db.prepare('PRAGMA user_version').get() as { user_version: number };
+    if (v >= 1) return;
+    this.db.exec('BEGIN');
+    const put = this.db.prepare('UPDATE runs SET worth = ? WHERE id = ?');
+    for (const r of this.db.prepare('SELECT id, worth FROM runs WHERE worth > 1e10').all() as {
+      id: string;
+      worth: number;
+    }[])
+      put.run(revalued(r.worth), r.id);
+    this.db.exec('PRAGMA user_version = 1; COMMIT');
   }
   private hash(s: string) {
     return createHash('sha256').update(s).digest('hex').slice(0, 24);

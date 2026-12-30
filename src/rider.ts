@@ -822,15 +822,15 @@ export class Rider {
     const k = 1 - u * u * (3 - 2 * u),
       T = Rider.land!.track,
       a = T.locate(p.x, p.z, p.s ?? this.near(p.x, p.z)),
-      h0 = T.height(a.s, a.d),
       q = Math.min(1, (t - w!.end!) / 0.9),
       to = T.point(a.s + lag[0] * k, a.d + lag[1] * k * (1 - q * q * (3 - 2 * q)));
     /* sideways first: off the pavement, clear of the cars */ p.x = to.x;
     p.z = to.z;
-    p.y += to.y - h0;
-    p.ground += to.y - h0;
     const c0 = T.at(a.s),
-      c1 = T.at(a.s + lag[0] * k);
+      c1 = T.at(a.s + lag[0] * k),
+      up = c1.y - c0.y; // the lie of the street. With the ramps in it, you would be thrown up and down at every one that only you or only the run is on
+    p.y += up;
+    p.ground += up;
     p.yaw += Math.atan2(c0.tx * c1.tz - c0.tz * c1.tx, c0.tx * c1.tx + c0.tz * c1.tz);
     this.spot.set(p.x, p.y, p.z);
     this.busy = true;

@@ -95,6 +95,7 @@ const wrap = (a: number) => Math.atan2(Math.sin(a), Math.cos(a));
 
 export type Why =
   | 'partner'
+  | 'friend'
   | 'dasher'
   | 'car'
   | 'wall'
@@ -121,6 +122,34 @@ export interface Impact {
   nz: number;
   speed: number;
 }
+/** A friend on the same street, as this page believes they are right now: they are really being ridden somewhere else. */
+export interface Other {
+  s: number;
+  d: number;
+  y: number;
+  /** Along and across the street, in m/s. */
+  vs: number;
+  vd: number;
+}
+/** What one friend does to another: the change of speed along and across the street, how hard, and whether that puts them on the road. */
+export interface Push {
+  vs: number;
+  vd: number;
+  into: number;
+  fall: boolean;
+}
+/** Where two bikes touch, `ds` along and `dd` across from the other one: which way that pushes, and how deep they are in each other. */
+function touching(ds: number, dd: number) {
+  const q = clamp(ds, -BIKE_L, BIKE_L),
+    far = Math.hypot(ds - q, dd);
+  return { ns: far > 1e-3 ? (ds - q) / far : 0, nd: far > 1e-3 ? dd / far : 1, deep: BIKE_R - far };
+}
+/** How much speed changes hands: a little springy, and side by side you put your elbow into it. */
+const shove = (into: number, nd: number) => into * 0.68 + (into > 0.4 && Math.abs(nd) > 0.5 ? 0.45 : 0);
+/** Harder than this, and it ends on the road: across, and nose to tail. */
+const HARD = { side: 2.5, tail: 4.6 },
+  /** Nobody is pushed off in the first seconds, when everyone is side by side, nor right after the last time. */
+  MERCY = 4;
 export class Sim {
   impact: Impact | null = null;
   x = 0;
@@ -269,6 +298,7 @@ export class Sim {
     this.tick++;
     this.t = this.tick * TICK;
     if (this.grace > 0) this.grace -= dt;
+    if (this.pushed > 0) this.pushed -= dt;
     if (this.shoved > 0 && !this.crash && (this.shoved -= dt) <= 0) this.style('Networking', 80); // bumped an investor and stayed up
     this.twist -= clamp(this.twist * dt * 8, -dt * 8.5, dt * 8.5);
     if (this.crash > 0) return this.tumble(dt);
@@ -1024,11 +1054,7 @@ export class Sim {
       if (top.air && Math.abs(ds) < 1 && top.once(3400 + (up > 0 ? them : me))) top.style('Over a partner', 220);
       return;
     }
-    const q = clamp(ds, -BIKE_L, BIKE_L),
-      far = Math.hypot(ds - q, dd),
-      ns = far > 1e-3 ? (ds - q) / far : 0,
-      nd = far > 1e-3 ? dd / far : 1,
-      deep = BIKE_R - far;
+    const { ns, nd, deep } = touching(ds, dd);
     if (deep <= 0) return;
     const part = Math.min(deep / 2, 0.05);
     this.shift(ns * part, nd * part);
@@ -1037,13 +1063,13 @@ export class Sim {
       B = o.along(),
       into = -((A[0] - B[0]) * ns + (A[1] - B[1]) * nd);
     if (into <= 0.05) return;
-    const j = into * 0.68 + (into > 0.4 && Math.abs(nd) > 0.5 ? 0.45 : 0);
+    const j = shove(into, nd);
     this.impact = this.contact(ns, nd, into);
     o.impact = o.contact(-ns, -nd, into);
     this.knock(A[0] + ns * j, A[1] + nd * j, into);
     o.knock(B[0] - ns * j, B[1] - nd * j, into);
     if (into < 0.5) return;
-    const hard = !gentle && into > (Math.abs(ns) > 0.7 ? 4.6 : 2.5);
+    const hard = !gentle && into > (Math.abs(ns) > 0.7 ? HARD.tail : HARD.side);
     // Whose doing was it? Nose to tail it is the one behind; side by side, whoever moved across. Being ridden into only ever wobbles you.
     const mine = Math.abs(ns) > 0.7 ? (ns < 0 ? 1 : 0) : (-A[1] * nd) / into;
     for (const [s, id, blame] of [
@@ -1057,6 +1083,61 @@ export class Sim {
       }
       if (hard && (pays || (s === o && s.grace <= 0))) s.wipeout('partner');
       else s.events.push('knock');
+    }
+  }
+  /** Nobody can push you off before this time. */
+  private mercy = MERCY;
+  /** Seconds in which a fall is still the doing of whoever pushed you. */
+  private pushed = 0;
+  /**
+   * You and a friend touch. This side of it happens here; the other side is returned, for them to be told.
+   * Whoever pushes across stays up, and the one who gets pushed goes down if it was hard. Nose to tail it is the one behind.
+   */
+  brush(o: Other, id: number): Push | null {
+    if (this.crash > 0 || this.finished) return null;
+    const a = this.loc,
+      ds = a.s - o.s,
+      dd = a.d - o.d;
+    if (Math.abs(ds) > BIKE_L + BIKE_R || Math.abs(dd) > BIKE_R) return null;
+    const up = this.y - o.y - this.track.grade(a.s) * ds;
+    if (Math.abs(up) > 1.05) {
+      if (up > 0 && this.air && Math.abs(ds) < 1 && this.once(3500 + (id % 90))) this.style('Over a friend', 220);
+      return null;
+    }
+    const { ns, nd, deep } = touching(ds, dd);
+    if (deep <= 0) return null;
+    const part = Math.min(deep / 2, 0.05);
+    this.shift(ns * part, nd * part);
+    const [vs, vd] = this.along(),
+      into = -((vs - o.vs) * ns + (vd - o.vd) * nd);
+    if (into <= 0.05) return null;
+    const j = shove(into, nd);
+    this.impact = this.contact(ns, nd, into);
+    this.knock(vs + ns * j, vd + nd * j, into);
+    if (into < 0.5) return null;
+    const tail = Math.abs(ns) > 0.7,
+      hard = into > (tail ? HARD.tail : HARD.side),
+      mine = tail ? (ns < 0 ? 1 : 0) : (-vd * nd) / into,
+      falls = (blame: number) => hard && (tail ? blame > 0.5 : blame < 0.6);
+    this.topple(id, falls(mine));
+    return { vs: -ns * j, vd: -nd * j, into, fall: falls(1 - mine) };
+  }
+  /** A friend has pushed you, on their page. */
+  push(p: Push, id: number) {
+    if (this.crash > 0 || this.finished) return;
+    const [vs, vd] = this.along(),
+      j = Math.hypot(p.vs, p.vd) || 1;
+    this.impact = this.contact(p.vs / j, p.vd / j, p.into);
+    this.knock(vs + p.vs, vd + p.vd, p.into);
+    this.topple(id, p.fall);
+  }
+  private topple(id: number, fall: boolean) {
+    this.shover = id;
+    this.pushed = 1.1;
+    if (!fall || this.grace > 0 || this.t < this.mercy) this.events.push('knock');
+    else {
+      this.mercy = this.t + MATCH_CRASH + MERCY;
+      this.wipeout('friend');
     }
   }
   /** Velocity along and across the street. */
@@ -1095,10 +1176,8 @@ export class Sim {
       this.v *= 0.82;
       return;
     }
-    if (this.shoved > 0) {
-      this.felledBy = this.shover;
-      this.shoved = 0;
-    }
+    this.felledBy = this.shoved > 0 || this.pushed > 0 ? this.shover : -1;
+    this.shoved = this.pushed = 0;
     this.impact ??= this.contact(0, 0, 0);
     this.why = why;
     this.twist = wrap(this.twist + this.spin + this.steer * 0.05);
@@ -1109,6 +1188,7 @@ export class Sim {
     }
     this.leanV = this.bumpV = this.load = 0;
     this.crashes++;
+    this.body = null;
     this.crashSpin = 0;
     this.air = false;
     this.airTime = 0;
@@ -1124,6 +1204,8 @@ export class Sim {
     this.bendClean = false;
     this.events.push('crash');
   }
+  /** Where along the street your body lies, while you are down in a match: you ride on from there, not from where the bike lost you. */
+  body: number | null = null;
   private tumble(dt: number) {
     const tr = this.track,
       l = this.loc;
@@ -1145,12 +1227,16 @@ export class Sim {
     const brick = tr.isCrooked(l.s),
       to = clamp(l.d, brick ? -2.1 : -1, brick ? -0.2 : 1);
     this.shift(0, clamp(to - l.d, -dt * 3.4, dt * 3.4));
+    if (this.match && this.body !== null && Math.abs(this.body - l.s) < 40) {
+      this.shift(clamp((this.body - l.s) * 0.15, -0.6, 0.6), 0);
+      tr.locate(this.x, this.z, l.s, l);
+    }
     this.vy -= G * dt;
     this.y += this.vy * dt;
     const g = tr.height(l.s, l.d);
     if (this.y <= g) {
       this.y = g;
-      this.vy = 0;
+      this.vy = this.match ? Math.min(0, this.slope() * this.v) : 0; // down the hill with the road, not off it and back on again
     }
     this.yaw = this.travel + this.twist;
     if (this.crash <= 0 && this.final) this.crash = TICK / 2; // you stay down

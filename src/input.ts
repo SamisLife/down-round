@@ -26,6 +26,7 @@ export class Controls {
     addEventListener('blur', () => {
       this.keys.clear();
       this.fingers.clear();
+      this.held = false;
     });
     const side = (e: PointerEvent) => (e.clientX < innerWidth / 2 ? -1 : 1) as -1 | 1;
     el.addEventListener('pointerdown', (e) => {
@@ -51,6 +52,12 @@ export class Controls {
     for (const t of ['touchstart', 'touchmove', 'gesturestart'])
       el.addEventListener(t, (e) => e.preventDefault(), { passive: false });
   }
+  /** Looking over your shoulder, for as long as you hold it. */
+  get back() {
+    return this.held || this.keys.has('KeyC') || this.keys.has('KeyQ');
+  }
+  /** A thumb is on the button for that. */
+  held = false;
   /** True once per jump. */
   takeHop() {
     const h = this.hop;

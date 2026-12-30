@@ -1,0 +1,6 @@
+# HTTPS with a certificate that renews itself. It tells the game the real address of each visitor.
+{$DOMAIN} {
+	reverse_proxy game:8787 {
+		lb_try_duration 15s # while a new version is swapped in, visitors wait a moment
+	}
+}

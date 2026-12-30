@@ -182,3 +182,69 @@ test('every way to fall off has its own email, and they all read well', async ()
   assert.equal(subjects.size, kinds.length);
   assert.ok(seen.size >= 37, `${seen.size} letters`);
 });
+
+/** You at 395 m, a friend beside you who is only news from another page. `vd`: how fast you come across. */
+const friends = (vd: number, t = 10) => {
+  const s = new Sim(t0()),
+    p = s.track.point(395, 0),
+    a = s.track.at(395);
+  Object.assign(s, { x: p.x, y: p.y, z: p.z, v: 12, t, match: true, score: 5000 });
+  s.loc = s.track.locateGlobal(p.x, p.z);
+  s.travel = s.yaw = Math.atan2(a.tz, a.tx) + Math.asin(vd / 12);
+  return s;
+};
+const t0 = () => track('20th'),
+  beside = (s: Sim, d: number, vd = 0, ds = 0, vs = 12) => ({ s: s.loc.s + ds, d: s.loc.d + d, y: s.y, vs, vd });
+test('friends push each other: a brush moves you, a hard one puts whoever is pushed on the road', () => {
+  const soft = friends(1.5),
+    told = soft.brush(beside(soft, 0.6), 3)!;
+  assert.ok(told.vd > 0.5 && !told.fall, 'they go the way they were pushed');
+  const them = friends(0);
+  them.push(told, 1);
+  assert.equal(them.crashes, 0);
+  assert.ok(them.events.includes('knock'));
+
+  const hard = friends(3.5),
+    word = hard.brush(beside(hard, 0.6), 3)!;
+  assert.ok(word.fall);
+  assert.equal(hard.crashes, 0, 'whoever pushes stays up');
+  const down = friends(0);
+  down.push(word, 1);
+  assert.deepEqual([down.crashes, down.why, down.felledBy], [1, 'friend', 1]);
+
+  const start = friends(0, 2);
+  start.push(word, 1);
+  assert.equal(start.crashes, 0, 'nobody goes down while everyone is still side by side');
+  const behind = friends(0),
+    into = behind.brush(beside(behind, 0, 0, 1.6, 5), 3)!;
+  assert.equal(behind.crashes, 1, 'riding into the back of somebody is your own fall');
+  assert.ok(!into.fall && into.vs > 0, 'and gives them a shove down the hill');
+  assert.equal(friends(3).brush(beside(friends(3), 2), 3), null);
+});
+test('pushed into a car, it was still their doing, and right after a fall nobody can push you off again', () => {
+  const s = friends(0);
+  s.push({ vs: 0, vd: 1.2, into: 1, fall: false }, 4);
+  (s as unknown as { wipeout: (w: string) => void }).wipeout('car');
+  assert.equal(s.felledBy, 4);
+  const again = friends(0);
+  again.push({ vs: 0, vd: 3, into: 4, fall: true }, 4);
+  while (again.crash) again.step(idle);
+  for (let i = 0; i < 100; i++) again.step(idle);
+  assert.equal(again.crashes, 1);
+  again.push({ vs: 0, vd: 2, into: 4, fall: true }, 4);
+  assert.equal(again.crashes, 1);
+});
+test('in a match you ride on from where your body came to rest', () => {
+  const s = friends(0);
+  (s as unknown as { wipeout: (w: string) => void }).wipeout('car');
+  const at = s.loc.s;
+  s.body = at + 9;
+  let most = 0;
+  while (s.crash) {
+    const was = [s.x, s.z];
+    s.step(idle);
+    most = Math.max(most, Math.hypot(s.x - was[0], s.z - was[1]));
+  }
+  assert.ok(Math.abs(s.loc.s - at - 9) < 1.5, `${s.loc.s - at}`);
+  assert.ok(most < 1.1, `never more than a stride at a time: ${most}`);
+});

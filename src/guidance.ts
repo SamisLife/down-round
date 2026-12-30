@@ -41,7 +41,8 @@ export class Guidance {
       left: STRIKES - sim.wrong,
     });
   }
-  hint(sim: Sim, pack: Pack | Chasers | null) {
+  /** `after`: a friend is behind you, out of sight. */
+  hint(sim: Sim, pack: Pack | Chasers | null, after = false, touch = false) {
     const track = sim.track,
       startups = track.course.startups,
       known = this.known,
@@ -77,9 +78,16 @@ export class Guidance {
         return;
       }
     }
+    if (after && !known.back && !sim.air && this.told < 5) {
+      this.told += 1 / 60;
+      ui.hint(touch ? 'Hold the eye to look behind you' : 'Hold C to look behind you');
+      return;
+    }
     ui.hint('');
   }
 
+  /** Seconds the hint about looking behind has been up. */
+  private told = 0;
   /** The control being asked for, the one just learnt (shown a moment longer), and how long each has been up this ride. */
   private ask: Skill | null = null;
   private praise = 0;
@@ -213,6 +221,7 @@ export class Guidance {
     answer: this.knows('answer'),
     mute: this.knows('mute'),
     terms: this.knows('terms'),
+    back: this.knows('back'),
   };
   private knows(k: string) {
     try {
@@ -221,7 +230,7 @@ export class Guidance {
       return false;
     }
   }
-  learn(k: Skill | 'answer' | 'mute' | 'terms') {
+  learn(k: Skill | 'answer' | 'mute' | 'terms' | 'back') {
     if (this.known[k]) return;
     this.known[k] = true;
     this.note(k);

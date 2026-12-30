@@ -512,6 +512,49 @@ body:has(#crew.on) #trick {
 #hint.on {
   opacity: 1;
 }
+/* On a phone, with friends: hold it to look behind you. Between the two thumbs, so that neither has to go far. */
+#back {
+  position: fixed;
+  z-index: 1;
+  left: 50%;
+  bottom: calc(var(--bot) + 4px);
+  display: none;
+  place-items: center;
+  width: 58px;
+  height: 58px;
+  margin-left: -29px;
+  border: 0;
+  border-radius: 50%;
+  background: rgb(22 14 9 / 0.28);
+  touch-action: none;
+  -webkit-user-select: none;
+  user-select: none;
+}
+#back svg {
+  width: 30px;
+  height: 30px;
+  fill: none;
+  stroke: #fff;
+  stroke-width: 2.2;
+  stroke-linejoin: round;
+}
+#back.down {
+  background: var(--orange);
+}
+body.touch.live:is([data-state='race'], [data-state='coast'], [data-state='watch']) #back {
+  display: grid;
+}
+body.touch.live[data-state='watch'] #back {
+  bottom: calc(var(--bot) + 170px);
+}
+/* A phone on its side has its keys and buttons along the bottom: there it goes under the left thumb. */
+@media (orientation: landscape) {
+  body.touch.live[data-state] #back {
+    left: calc(var(--pad) + 8px);
+    bottom: calc(var(--bot) + 52px);
+    margin-left: 0;
+  }
+}
 #goals {
   list-style: none;
   padding: 0;
